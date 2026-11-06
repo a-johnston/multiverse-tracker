@@ -1,0 +1,10 @@
+# Project dependencies only; devbox adds the terminal runtime and selected harness.
+FROM ubuntu:24.04
+# git for commits and tests; the rest are shared libraries PySide6 loads, even offscreen.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates git \
+        libdbus-1-3 libegl1 libfontconfig1 libgl1 libglib2.0-0t64 libxkbcommon0 fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
+# Run `uv sync --locked` in the mounted checkout as the guest user. uv downloads
+# Python from .python-version; no source or host venv is baked in.
