@@ -1,0 +1,9 @@
+name: Bob
+game: MVT Test World
+description: Test player bob
+MVT Test World:
+  non_local_items:
+    - Cave Key
+    - Left Half
+    - Right Half
+    - Lamp

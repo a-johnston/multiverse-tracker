@@ -1,0 +1,12 @@
+Multiverse Tracker
+==================
+
+This project builds on the following MIT-licensed work.
+
+Archipelago (https://github.com/ArchipelagoMW/Archipelago), MIT License.
+Archipelago's source (tag 0.6.8) is downloaded at runtime and embedded as a
+library. Its generation, server and client code is not redistributed here.
+
+Universal Tracker (https://github.com/FarisTheAncient/Archipelago, commit
+d923c75), MIT License. The tracker logic in this project will be ported from
+this source.
