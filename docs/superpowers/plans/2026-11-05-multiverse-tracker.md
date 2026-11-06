@@ -98,7 +98,7 @@ The test world, game `"MVT Test World"`, base id `7_770_000`, as a minimal `Worl
 | Vault | `Left Half` and `Right Half` | `Vault 1` to `Vault 4` |
 | Tower | `Lamp` | `Tower 1`, event `Victory` |
 
-Progression items: `Cave Key`, `Left Half`, `Right Half`, `Lamp`. Remaining pool is filler `Rupee`. Completion: has `Victory`. `alice.yaml` and `bob.yaml` set `name:` to `Alice` and `Bob`, `game: MVT Test World`.
+Progression items: `Cave Key`, `Left Half`, `Right Half`, `Lamp`. Remaining pool is filler `Rupee`. Completion: has `Victory`. `alice.yaml` and `bob.yaml` set `name:` to `Alice` and `Bob`, `game: MVT Test World`, and `non_local_items: [Cave Key, Left Half, Right Half, Lamp]`, so a player's own Free checks never hand them their own progression and tests stay deterministic. `pyproject.toml` sets pytest `asyncio_mode = "auto"` and registers the `integration` marker, with pytest, pytest-qt and pytest-asyncio in the dev group.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -303,6 +303,7 @@ def test_location_mismatch_is_reported(engine):
 
 def test_missing_yaml(engine): assert engine.load_slot("Nobody", GAME, {}, set()).problem is LoadProblem.no_yaml
 def test_unknown_game(engine): assert engine.load_slot("Alice", "No Such Game", {}, set()).problem is LoadProblem.no_world
+def test_failed_apworld_is_named(...): ...   # a world in worlds.failed_world_loads matching the game: the no_world message names it and the load failure, not just "not installed"
 def test_disable_ut_respected(...): ...  # monkeypatch disable_ut on the world class; problem is disabled
 def test_yamlless_world(...): ...        # ut_can_gen_without_yaml with interpret_slot_data; loads from slot_data alone
 def test_glitched_logic(...): ...        # glitches_item_name separates glitched entries, excluded from stuck_count
