@@ -30,18 +30,32 @@ def _lower(text: str) -> str:
     return lowered
 
 
-def _bonuses(text: str) -> list[int]:
-    result = []
-    prev = ""
-    for i, ch in enumerate(text):
-        if i == 0:
-            result.append(BONUS_START)
-        elif not prev.isalnum() or (prev.islower() and ch.isupper()):
-            result.append(BONUS_BOUNDARY)
-        else:
-            result.append(0)
-        prev = ch
-    return result
+_BONUS_VALUE = {"0": 0, "1": BONUS_BOUNDARY, "2": BONUS_START}
+
+
+def _bonus_string(text: str) -> str:
+    """One digit per character: '2' start, '1' word boundary, '0' none."""
+    if not text:
+        return ""
+    return "2" + "".join(
+        "1" if not prev.isalnum() or (prev.islower() and ch.isupper()) else "0"
+        for prev, ch in zip(text, text[1:])
+    )
+
+
+# Per-name precomputed (lowercased, bonus string, casefolded). Names are reused on every
+# keystroke, so this is the "cache lowercase names" step; bounded so it cannot grow forever.
+_NAME_CACHE: dict[str, tuple[str, str, str]] = {}
+_NAME_CACHE_MAX = 500_000
+
+
+def _name_info(text: str) -> tuple[str, str, str]:
+    info = _NAME_CACHE.get(text)
+    if info is None:
+        if len(_NAME_CACHE) >= _NAME_CACHE_MAX:
+            _NAME_CACHE.clear()
+        info = _NAME_CACHE[text] = (_lower(text), _bonus_string(text), text.casefold())
+    return info
 
 
 def _is_subsequence(query: str, lowered: str) -> bool:
@@ -53,10 +67,10 @@ def _is_subsequence(query: str, lowered: str) -> bool:
     return True
 
 
-def _score(query: str, text: str, lowered: str) -> tuple[int, tuple[int, ...]]:
+def _score(query: str, lowered: str, bonus_string: str) -> tuple[int, tuple[int, ...]]:
     """Best alignment of query as a subsequence of text. Assumes the subsequence exists."""
-    m, n = len(query), len(text)
-    bonus = _bonuses(text)
+    m, n = len(query), len(lowered)
+    bonus = [_BONUS_VALUE[c] for c in bonus_string]
     # M[i][j]: best score with query[i] matched at text[j].
     # G[i][j]: best score for query[:i+1] when text[j] is a skipped character after the last match.
     M = [[_NEG] * n for _ in range(m)]
@@ -106,12 +120,26 @@ def match(query: str, candidates: Iterable[str], limit: int = 50) -> list[Match]
         ordered = heapq.nsmallest(limit, candidates, key=lambda t: (t.casefold(), t))
         return [Match(t, 0, ()) for t in ordered]
     q = _lower(query)
+    # The alignment depends only on where query characters sit and on the bonus pattern, so
+    # names that look the same through that lens ("Location 5 of Region 3" vs "... 17 of ...")
+    # share one DP run. The key blanks every ASCII character that is not in the query.
+    qset = set(q)
+    filler = next(chr(c) for c in range(1, 128) if chr(c) not in qset)
+    table = "".join(chr(c) if chr(c) in qset else filler for c in range(128))
+    memo: dict[str, tuple[int, tuple[int, ...]] | None] = {}
     scored = []
     for text in candidates:
-        lowered = _lower(text)
-        if not _is_subsequence(q, lowered):
-            continue
-        score, positions = _score(q, text, lowered)
-        scored.append((-score, len(text), text.casefold(), text, positions))
-    best = heapq.nsmallest(limit, scored, key=lambda s: s[:4])
+        lowered, bonus, folded = _name_info(text)
+        key = lowered.translate(table) + bonus
+        try:
+            result = memo[key]
+        except KeyError:
+            if _is_subsequence(q, lowered):
+                result = _score(q, lowered, bonus)
+            else:
+                result = None
+            memo[key] = result
+        if result is not None:
+            scored.append((-result[0], len(text), folded, text, result[1]))
+    best = heapq.nsmallest(limit, scored)
     return [Match(text, -neg, positions) for neg, _, _, text, positions in best]
