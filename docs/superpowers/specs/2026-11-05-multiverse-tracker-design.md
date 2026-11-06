@@ -91,7 +91,7 @@ Keep these hooks working, because apworlds rely on them (15 bundled worlds use a
 
 - On the multiworld: `generation_is_fake`, `re_gen_passthrough`, `enforce_deferred_connections`.
 - On the world: `interpret_slot_data`, `ut_can_gen_without_yaml`, `disable_ut`, `glitches_item_name`, `location_id_to_alias`, `custom_ut_sort`, `found_entrances_datastorage_key`, `reconnect_found_entrances`, and the `explain_*` / `get_logical_path` hooks.
-- TUNIC and Jak and Daxter import `worlds.tracker` directly. Provide a small shim if those imports aren't already guarded.
+- TUNIC and Jak and Daxter reference `worlds.tracker`, but no shim is needed: Jak's import is guarded by `try`, and TUNIC's is function-local in its launcher.
 
 Ignore map-only hooks such as `tracker_world` and `ut_map_page_hidden_locations`.
 
@@ -176,7 +176,7 @@ A slot is eligible only when all of these hold:
 - the slot hasn't reached its goal (`_read_client_status`)
 - `has_beaten_game` is false for its current state
 - the slot passed the safety check in section 7.7
-- a non-bot client is connected, tracked from `Join`/`Part` messages, which carry slot and tags
+- a non-bot client appears to be connected. `Join` carries slot and tags, but `Part` carries only the slot and `!players` counts the bot's own connections, so presence is a best effort: non-bot `Join` adds one, `Part` removes one (never below zero), and a new check from that slot marks it present. Players already connected before the bot started read as absent until they check something or rejoin; the Bot tab shows this as "not seen", and "grant now" still works
 
 States:
 
@@ -258,7 +258,7 @@ Archipelago isn't a pip package. **Left to the builder**, with a recommendation:
 
 - Config: `worlds_dir` (apworlds) and `players_dir` (YAMLs), both able to point at an existing Archipelago install.
 - A world whose Python dependencies are missing fails with a message naming the package and the fix.
-- Upstream pins compatibility via `minimum_ap_version`; v1 supports one pinned Archipelago version, and bumping it is a one-line change.
+- v1 supports one pinned official Archipelago version, 0.6.8 at the time of writing (the fork studied is at 0.6.9), and bumping it is a small, isolated change. Omit Cython, so `_speedups` falls back to Archipelago's pure-Python `LocationStore` and no compiler is needed.
 - Platforms (my call): Linux first, including Wayland. macOS tested. Windows not deliberately broken.
 
 ## 9. Testing and acceptance
