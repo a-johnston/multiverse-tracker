@@ -37,6 +37,21 @@ async def test_login_reuse_rejection_and_serialization():
     assert len([s for s in sent if 'login secret' in s]) == 2
 
 
+async def test_unanswered_login_holds_the_command_and_can_be_retried():
+    sent = []; answering = False
+    async def send(command):
+        sent.append(command)
+        if answering:
+            admin.on_output('Login successful.' if 'login' in command else 'Players: Alice')
+    admin = AdminSession(send, 'secret', reply_seconds=0.01)
+    result = await admin.run('/players')
+    assert not result.ok and 'secret' not in result.message
+    assert sent == ['!admin login secret']
+    answering = True
+    assert (await admin.run('/players')).ok
+    assert sent[-1] == '!admin /players'
+
+
 async def test_wrong_password_never_in_error():
     async def send(command): admin.on_output('Password incorrect.')
     admin = AdminSession(send, 'do-not-log', reply_seconds=0.01)

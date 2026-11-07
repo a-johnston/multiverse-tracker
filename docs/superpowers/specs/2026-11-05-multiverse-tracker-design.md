@@ -176,7 +176,8 @@ A slot is eligible only when all of these hold:
 - the slot hasn't reached its goal (`_read_client_status`)
 - `has_beaten_game` is false for its current state
 - the slot passed the safety check in section 7.7
-- a non-bot client appears to be connected. `Join` carries slot and tags, but `Part` carries only the slot and `!players` counts the bot's own connections, so presence is a best effort: non-bot `Join` adds one, `Part` removes one (never below zero), and a new check from that slot marks it present. Players already connected before the bot started read as absent until they check something or rejoin; the Bot tab shows this as "not seen", and "grant now" still works
+
+Whether the player is connected is not a condition (owner, 2026-11-06). If a slot is stuck, a hint lets others fetch what it needs, and the player being there changes nothing about that. The Bot tab still shows best-effort presence for information: a non-bot `Join` adds one, a `Part` from a non-bot client removes one (never below zero), and a new check from that slot marks it present. Players already connected before the bot started read as "not seen" until they check something or rejoin.
 
 States:
 
@@ -302,5 +303,5 @@ Module layout, message format, how Archipelago is fetched (section 8), thread ve
 - Local bot state, with display-only published status.
 - Bot runs as a child process of the app, with one held admin session and the host's console routed through it.
 - Bot tab contents, and never previewing a candidate item.
-- Bot doesn't wake rooms; stuck timer only runs while the player is connected.
+- Bot doesn't wake rooms. The stuck timer runs whether or not the player is connected (owner), and published status changes only with the state or hint count, so an empty room can still sleep.
 - Linux first, macOS tested.

@@ -1,5 +1,5 @@
 """Plain data the logic engine returns. No Archipelago imports, so any process can use these."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 
@@ -33,12 +33,16 @@ class LocationGroup(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Entry:
-    """One line of the tracker. id is None for an unconnected entrance."""
+    """One line of the tracker. id is None for an unconnected entrance.
+
+    name is what to show, with any alias. base_name is what commands understand; empty if it's the same.
+    """
 
     id: int | None
     name: str
     region: str
     group: LocationGroup
+    base_name: str = field(default="", compare=False)
 
 
 class GoMode(StrEnum):

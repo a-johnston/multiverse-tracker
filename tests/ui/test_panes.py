@@ -58,3 +58,12 @@ def test_status_counts_and_bot(qtbot):
     msg = replace(snapshot(2), bk_status={'state': 'cooldown', 'hints_used': 1, 'cap': 10})
     strip.apply(msg)
     assert '1/501' in strip.text() and 'cooldown' in strip.text() and '1/10' in strip.text()
+
+
+def test_explain_sends_the_real_location_name_not_the_alias(qtbot):
+    pane = ChecksPane(); qtbot.addWidget(pane)
+    pane.apply(p.SnapshotMsg([dict(id=1, name='Free 1 (The Fridge)', base_name='Free 1', region='R', group='default')],
+                             {}, 'no', None))
+    pane.view.selectRow(0)
+    with qtbot.waitSignal(pane.explain_requested) as signal: pane.explain_selected()
+    assert signal.args == ['Free 1']

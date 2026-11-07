@@ -106,4 +106,21 @@ Minor (deferred, not fixed):
 - `ap_home` needs pytest's cache plugin, so `-p no:cacheprovider` errors.
 - Some tests from the plan are merged into broader tests rather than kept under their plan names.
 
+## Owner review fixes (2026-11-06)
+
+Independent review of `8a2d74e`. Each fix has a test that failed first.
+
+Ruling (owner): stuck slots qualify for hints whether or not the player is connected, because the player being there doesn't change what the hint does. This replaces the spec's presence condition. Presence stays as a display in the Bot tab.
+Ruling (owner): stuck time can include time a machine was suspended, because that time really passed.
+
+Ruling: publish BK status only when the state or hint count changes, not when the next eligible time moves — otherwise a slot with nothing to hint causes a server save every retry, and an empty room never sleeps — cost if wrong: the time shown in a player's status strip can be out of date; the Bot tab's stays current.
+Ruling: presence resets only when the admin connection drops, and a `Part` from the bot's own connection is recognized by the tags at the end of its text — the server's wording could change — cost if wrong: the Presence column would show players as "not seen". It no longer affects hints.
+Ruling: a login with no reply is retried and only an explicit rejection is fatal — cost if wrong: a truly dead admin route logs failed grants every cooldown rather than stopping.
+Ruling: restore upstream's keep-alive `Bounce` and cap the reconnect delay at 5 minutes — a `Bounce` doesn't save — cost if wrong: needs the live-room sleep check in `docs/manual-verification.md`.
+Ruling: a world is pruned only when a folder scanned in that call no longer holds it, because the desktop app and a `--worlds-dir` bot share `data/worlds` — cost if wrong: worlds from a folder removed from settings stay until deleted by hand.
+Ruling: add `requests` as a dependency because OSRS needs it and RuneScape is in the group's set — cost if wrong: a small extra install.
+Ruling: child stderr goes straight to a 0600 log file, so nothing can redact it. Passwords travel on stdin and tracebacks don't include local values — cost if wrong: a world that prints a secret would log it.
+
+Not fixable in code: the server saves when a slot's status changes, so bot connects and disconnects count as activity on a hosted room. It's documented in the host guide and covered by the live check.
+
 Unverified, stated plainly: no display, Wayland or macOS run from this session; no live archipelago.gg room; no real-seed parity; `explain_*` hooks are only tested through the fallback path; no third-party apworld has been run. The admin route is confirmed against a local stock server only.

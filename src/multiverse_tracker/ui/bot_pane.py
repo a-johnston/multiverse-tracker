@@ -15,6 +15,8 @@ def _display(key, value):
         return time.strftime('%H:%M:%S', time.localtime(value)) if value else ''
     if key in ('paused', 'opted_out'):
         return 'Yes' if value else ''
+    if key == 'connected':
+        return 'Yes' if value else 'No'
     return value
 
 
@@ -44,7 +46,7 @@ class BotPane(QWidget):
         self.status = QLabel('Stopped'); layout.addWidget(self.status)
         self.model = SlotsModel([('name', 'Slot'), ('count', 'In logic'), ('state', 'State'),
             ('stuck_seconds', 'Stuck for'), ('hints_used', 'Hints used'), ('cap', 'Cap'),
-            ('next_eligible_at', 'Next eligible'), ('presence', 'Presence'), ('paused', 'Paused'), ('opted_out', 'Opt out')])
+            ('next_eligible_at', 'Next eligible'), ('presence', 'Presence'), ('connected', 'Bot attached'), ('paused', 'Paused'), ('opted_out', 'Opt out')])
         self.view = table(self.model); layout.addWidget(self.view)
         actions = QHBoxLayout()
         for label, action in [('Pause / Resume', self.pause), ('Opt out / In', self.opt_out),

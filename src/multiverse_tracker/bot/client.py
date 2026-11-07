@@ -24,6 +24,11 @@ class BotSlotClient(SessionClient):
 
     def on_package(self, cmd, args):
         self.revision += 1
+        if cmd == 'Connected':
+            # An auto-reconnect keeps stored_data. Until the server's fresh copy arrives, these could
+            # say a pending hint never landed, or that a player who has since finished hasn't.
+            self.stored_data.pop(self.hint_key, None)
+            self.stored_data.pop(f'_read_client_status_{self.team}_{self.slot}', None)
         super().on_package(cmd, args)
         if cmd == 'Connected':
             self.ignored.clear(); self.manual.clear(); self._last_checks = set(self.checked_locations)

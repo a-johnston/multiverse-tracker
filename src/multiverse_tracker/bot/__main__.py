@@ -80,27 +80,46 @@ async def run_ipc(reader, writer):
 
 
 async def run_headless(args, password, writer):
+    def say(text): writer.write(text + '\n'); writer.flush()
     def emit(event):
         text = (event.line if isinstance(event, p.BotLog) else event.message if isinstance(event, p.BotStatus)
                 else event.text if isinstance(event, p.BotAdminOutput) else None)
-        if text is not None: writer.write(text + '\n'); writer.flush()
-    runner = BotRunner(args.address, password, args.players_dir, args.admin_slot, set(args.opt_out), on_event=emit)
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        try: loop.add_signal_handler(sig, runner.finished.set)
+        if text is not None: say(text)
+    runner = BotRunner(args.address, password, args.players_dir, args.admin_slot, set(args.opt_out), on_event=emit,
+                       worlds_dirs=args.worlds_dir)
+    def interrupted():
+        if runner.finished.is_set(): os._exit(130)
+        say('Stopping. A world that is generating has to finish first; interrupt again to quit now.')
+        runner.finished.set()
+    loop = asyncio.get_running_loop(); signals = (signal.SIGINT, signal.SIGTERM)
+    for sig in signals:
+        try: loop.add_signal_handler(sig, interrupted)
         except (NotImplementedError, RuntimeError): pass
+    # Generation can take minutes, so it runs beside the wait for a signal rather than before it.
+    start = asyncio.create_task(runner.start())
     try:
-        await runner.start()
         await runner.finished.wait()
-    finally: await runner.stop()
+    finally:
+        await runner.stop()
+        start.cancel(); await asyncio.gather(start, return_exceptions=True)
+        for sig in signals:
+            try: loop.remove_signal_handler(sig)
+            except (NotImplementedError, RuntimeError): pass
     return 1 if runner.failed else 0
 
 
-def main(argv=None):
+def build_parser():
     parser = argparse.ArgumentParser(description='Host-run BK hint bot (no Qt)')
     parser.add_argument('address', nargs='?'); parser.add_argument('--players-dir', type=Path)
     parser.add_argument('--admin-slot'); parser.add_argument('--opt-out', nargs='+', default=[])
+    parser.add_argument('--worlds-dir', action='append', metavar='DIR',
+                        help='Folder of apworlds, repeatable. Replaces the folders saved in the desktop settings.')
     parser.add_argument('--ipc', action='store_true')
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
     args = parser.parse_args(argv)
     password = None
     if not args.ipc:

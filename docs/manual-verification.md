@@ -26,10 +26,12 @@ Use a game generated with `server_options.server_password` set.
 - [ ] The tracker connects with a pasted port and a remembered name.
 - [ ] The Bot tab starts, and `!admin /players` in the Console gives the result once, with no login.
 - [ ] A really stuck player gets one hint, and the chat shows one `!admin /hint` line for it.
+- [ ] A stuck player who has left the room gets one hint too, and no more until the slot makes progress.
 - [ ] A slot name with a space or apostrophe gets a hint.
 - [ ] Logging in as admin from a game client bumps the bot, and the bot recovers on its next command.
 - [ ] The room going to sleep shows as disconnected, the bot doesn't wake it, and it reconnects once a player wakes it.
-- [ ] The room still sleeps on schedule with the bot attached and nobody playing.
+- [ ] The room still sleeps on schedule with the bot attached and nobody playing. The bot's keep-alive `Bounce` every 100 seconds shouldn't count as activity, so this confirms it.
+- [ ] Unplugging the network for a few minutes makes the bot notice, reconnect, and resume within about 5 minutes of the room being reachable.
 - [ ] Headless: `multiverse-tracker bot` runs on a machine with no display.
 
 ## Real-seed parity with Universal Tracker

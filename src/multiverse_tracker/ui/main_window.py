@@ -57,10 +57,15 @@ class MainWindow(QMainWindow):
         self.docks['Checks'].raise_()
         self.menuBar().addAction('Settings…', self.configure)
         self._restore()
-        self.bar.connect_requested.connect(lambda address, name: host.send(p.Connect(address, name, self.password)))
+        self.bar.connect_requested.connect(self._connect)
         self.bar.disconnect_requested.connect(lambda: host.send(p.Disconnect()))
         host.message.connect(self.on_message)
         host.crashed.connect(self._crashed)
+
+    def _connect(self, address, name):
+        # A password from the command line is for that first room, not wherever the bar points next.
+        password, self.password = self.password, ''
+        self.host.send(p.Connect(address, name, password))
 
     def _remember_players_dir(self, path):
         self.settings.players_dir = path; settings.save(self.settings_path, self.settings)

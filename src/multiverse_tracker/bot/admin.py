@@ -51,7 +51,8 @@ class AdminSession:
                 if text.startswith('Connection lost'): return AdminResult(False, 'Admin connection lost')
                 if login and text.startswith('Login successful'):
                     self._logged_in = True; return AdminResult(True, 'Admin authenticated')
-            if login: raise AdminAuthError('Admin login was not confirmed; check the connection and server password.')
+            # Silence isn't a rejection: a slow room or a closing socket looks the same, so the next command retries.
+            if login: return AdminResult(False, 'Admin login was not confirmed; will try again on the next command.')
             message = '\n'.join(lines)
             return AdminResult(bool(lines) and not any(line.startswith(('No hints found', 'Could not find command'))
                                                         for line in lines), message or 'No server response')
@@ -67,9 +68,12 @@ class AdminSession:
                 (tokens[0].lower() == '/option' and len(tokens) > 1 and tokens[1].lower() == 'server_password')):
             return AdminResult(False, 'Use an admin /command; login and password changes are managed privately.')
         async with self._lock:
-            if not self._logged_in: await self._exchange('!admin login ' + self._password, login=True)
+            if not self._logged_in:
+                login = await self._exchange('!admin login ' + self._password, login=True)
+                if not login.ok: return login
             result = await self._exchange('!admin ' + command)
             if result.message == 'Login required':
-                await self._exchange('!admin login ' + self._password, login=True)
+                login = await self._exchange('!admin login ' + self._password, login=True)
+                if not login.ok: return login
                 result = await self._exchange('!admin ' + command)
             return result

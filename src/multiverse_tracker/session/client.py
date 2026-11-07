@@ -22,6 +22,9 @@ from multiverse_tracker.session.commands import TrackerCommands
 from multiverse_tracker.session.seed_store import SeedStore, SeedData
 from multiverse_tracker.paths import data_dir
 
+# Upstream doubles the delay forever. A room can sleep for days, and it must not take as long again to notice it woke.
+MAX_RECONNECT_SECONDS = 300
+
 # Server commands are not in CommonClient's command registry.
 SERVER_COMMANDS = ("!help", "!players", "!hint", "!hint_location", "!remaining", "!missing", "!status",
                    "!alias", "!release", "!collect", "!countdown", "!admin")
@@ -55,10 +58,19 @@ class SessionClient(CommonContext):
         self.seed_store = SeedStore(data_dir() / 'seeds.json')
         self.ignored: set[int] = set()
         self.manual: list[str] = []
+        self._reconnect_delay = self.starting_reconnect_delay
+        # Upstream's keep_alive stays on. Pings are off, so its Bounce is the only way to notice a silently dropped
+        # connection. A Bounce doesn't save, and saves are what count as room activity, so it can't keep a room awake.
         super().__init__()
-        # A tracker needs no artificial traffic; websocket reconnects are enough.
-        self.keep_alive_task.cancel()
         self.processor = self.command_processor(self)
+
+    @property
+    def current_reconnect_delay(self) -> int:
+        return self._reconnect_delay
+
+    @current_reconnect_delay.setter
+    def current_reconnect_delay(self, value: int) -> None:
+        self._reconnect_delay = min(value, MAX_RECONNECT_SECONDS)
 
     def spawn(self, coroutine) -> asyncio.Task:
         task = asyncio.create_task(coroutine)
@@ -296,7 +308,12 @@ class SessionClient(CommonContext):
         for hint in self.stored_data.get(self.hint_key) or []:
             location, finder, receiver = hint["location"], hint["finding_player"], hint["receiving_player"]
             # Only this slot's own logic is known, so another player's location gets no in-logic claim.
-            state = "Found" if hint["found"] else "Not in logic" if finder == self.slot else "Other world"
+            if hint["found"]:
+                state = "Found"
+            elif finder != self.slot:
+                state = "Other world"
+            else:
+                state = "Not in logic" if snap else "Unknown"  # no snapshot yet, or race mode
             if not hint["found"] and finder == self.slot and snap:
                 if location in snap.in_logic_ids:
                     state = "In logic"
@@ -339,4 +356,5 @@ class SessionClient(CommonContext):
         await super().shutdown()
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
+        self.keep_alive_task.cancel()
         await asyncio.gather(self.keep_alive_task, return_exceptions=True)

@@ -11,10 +11,13 @@ import zipfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+from multiverse_tracker.storage import atomic_json, read_json
+
 AP_VERSION = "0.6.8"
 AP_URL = f"https://github.com/ArchipelagoMW/Archipelago/archive/refs/tags/{AP_VERSION}.tar.gz"
 AP_SHA256 = "2e957e6cd466d311a3db05f71d4a7525c71858ddfe0eebb7465380a1fa80c3ff"
 AP_DIRNAME = f"archipelago-{AP_VERSION}"
+_MANIFEST = ".mvt-synced.json"
 
 
 class BootstrapError(Exception):
@@ -92,26 +95,57 @@ def _pack_world_folder(folder: Path) -> bytes:
     return buffer.getvalue()
 
 
-def sync_worlds(sources: Iterable[Path], data: Path) -> None:
+def missing_worlds_message(missing: Iterable[Path]) -> str:
+    folders = ", ".join(str(path) for path in missing)
+    return f"These world folders weren't found, so their worlds weren't updated: {folders}."
+
+
+def sync_worlds(sources: Iterable[Path], data: Path) -> list[Path]:
     """Install .apworld files and world folders from sources into data/worlds, skipping unchanged ones.
 
     Archipelago only loads folder worlds from its own source tree; a user worlds folder takes
     .apworld archives, so world folders are packed into one.
+
+    A world is removed once the folder it came from no longer holds it, or an old version would keep
+    loading. Only a folder scanned in this call can remove anything: the desktop app and a bot given
+    --worlds-dir may use different folders, and an unplugged drive shouldn't uninstall its worlds. So
+    worlds from a folder taken out of the settings, and files placed in data/worlds by hand, stay.
+    Returns the sources that weren't found.
     """
     worlds = data / "worlds"
     worlds.mkdir(parents=True, exist_ok=True)
+    manifest = worlds / _MANIFEST
+    previous = read_json(manifest, {})
+    previous = previous if isinstance(previous, dict) else {}
+    installed: dict[str, str] = {}
+    scanned, missing = set(), []
     for source in sources:
+        if not source.is_dir():
+            missing.append(source)
+            continue
+        scanned.add(str(source))
         for entry in sorted(source.iterdir()):
             if entry.name.startswith((".", "_")):
                 continue
             dest = worlds / (entry.name if entry.is_file() else f"{entry.name}.apworld")
             if entry.is_file() and entry.suffix == ".apworld":
+                installed[dest.name] = str(source)
                 if not _unchanged(entry, dest):
                     shutil.copy2(entry, dest)
             elif entry.is_dir() and (entry / "__init__.py").is_file():
+                installed[dest.name] = str(source)
                 packed = _pack_world_folder(entry)
                 if not dest.is_file() or dest.read_bytes() != packed:
                     dest.write_bytes(packed)
+    for name, source in previous.items():
+        if name in installed:
+            continue
+        if source in scanned:
+            (worlds / Path(name).name).unlink(missing_ok=True)
+        else:
+            installed[name] = source
+    atomic_json(manifest, installed)
+    return missing
 
 
 def activate(ap: Path, data: Path) -> None:

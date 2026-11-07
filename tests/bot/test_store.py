@@ -24,3 +24,23 @@ def test_stale_lock_and_corrupt_state_fail_closed(tmp_path):
     store.acquire(); assert store.lock_path.read_text() == str(os.getpid()); store.release()
     store.path.write_text('{bad')
     with pytest.raises(StateError): store.load(0, 1)
+
+
+def test_pending_hint_baseline_survives_a_restart(tmp_path):
+    store = BotStateStore(tmp_path, 'seed'); store.acquire()
+    store.save(0, 1, SlotRecord(pending_item=7, pending_seen=[[2, 123]]))
+    assert store.load(0, 1).pending_seen == [[2, 123]]
+    store.release()
+
+
+def test_state_from_before_the_baseline_still_loads(tmp_path):
+    from dataclasses import asdict
+    raw = asdict(SlotRecord()); del raw['pending_seen']
+    assert SlotRecord.from_dict(raw).pending_seen == []
+
+
+@pytest.mark.parametrize('bad', ['x', [1], [['a', 2]], [[1]]])
+def test_malformed_baseline_is_rejected(bad):
+    from dataclasses import asdict
+    with pytest.raises(ValueError):
+        SlotRecord.from_dict({**asdict(SlotRecord()), 'pending_seen': bad})

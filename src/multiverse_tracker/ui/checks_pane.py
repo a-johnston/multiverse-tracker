@@ -43,7 +43,7 @@ class ChecksPane(QWidget):
 
     def explain_selected(self):
         row = self.selected()
-        if row: self.explain_requested.emit(row['name'])
+        if row: self.explain_requested.emit(row.get('base_name') or row['name'])
 
     def _menu(self, point):
         index = self.view.indexAt(point)

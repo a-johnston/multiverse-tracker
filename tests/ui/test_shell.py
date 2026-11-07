@@ -95,3 +95,12 @@ def test_cli_url_fills_name_password_and_address(monkeypatch):
     assert calls[-1] == ('archipelago.gg:57814', 'Riley S', 'pw')
     assert cli.main(['57814', '--name', 'Bob']) == 0
     assert calls[-1] == ('archipelago.gg:57814', 'Bob', None)
+
+
+def test_command_line_password_is_not_sent_to_later_connections(qtbot, tmp_path):
+    host = Host(); window = MainWindow(host, tmp_path / 's.json', bot_host=Host()); qtbot.addWidget(window)
+    window.password = 'room-pass'
+    window.bar.connect_requested.emit('first.example:1', 'Alice')
+    assert host.sent[-1] == p.Connect('first.example:1', 'Alice', 'room-pass')
+    window.bar.connect_requested.emit('other.example:2', 'Alice')
+    assert host.sent[-1] == p.Connect('other.example:2', 'Alice', '')

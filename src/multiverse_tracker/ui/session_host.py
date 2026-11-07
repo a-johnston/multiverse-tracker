@@ -1,7 +1,9 @@
 """QProcess IPC hosts; credentials travel only on stdin."""
+import os
 import sys
 import time
-from PySide6.QtCore import QObject, QProcess, QTimer, Signal
+from PySide6.QtCore import QIODevice, QObject, QProcess, QTimer, Signal
+from multiverse_tracker.paths import data_dir
 from multiverse_tracker.session import protocol as p
 
 
@@ -9,6 +11,8 @@ class SessionHost(QObject):
     message = Signal(object)
     crashed = Signal(str)
     module = 'multiverse_tracker.session'
+    log_name = 'session'
+    LOG_LIMIT_BYTES = 5_000_000
     RESTART_MIN_MS = 1000
     RESTART_MAX_MS = 60000
     HEALTHY_RUN_SECONDS = 30
@@ -19,9 +23,8 @@ class SessionHost(QObject):
         self.process.setProgram(sys.executable)
         self.process.setArguments(['-m', self.module])
         self._buffer = b''; self._pending = []; self._stopping = False
-        self._started_at = 0.0; self._restart_delay = 0
+        self._started_at = 0.0; self._restart_delay = 0; self.log_path = None
         self.process.readyReadStandardOutput.connect(self._read)
-        self.process.readyReadStandardError.connect(lambda: self.process.readAllStandardError())
         self.process.started.connect(self._flush)
         self.process.finished.connect(self._finished)
         self.process.errorOccurred.connect(self._error)
@@ -29,7 +32,21 @@ class SessionHost(QObject):
     def start(self):
         if self.process.state() == QProcess.ProcessState.NotRunning:
             self._stopping = False; self._buffer = b''; self._started_at = time.monotonic()
+            self._open_log()
             self.process.start()
+
+    def _open_log(self):
+        """Keep the child's stderr, which is where apworld tracebacks go. Pipe messages never pass through it."""
+        self.log_path = data_dir() / 'logs' / f'{self.log_name}.log'
+        try:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            if self.log_path.exists() and self.log_path.stat().st_size > self.LOG_LIMIT_BYTES:
+                os.replace(self.log_path, f'{self.log_path}.1')
+            self.log_path.touch(mode=0o600, exist_ok=True); self.log_path.chmod(0o600)
+            self.process.setStandardErrorFile(str(self.log_path), QIODevice.OpenModeFlag.Append)
+        except OSError:
+            self.log_path = None
+            self.process.setStandardErrorFile(QProcess.nullDevice())  # logging must never stop the tracker
 
     def send(self, message):
         data = (message.to_json() + '\n').encode('utf-8')
@@ -58,7 +75,8 @@ class SessionHost(QObject):
     def _finished(self, code, status):
         self._read()
         if not self._stopping:
-            self.crashed.emit('Session process stopped. Restarting; reconnect when ready.')
+            details = f' Details are in {self.log_path}.' if self.log_path else ''
+            self.crashed.emit(f'Session process stopped. Restarting; reconnect when ready.{details}')
             QTimer.singleShot(self._next_restart_delay(time.monotonic() - self._started_at), self._restart)
 
     def _next_restart_delay(self, ran_seconds):
@@ -83,6 +101,7 @@ class SessionHost(QObject):
 
 class BotHost(SessionHost):
     module = 'multiverse_tracker.bot'
+    log_name = 'bot'
 
     def __init__(self, parent=None):
         super().__init__(parent)

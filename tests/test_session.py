@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import shutil
 import sys
@@ -57,9 +58,11 @@ class SessionProcess:
 async def session_factory(ap_home, tmp_path):
     sessions = []
 
-    async def make(*, players=FIXTURES / "players", world=True, printing=False, slow=False):
+    async def make(*, players=FIXTURES / "players", world=True, printing=False, slow=False, worlds_dirs=()):
         home = tmp_path / f"home-{len(sessions)}"
         home.mkdir()
+        if worlds_dirs:
+            (home / "settings.json").write_text(json.dumps({"worlds_dirs": list(worlds_dirs)}))
         (home / AP_DIRNAME).symlink_to(ap_home / AP_DIRNAME, target_is_directory=True)
         if world:
             source = tmp_path / f"worlds-{len(sessions)}"
@@ -248,11 +251,10 @@ async def test_embedded_admin_password_and_hint_priority(session, local_server):
 
 
 async def test_bootstrap_failure_produces_problem_before_exit(ap_home, tmp_path):
-    import json
     home = tmp_path / "bad-home"
     home.mkdir()
     (home / AP_DIRNAME).symlink_to(ap_home / AP_DIRNAME, target_is_directory=True)
-    (home / "settings.json").write_text(json.dumps({"worlds_dirs": [str(home / "not-installed")]}))
+    (home / "worlds").write_text("a file where the worlds folder belongs")
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "multiverse_tracker.session", env={**os.environ, HOME_ENV: str(home)},
         stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -261,3 +263,10 @@ async def test_bootstrap_failure_produces_problem_before_exit(ap_home, tmp_path)
     assert process.returncode == 1
     assert any(isinstance(m, p.Problem) and m.kind == "session_error" for m in messages)
     assert b"Traceback" not in stderr
+
+
+async def test_missing_worlds_folder_is_named_and_tracking_still_works(session_factory, local_server, tmp_path):
+    session = await session_factory(worlds_dirs=[str(tmp_path / "unplugged-drive")])
+    await session.expect(p.Problem, predicate=lambda m: "unplugged-drive" in m.message)
+    await connect(session, local_server)
+    await session.expect(p.SnapshotMsg)

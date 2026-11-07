@@ -85,14 +85,17 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
         emit(p.Status("disconnected", "Preparing Archipelago"))
 
         def bootstrap():
-            from multiverse_tracker.ap.bootstrap import activate, ensure_archipelago, sync_worlds
+            from multiverse_tracker.ap.bootstrap import (activate, ensure_archipelago, missing_worlds_message,
+                                                         sync_worlds)
             from multiverse_tracker.paths import data_dir
             from multiverse_tracker.settings import load
             from multiverse_tracker.engine.logic import LogicEngine
 
             data = data_dir()
             settings = load(data / "settings.json")
-            sync_worlds([Path(path) for path in settings.worlds_dirs], data)
+            missing = sync_worlds([Path(path) for path in settings.worlds_dirs], data)
+            if missing:
+                emit(p.Problem("worlds", missing_worlds_message(missing)))
             activate(ensure_archipelago(data), data)
             module = importlib.import_module("multiverse_tracker.session.client")
             return module.SessionClient, LogicEngine(players_dir or settings.players_dir or data / "players")

@@ -33,6 +33,23 @@ def test_huge_port_and_ipv6_without_port_are_invalid():
         with pytest.raises(InvalidAddress): normalize(raw)
 
 
+@pytest.mark.parametrize("raw", ["my.server.net 38281", "localhost 38281", "localhost:38281 (room 2)",
+                                 "localhost:38281?x=1", "localhost:38281:1", "5 7814"])
+def test_ambiguous_text_never_resolves_to_a_different_server(raw):
+    with pytest.raises(InvalidAddress):
+        normalize(raw)
+
+
+@pytest.mark.parametrize("raw,want", [
+    ("host:38281/room@2", "host:38281"),
+    ("archipelago://a:b@host:1/x@2", "host:1"),
+    ("archipelago.gg:57814'", "archipelago.gg:57814"),
+    ("port: 57814", "archipelago.gg:57814"),
+])
+def test_paths_and_stray_punctuation_keep_the_named_server(raw, want):
+    assert normalize(raw) == want
+
+
 def test_custom_default_host():
     assert normalize("38281", default_host="localhost") == "localhost:38281"
 

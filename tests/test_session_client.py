@@ -197,3 +197,37 @@ async def test_hint_priority_sends_real_ids(client):
     await ctx.handle(p.SetHintStatus(2, 123, 30))
     await asyncio.sleep(0)
     assert sent == [{"cmd": "UpdateHint", "player": 2, "location": 123, "status": 30}]
+
+
+async def test_keep_alive_keeps_running_so_dead_links_are_noticed(client):
+    ctx, _, _ = client
+    await asyncio.sleep(0)
+    assert not ctx.keep_alive_task.done()
+
+
+async def test_reconnect_delay_doubles_up_to_five_minutes(client):
+    ctx, _, _ = client
+    assert ctx.current_reconnect_delay == 5
+    delays = []
+    for _ in range(12):
+        ctx.current_reconnect_delay *= 2  # what CommonClient's server_loop does after each failure
+        delays.append(ctx.current_reconnect_delay)
+    assert delays[:3] == [10, 20, 40] and delays[-1] == 300
+    ctx.current_reconnect_delay = ctx.starting_reconnect_delay  # what a successful connection does
+    assert ctx.current_reconnect_delay == 5
+
+
+async def test_own_hint_shows_unknown_until_logic_is_known(client):
+    ctx, _, messages = client
+    from NetUtils import NetworkSlot, SlotType
+    ctx.slot_info[1] = NetworkSlot("Alice", ctx.game, SlotType.player)
+    ctx.stored_data[ctx.hint_key] = [{"location": 123, "finding_player": 1, "receiving_player": 1, "item": 7770000,
+                                      "found": False, "status": 30, "entrance": ""}]
+    ctx._send_hints()
+    assert [r["logic"] for r in messages[-1].rows] == ["Unknown"]
+    ctx._snapshot = Snapshot((), frozenset(), frozenset(), 0, GoMode.no, 0)
+    ctx._send_hints()
+    assert [r["logic"] for r in messages[-1].rows] == ["Not in logic"]
+    ctx.stored_data["_read_race_mode"] = True
+    ctx._send_hints()
+    assert [r["logic"] for r in messages[-1].rows] == ["Unknown"]

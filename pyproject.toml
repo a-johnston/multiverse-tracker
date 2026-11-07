@@ -21,6 +21,7 @@ dependencies = [
     "typing_extensions==4.15.0",
     "pyshortcuts==1.9.7",
     "pathspec==1.0.4",
+    "requests>=2.32,<3",
 ]
 
 [project.scripts]

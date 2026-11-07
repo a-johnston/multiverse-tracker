@@ -345,7 +345,7 @@ class LogicEngine:
                 if location.address in aliases:
                     name += f" ({aliases[location.address]})"
                 region = location.parent_region.name if location.parent_region else ""
-                yield Entry(location.address, name, region, group)
+                yield Entry(location.address, name, region, group, location.name)
 
         in_logic = _reachable_missing(slot, state, missing, skip=ignored)
         in_logic_ids = frozenset(location.address for location in in_logic)
@@ -607,7 +607,9 @@ def _failure_summary(reason: str) -> str:
     last = lines[-1].rstrip(".") if lines else "no reason was recorded"
     missing = re.search(r"No module named '([^']+)'", last)
     if missing and not missing[1].startswith("worlds."):
-        return f"it needs the Python package '{missing[1].split('.')[0]}', which is missing"
+        package = missing[1].split(".")[0]
+        return (f"it needs the Python package '{package}', which is missing. "
+                f"To add it, run: uv tool install --force --with {package} <path to multiverse-tracker>")
     return last
 
 

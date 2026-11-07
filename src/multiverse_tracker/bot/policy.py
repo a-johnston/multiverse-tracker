@@ -1,5 +1,5 @@
 """Pure state machine. Clock, counts and eligibility are inputs, not services."""
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from enum import StrEnum
 import math
 from multiverse_tracker.bot.settings import DEFAULTS
@@ -27,6 +27,8 @@ class SlotRecord:
     was_eligible: bool = False
     # Durable in-flight identity allows reconciliation after a process crash.
     pending_item: int | None = None
+    # [finding_player, location] of hints for that item that existed before sending, so they aren't mistaken for it.
+    pending_seen: list = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, raw):
@@ -45,6 +47,10 @@ class SlotRecord:
         for name in ('opted_out', 'paused', 'was_eligible'):
             if type(getattr(value, name)) is not bool: raise ValueError('Invalid flag')
         if value.pending_item is not None and type(value.pending_item) is not int: raise ValueError('Invalid item')
+        if (not isinstance(value.pending_seen, list) or
+                any(not isinstance(pair, list) or len(pair) != 2 or any(type(n) is not int for n in pair)
+                    for pair in value.pending_seen)):
+            raise ValueError('Invalid pending hints')
         return value
 
 
@@ -84,12 +90,12 @@ def confirm_grant(record, obs):
     if record.state != BkState.grant: return
     record.hints_used += 1; record.last_grant_at = obs.now
     record.peak_since_grant = obs.count; record.checks_at_grant = obs.checks_done
-    record.stuck_seconds = 0; record.pending_item = None; record.state = BkState.cooldown
+    record.stuck_seconds = 0; record.pending_item = None; record.pending_seen = []; record.state = BkState.cooldown
 
 
 def fail_grant(record, obs, settings=DEFAULTS):
     record.state = BkState.stuck; record.retry_after = obs.now + settings.cooldown_minutes * 60
-    record.pending_item = None
+    record.pending_item = None; record.pending_seen = []
 
 
 def force_grant(record, settings=DEFAULTS):

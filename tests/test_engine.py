@@ -205,6 +205,7 @@ def test_failed_bundled_world_found_through_its_source(engine, monkeypatch):
     result = engine.load_slot("Alice", "Secret of Evermore", {}, set())
     assert result.problem is LoadProblem.no_world
     assert "'soe'" in result.message and "'pyevermizer'" in result.message
+    assert "uv tool install --force --with pyevermizer" in result.message
 
 
 def test_unrelated_failed_worlds_do_not_match(engine, monkeypatch):
@@ -586,12 +587,14 @@ def test_engine_refuses_to_start_before_activation(tmp_path):
     subprocess.run([sys.executable, "-c", code], check=True)
 
 
-SMOKE_WORLDS = [("hk", "Hollow Knight"), ("oot", "Ocarina of Time"), ("osrs", "Old School Runescape")]
+# Worlds that regenerate from slot data need what a real server would send, as in OSRS's fill_slot_data.
+SMOKE_WORLDS = [("hk", "Hollow Knight", {}), ("oot", "Ocarina of Time", {}),
+                ("osrs", "Old School Runescape", {"brutal_grinds": 0, "starting_area": "Area: Lumbridge"})]
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("folder, game", SMOKE_WORLDS, ids=[w[0] for w in SMOKE_WORLDS])
-def test_bundled_world_smoke(activated, empty_players, folder, game):
+@pytest.mark.parametrize("folder, game, slot_data", SMOKE_WORLDS, ids=[w[0] for w in SMOKE_WORLDS])
+def test_bundled_world_smoke(activated, empty_players, folder, game, slot_data):
     import worlds
     from worlds.AutoWorld import AutoWorldRegister
 
@@ -604,14 +607,22 @@ def test_bundled_world_smoke(activated, empty_players, folder, game):
     engine.prepare()
     assert engine.slot_names() == ["Smoke"]
 
-    first = engine.load_slot("Smoke", game, {}, set())
+    first = engine.load_slot("Smoke", game, slot_data, set())
     assert first.problem is None, first.message
     world = engine.world("Smoke")
     locations = {loc.address for loc in world.get_locations() if isinstance(loc.address, int)}
     assert locations
-    assert engine.load_slot("Smoke", game, {}, locations).location_mismatch is False
+    assert engine.load_slot("Smoke", game, slot_data, locations).location_mismatch is False
 
     snap = engine.evaluate("Smoke", [], locations)
     assert snap.entries and snap.in_logic_ids <= locations
     assert engine.progression_pool("Smoke")
     assert engine.count_with("Smoke", [], locations) == snap.stuck_count
+
+
+def test_location_alias_keeps_the_real_name_for_commands(engine, world_cls, monkeypatch):
+    free = loc_id(engine, "Free 1")
+    monkeypatch.setattr(world_cls, "location_id_to_alias", {free: "The Fridge"}, raising=False)
+    snap = engine.evaluate("Alice", [], ALL_LOCATIONS)
+    entry = next(e for e in snap.entries if e.id == free)
+    assert entry.name == "Free 1 (The Fridge)" and entry.base_name == "Free 1"

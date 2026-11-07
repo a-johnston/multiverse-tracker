@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -67,3 +68,57 @@ def test_sync_packs_world_folders_and_skips_unchanged(tmp_path):
     (src / "mygame" / "__init__.py").write_text("x = 2\n")
     sync_worlds([src], data)
     assert zipfile.ZipFile(packed).read("mygame/__init__.py") == b"x = 2\n"
+
+
+def test_sync_skips_and_reports_a_missing_folder(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "a.apworld").write_bytes(b"1")
+    gone = tmp_path / "gone"
+    data = tmp_path / "data"
+    assert sync_worlds([gone, src], data) == [gone]
+    assert (data / "worlds" / "a.apworld").read_bytes() == b"1"
+
+
+def test_sync_removes_worlds_it_installed_once_their_source_is_gone(tmp_path):
+    src = tmp_path / "src"
+    (src / "folder_world").mkdir(parents=True)
+    (src / "folder_world" / "__init__.py").write_text("x = 1\n")
+    (src / "old.apworld").write_bytes(b"1")
+    data = tmp_path / "data"
+    sync_worlds([src], data)
+    (data / "worlds" / "placed_by_hand.apworld").write_bytes(b"mine")
+
+    (src / "old.apworld").unlink()
+    shutil.rmtree(src / "folder_world")
+    sync_worlds([src], data)
+
+    assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == ["placed_by_hand.apworld"]
+
+
+def test_sync_keeps_installed_worlds_while_a_folder_is_unavailable(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "a.apworld").write_bytes(b"1")
+    data = tmp_path / "data"
+    sync_worlds([src], data)
+    src.rename(tmp_path / "unplugged")
+    sync_worlds([src], data)
+    assert (data / "worlds" / "a.apworld").is_file()
+
+
+def test_sync_of_one_folder_leaves_another_folders_worlds_alone(tmp_path):
+    """The desktop app and a bot started with --worlds-dir share data/worlds but may use different folders."""
+    desktop, bot = tmp_path / "desktop", tmp_path / "bot"
+    desktop.mkdir(); bot.mkdir()
+    (desktop / "d.apworld").write_bytes(b"1")
+    (bot / "b.apworld").write_bytes(b"1")
+    data = tmp_path / "data"
+    sync_worlds([desktop], data)
+    sync_worlds([bot], data)
+    sync_worlds([], data)
+    sync_worlds([desktop], data)
+    assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == ["b.apworld", "d.apworld"]
+    (bot / "b.apworld").unlink()
+    sync_worlds([bot], data)
+    assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == ["d.apworld"]

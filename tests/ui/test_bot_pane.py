@@ -79,3 +79,12 @@ def test_bk_next_eligible_time_is_shown(qtbot):
     strip.apply(p.SnapshotMsg([], {}, 'no', {'state': 'cooldown', 'hints_used': 1, 'cap': 10,
                                              'next_eligible_at': 1794023250}))
     assert time.strftime('%H:%M', time.localtime(1794023250)) in strip.text()
+
+
+def test_slot_table_shows_whether_the_bot_is_attached(qtbot):
+    pane = BotPane(Host()); qtbot.addWidget(pane)
+    row = dict(name='Alice', count=0, state='armed', stuck_seconds=0, hints_used=0, cap=10, next_eligible_at=None,
+               presence='not seen', connected=True, paused=False, opted_out=False)
+    pane.apply(p.BotSlots([row, {**row, 'name': 'Bob', 'connected': False}]))
+    column = [key for key, _ in pane.model.columns].index('connected')
+    assert [pane.model.data(pane.model.index(i, column)) for i in range(2)] == ['Yes', 'No']
