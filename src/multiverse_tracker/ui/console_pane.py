@@ -2,6 +2,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QTextCursor, QTextCharFormat, QColor
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QTextEdit, QLineEdit
 from multiverse_tracker.ui.models import PALETTE
+from multiverse_tracker.ui.command_line import CommandLine
 
 
 class ConsolePane(QWidget):
@@ -9,7 +10,7 @@ class ConsolePane(QWidget):
     def __init__(self):
         super().__init__(); layout = QVBoxLayout(self)
         self.view = QTextEdit(); self.view.setReadOnly(True); self.view.document().setMaximumBlockCount(5000)
-        self.line = QLineEdit(); self.line.returnPressed.connect(self._submit)
+        self.line = CommandLine(); self.line.submitted.connect(self.submitted)
         layout.addWidget(self.view); layout.addWidget(self.line)
 
     def _submit(self):

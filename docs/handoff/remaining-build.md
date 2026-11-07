@@ -16,4 +16,8 @@ Added Qt shell, tabbed/dockable saved layouts, connection bar paste normalizatio
 
 Added model-based Checks/Hints, real-id ignore/explain/priority actions, shared palette, plain colored console with bounded history, status counts/BK display, and window wiring. Model refreshes preserve stable selection and pixel scroll. Checks expose/persist apworld/region/location sort and hide-excluded options. Known hints only come from server data; console text is never HTML. RED: pane module missing. GREEN/full: **186 passed, 1 skipped**. Automated refresh, actions, priority, console escaping/history and status tests pass offscreen.
 
-Next: Task 9.
+## Task 9
+
+Added custom fuzzy popup above the console line, character highlighting, command/item/group/location contexts, exact-name acceptance, escape and history. Admin login/password-change commands are excluded from history. RED: missing command_line module. GREEN/full: **193 passed, 1 skipped**. `uv tool install --force .` succeeded in isolated /tmp UV_TOOL_DIR/UV_TOOL_BIN_DIR (avoiding replacement of the owner's tools), and the installed command's --help printed without UI/network startup. This verifies packaging on this machine, not clean-machine/Wayland acceptance.
+
+Next: Task 10.

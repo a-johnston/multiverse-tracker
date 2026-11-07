@@ -69,6 +69,7 @@ class MainWindow(QMainWindow):
     def on_message(self, message):
         if isinstance(message, p.SnapshotMsg):
             self.checks.apply(message); self.strip.apply(message)
+        elif isinstance(message, p.Names): self.console.line.set_names(message)
         elif isinstance(message, p.Hints): self.hints.apply(message)
         elif isinstance(message, p.Printed): self.console.append(message)
         elif isinstance(message, p.Status):
@@ -76,6 +77,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(message.message)
         elif isinstance(message, p.Connected):
             self.checks.apply(p.SnapshotMsg([], {}, 'no', None)); self.hints.apply(p.Hints([])); self.strip.clear()
+            self.console.line.set_names(p.Names([], [], [], []))
             self.settings.last_address, self.settings.last_name = message.address, message.name
             self.bar.address.setText(message.address); self.bar.name.setText(message.name)
             settings.save(self.settings_path, self.settings)
