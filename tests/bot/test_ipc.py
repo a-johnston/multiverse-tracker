@@ -1,0 +1,51 @@
+import asyncio
+import os
+import sys
+import pytest
+from multiverse_tracker.ap.bootstrap import AP_DIRNAME, sync_worlds
+from multiverse_tracker.paths import HOME_ENV
+from multiverse_tracker.session import protocol as p
+from pathlib import Path
+
+
+@pytest.mark.parametrize('message', [p.BotStart('host:1234', 'secret', '/players', 'Alice', ['Bob']), p.BotStop(),
+    p.BotAdmin('/players'), p.BotGrantNow('Alice'), p.BotSetPaused('Alice', True), p.BotSetOptedOut('Bob', True),
+    p.BotResetCooldown('Alice'), p.BotStatus(True, 'running'), p.BotSlots([]), p.BotLog('line'), p.BotAdminOutput('text')])
+def test_bot_messages_roundtrip(message):
+    assert p.Message.from_json(message.to_json()) == message
+    assert 'secret' not in repr(message)
+
+
+@pytest.mark.integration
+async def test_real_bot_process_ipc_start_pause_stop(ap_home, local_server, tmp_path):
+    home = tmp_path / 'home'; home.mkdir()
+    (home / AP_DIRNAME).symlink_to(ap_home / AP_DIRNAME, target_is_directory=True)
+    fixtures = Path(__file__).parents[1] / 'fixtures'
+    sync_worlds([fixtures / 'worlds'], home)
+    process = await asyncio.create_subprocess_exec(sys.executable, '-m', 'multiverse_tracker.bot', '--ipc',
+        env={**os.environ, HOME_ENV: str(home)}, stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    errors = []
+    async def drain():
+        while data := await process.stderr.read(65536): errors.append(data)
+    stderr_task = asyncio.create_task(drain()); messages = []
+    async def send(message):
+        process.stdin.write((message.to_json() + '\n').encode()); await process.stdin.drain()
+    async def expect(kind, predicate=lambda m: True):
+        async def read():
+            while True:
+                line = await process.stdout.readline(); assert line, b''.join(errors).decode(errors='replace')
+                message = p.Message.from_json(line); messages.append(message)
+                if isinstance(message, kind) and predicate(message): return message
+        return await asyncio.wait_for(read(), 20)
+    try:
+        await send(p.BotStart(local_server.address, 'testpass', str(fixtures / 'players')))
+        await expect(p.BotSlots, lambda m: len(m.rows) == 2 and all(r['count'] is not None for r in m.rows))
+        await send(p.BotSetPaused('Alice', True))
+        await expect(p.BotSlots, lambda m: any(r['name'] == 'Alice' and r['paused'] for r in m.rows))
+        await send(p.BotStop()); await expect(p.BotStatus, lambda m: m.message == 'Bot stopped')
+        await send(p.Shutdown()); assert await asyncio.wait_for(process.wait(), 10) == 0
+        assert 'testpass' not in str(messages) + b''.join(errors).decode(errors='replace')
+    finally:
+        if process.returncode is None: process.kill(); await process.wait()
+        await stderr_task

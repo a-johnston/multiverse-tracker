@@ -40,4 +40,10 @@ Ruling: publish status only on meaningful changes, not every tick — AP 0.6.8 S
 
 RED: missing runner module. Initial integration failure revealed the test's supposed game client was tagged Tracker; stock AP correctly rejects LocationChecks from trackers. Corrected it to a genuine AP game client. GREEN/full: **223 passed, 1 skipped**. Real-server tests cover exactly one hint/no repeat, admin session takeover/recovery, wrong password without leakage, absent players, immutable bot counts despite ignore/manual state, race-mode blocker, mismatch blocker, Unicode names with spaces/apostrophe, second-instance refusal, no Set heartbeat, and room loss preserving a confirmed hint plus pause state. CLI bot --help is headless. Existing OSRS skip remains.
 
-Next: Task 14.
+## Task 14
+
+Added hidden/persisted Bot dock (View → Bot tab), private-pipe BotHost, startup/password/folder controls, model-based per-slot status and pause/opt-out/grant/reset actions, shared fuzzy admin command line and plain bounded log. Normal-console !admin commands route to the bot; login/logout are dropped with credential-free notices. Admin output mirrors to both Bot log and Console. Password fields clear on start and never enter argv/settings/history. Bot actions remain available during disconnect; pause/opt-out persist using the remembered team/slot identity. Window/application close stops both child processes. Dock-state version bumped for the new pane.
+
+RED: missing bot_pane module. GREEN/full: **245 passed, 1 skipped**. UI tests cover routing, hidden/persisted visibility, real-id slot actions, no item-preview columns, pipe-only credentials, mirrored output and shutdown. A real bot subprocess integration test verifies JSON startup, slot snapshots, pause and stop; every bot message round-trips.
+
+Next: Task 15 and final self-review.

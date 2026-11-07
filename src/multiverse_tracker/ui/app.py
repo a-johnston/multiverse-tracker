@@ -15,4 +15,5 @@ def run(address=None, name=None, password=None):
     window.show(); host.start()
     if address: QTimer.singleShot(0, window.bar.connect_clicked)
     app.aboutToQuit.connect(host.stop)
+    app.aboutToQuit.connect(window.bot_host.stop)
     return app.exec()

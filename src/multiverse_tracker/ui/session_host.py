@@ -65,3 +65,21 @@ class SessionHost(QObject):
             self.process.write((p.Shutdown().to_json() + '\n').encode())
             if not self.process.waitForFinished(3000):
                 self.process.kill(); self.process.waitForFinished(1000)
+
+
+class BotHost(SessionHost):
+    module = 'multiverse_tracker.bot'
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.process.setArguments(['-m', self.module, '--ipc'])
+        self.running = False
+        self.message.connect(self._status)
+
+    def _status(self, message):
+        if isinstance(message, p.BotStatus): self.running = message.running
+
+    def _finished(self, code, status):
+        self.running = False
+        self.message.emit(p.BotStatus(False, 'Bot process stopped'))
+        super()._finished(code, status)

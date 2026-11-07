@@ -1,11 +1,21 @@
 """Fuzzy popup above the command line, with literal-text history."""
 import html
 import re
+import shlex
 from PySide6.QtCore import Qt, QAbstractListModel, QModelIndex, QPoint, QSize, QTimer
 from PySide6.QtGui import QTextDocument, QAbstractTextDocumentLayout, QPalette
 from PySide6.QtWidgets import QLineEdit, QListView, QStyledItemDelegate, QStyle
 from multiverse_tracker.fuzzy import match
 from multiverse_tracker.session.protocol import Names
+
+
+def sensitive_command(text):
+    try: tokens = shlex.split(text)
+    except ValueError: tokens = text.split()
+    if tokens and tokens[0].lower() == '!admin': tokens = tokens[1:]
+    return bool(tokens and (tokens[0].lower() in ('login', 'logout') or
+                            (tokens[0].lower() == '/option' and len(tokens) > 1
+                             and tokens[1].lower() == 'server_password')))
 
 
 def completion_context(text):
@@ -86,7 +96,7 @@ class CommandLine(QLineEdit):
         self.popup.hide()
         if not submit: self.setText(value); self.setFocus(); return
         if value:
-            if not re.match(r'\s*!admin\s+(login|/option\s+server_password)\b', value, re.I):
+            if not sensitive_command(value):
                 if not self.history or self.history[-1] != value: self.history.append(value)
                 self.history = self.history[-500:]
             self.submitted.emit(value)

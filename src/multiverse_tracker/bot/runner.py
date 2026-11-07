@@ -47,6 +47,8 @@ class Slot:
     safety_ok: bool = True
     ut_disabled: bool = False
     connected: bool = False
+    team: int | None = None
+    number: int | None = None
 
 
 class BotRunner:
@@ -115,6 +117,7 @@ class BotRunner:
                     raise ValueError('Room seed changed; restart the bot to load the new seed safely.')
                 if self.store is None:
                     self.seed = event.seed; self.store = BotStateStore(self.store_dir, self.seed); self.store.acquire()
+                slot.team, slot.number = event.team, event.slot
                 slot.record = self.store.load(event.team, event.slot)
                 slot.record.opted_out |= name in self.opt_out
                 slot.connected = True; slot.safety_ok = True; slot.ut_disabled = False; slot.snapshot = None
@@ -193,8 +196,8 @@ class BotRunner:
                            len(slot.client.checked_locations), is_eligible(self._view(slot, force)), time.time())
 
     def _save(self, slot):
-        if self.store and self.store._lock is not None and slot.client.slot is not None:
-            self.store.save(slot.client.team, slot.client.slot, slot.record)
+        if self.store and self.store._lock is not None and slot.number is not None:
+            self.store.save(slot.team, slot.number, slot.record)
 
     async def _ticks(self):
         try:
@@ -299,10 +302,13 @@ class BotRunner:
 
     def set_paused(self, name, value):
         slot = self.slots[name]; slot.record.paused = value; slot.record.was_eligible = False; self._save(slot)
+        self.emit(p.BotSlots(self.rows()))
     def set_opted_out(self, name, value):
         slot = self.slots[name]; slot.record.opted_out = value; slot.record.was_eligible = False; self._save(slot)
+        self.emit(p.BotSlots(self.rows()))
     def reset_cooldown(self, name):
         slot = self.slots[name]; reset_cooldown(slot.record, self._observation(slot)); self._save(slot)
+        self.emit(p.BotSlots(self.rows()))
 
     async def stop(self):
         if self._stopping: return
