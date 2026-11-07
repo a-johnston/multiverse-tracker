@@ -18,6 +18,9 @@ from multiverse_tracker.engine.logic import LogicEngine
 from multiverse_tracker.engine.snapshot import ReceivedItem
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.runner import LogicRunner
+from multiverse_tracker.session.commands import TrackerCommands
+from multiverse_tracker.session.seed_store import SeedStore, SeedData
+from multiverse_tracker.paths import data_dir
 
 # Server commands are not in CommonClient's command registry.
 SERVER_COMMANDS = ("!help", "!players", "!hint", "!hint_location", "!remaining", "!missing", "!status",
@@ -28,6 +31,7 @@ class SessionClient(CommonContext):
     tags = {"AP", "Tracker"}
     game = ""
     items_handling = 0b111
+    command_processor = TrackerCommands
 
     def __init__(self, engine: LogicEngine, emit: Callable[[p.Message], None], runner: LogicRunner) -> None:
         self.emit = emit
@@ -45,6 +49,7 @@ class SessionClient(CommonContext):
         self._tasks: set[asyncio.Task] = set()
         self._last_names: p.Names | None = None
         self._snapshot = None
+        self.seed_store = SeedStore(data_dir() / 'seeds.json')
         self.ignored: set[int] = set()
         self.manual: list[str] = []
         super().__init__()
@@ -156,8 +161,8 @@ class SessionClient(CommonContext):
             self.game = self.slot_info[self.slot].game
             self._slot_name = self.slot_info[self.slot].name
             self._last_names = None
-            self.ignored.clear()
-            self.manual.clear()
+            saved = self.seed_store.load(self.server_seed_name, self.team, self.slot)
+            self.ignored, self.manual = saved.ignored, saved.manual
             self.emit(p.Connected(normalize(self.server_address), self._slot_name, self.game, self.slot, self.team,
                                   self.server_seed_name))
             self.emit(p.Status("connected", f"Connected as {self._slot_name} ({self.game})"))
@@ -296,6 +301,10 @@ class SessionClient(CommonContext):
                          "finder_name": self.player_names.get(finder, str(finder)), "logic": state})
         self.emit(p.Hints(rows))
 
+    def persist_seed_data(self) -> None:
+        if self.slot is not None and self.server_seed_name:
+            self.seed_store.save(self.server_seed_name, self.team, self.slot, SeedData(self.ignored, self.manual))
+
     async def handle(self, message: p.Message) -> None:
         if isinstance(message, p.Connect):
             await self.connect_to(message.address, message.name, message.password)
@@ -308,8 +317,10 @@ class SessionClient(CommonContext):
         elif isinstance(message, p.SetHintStatus):
             self.update_hint(message.location, message.player, HintStatus(message.status))
         elif isinstance(message, p.Ignore):
-            self.ignored.add(message.location_id)
-            self.runner.request_update()
+            if message.location_id in self.server_locations:
+                self.ignored.add(message.location_id)
+                self.persist_seed_data()
+                self.runner.request_update()
         elif isinstance(message, p.Shutdown):
             self.exit_event.set()
         else:

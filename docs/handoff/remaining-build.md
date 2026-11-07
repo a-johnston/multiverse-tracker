@@ -1,0 +1,11 @@
+# Remaining build — Tasks 6–15
+
+The owner requested all remaining tasks and will run the independent whole-branch review. Milestones below are implemented and self-reviewed, not independently reviewed. Global constraints and the original spec remain binding.
+
+## Task 6
+
+Implemented atomic per-seed/team/slot ignore/manual persistence, tracker commands over the single logic worker, and UI-independent explanation/path ports with apworld hooks and friendly unknown-name results. Standard CommonClient commands remain. Race mode blocks explanation/inventory operations. Seed keys are JSON tuples, not filesystem paths.
+
+RED: `uv run pytest tests/test_seed_store.py -q` → missing module. GREEN/full: `uv run pytest -q` → **173 passed, 1 skipped**. New real-server tests prove ignore/manual changes survive reconnect, manual items do not alter received inventory, and unknown paths keep the console usable. Unit test guards all three explanation commands in race mode. Existing OSRS optional-dependency skip remains.
+
+Next: Task 7.

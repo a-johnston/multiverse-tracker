@@ -173,6 +173,16 @@ async def test_invalid_published_status_cannot_break_protocol(client):
     assert p.Message.from_json(snapshot.to_json()) == snapshot
 
 
+async def test_explain_commands_blocked_in_race_mode(client):
+    ctx, engine, messages = client
+    ctx.stored_data['_read_race_mode'] = True
+    for command in ['/explain Free', '/explain_more Free', '/get_logical_path Free']:
+        ctx.processor(command)
+    await asyncio.sleep(0)
+    assert not engine.calls
+    assert all('Race Mode' in str(m.parts) for m in messages)
+
+
 async def test_hint_priority_sends_real_ids(client):
     ctx, _, _ = client
     sent = []
