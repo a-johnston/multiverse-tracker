@@ -9,7 +9,11 @@ library. Its generation, server and client code is not redistributed here.
 
 Universal Tracker (https://github.com/FarisTheAncient/Archipelago, commit
 d923c75), MIT License. The logic engine in src/multiverse_tracker/engine/logic.py
-is ported from worlds/tracker/TrackerCore.py in this source.
+is ported from worlds/tracker/TrackerCore.py in this source. The explain and
+logical-path code in src/multiverse_tracker/engine/explain.py, the commands in
+src/multiverse_tracker/session/commands.py and the connection handling in
+src/multiverse_tracker/session/client.py are ported from
+worlds/tracker/TrackerClient.py.
 
 Copyright (c) 2017 LLCoolDave
 Copyright (c) 2025 Berserker66

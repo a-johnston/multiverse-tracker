@@ -1,5 +1,7 @@
 # Handoff: continue the Multiverse Tracker build
 
+**The build is complete: all 15 tasks are implemented, and `docs/handoff/progress.md` has the final review. What remains is in `docs/manual-verification.md`. The rest of this document describes the process used to get here, and its checkpoint details are historical.**
+
 You're continuing a build on `build/initial`. This document, the spec, the plan and the ledger hold the handoff. The latest resumption completed Task 5 on the owner's Mac; independent subagent review was unavailable. Start from the checkpoint below rather than redoing finished tasks.
 
 ## Read these

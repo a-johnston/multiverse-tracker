@@ -2,7 +2,7 @@
 Spec: docs/superpowers/specs/2026-11-05-multiverse-tracker-design.md
 Branch: build/initial (in place, no worktree)
 
-**Current checkpoint:** Tasks 1–5 implemented. Task 4 reviewed directly; Task 5 self-reviewed. Independent review was unavailable in the resuming session. **Next: Task 6**, commands/explain and per-seed persistence. Latest verification: `uv run pytest` → 168 passed, 1 skipped; `uv run pytest -m integration` → 16 passed, 1 skipped. Reports: `docs/handoff/task-4-review.md`, `docs/handoff/task-5-report.md`.
+**Current checkpoint:** All 15 tasks are implemented, and a whole-branch review ran on Opus 5.5 in the implementing session, so it isn't independent. Latest verification on Linux ARM64, Python 3.13: `uv run pytest` → 271 passed, 1 skipped; `uv run pytest -m integration` is part of that run. See "Final review" at the end of this file. Left for the owner: `docs/manual-verification.md`, including real-seed parity.
 
 Ruling: work on branch build/initial without a worktree — repo holds only docs, so a worktree adds nothing and asking would stall — costs little if wrong; main is untouched.
 Ruling: fixture YAMLs use non_local_items for all progression — otherwise Alice's Free checks could give her Cave Key and Task 13's expected hint would vary by seed — cost if wrong: none for behavior, test-only.
@@ -59,3 +59,51 @@ Task 4: complete (implementation 76fe374..d45e110, direct review approved; docs/
 Task 5: complete (base e7ae5a5, implementation and ledger in this commit; self-review complete, independent review unavailable). Added private UTF-8 JSON IPC, coalescing logic worker, headless SessionClient and process, generated-seed/server fixtures and 56 new tests. Full suite: 168 passed, 1 skipped; integration: 16 passed, 1 skipped. Existing skip: OSRS needs optional requests. Expected _speedups fallback warning remains; pinned OOT AST warning flood is narrowly filtered.
 Task 5: self-review fixes: change-deduplicated entrance callbacks, ignored malformed display-only BK values, explicit UTF-8 stdin, normalized Connected address, and nonblocking/cancellable password prompts.
 Task 5: deferred/unverified: no Linux/Windows execution, hosted-room test, third-party parity, or independent review. Ignore/manual persistence and tracker-specific commands deliberately remain Task 6. No new optional runtime dependencies.
+
+## Tasks 6-14 and the wip commit
+
+Tasks 6-14 were implemented by a session without subagent tools; see `docs/handoff/remaining-build.md`. Commit 4bed139 ("wip", same session) added `tools/parity.py` and small fixes to address parsing, manual items in explain, and `/debug_info`.
+
+## Final review
+
+Ruling: review inline rather than through a subagent, because the session's instructions reserve subagents for explicit requests — the reviewer also wrote the fixes, so it's not independent — cost if wrong: a fresh reviewer might find more, and the owner's own review remains useful.
+Ruling: commit to `build/initial`, as the handoff directs — cost if wrong: none, the owner fetches and lands it.
+Ruling: force one dark Fusion theme — the group colors from UT are only readable on dark, and the default rows were #dddddd on white on a light desktop — cost if wrong: anyone wanting a light theme needs a palette per theme.
+Ruling: a hint in another player's world shows "Other world" rather than the plan's "Not in logic" — we only know this slot's logic, so the old text was false — cost if wrong: one more state to read in the column.
+Ruling: bound PySide6 to `>=6.8,<7` — `uv tool install` ignores `uv.lock`, so an unbounded dependency could pick up a breaking major version — cost if wrong: a bump at the next Qt major.
+Ruling: give the timing test in test_fuzzy.py the best of three runs and keep the 100 ms limit — it failed once at 144 ms during a full run and passed alone — cost if wrong: a real slowdown of under 3x on two of three runs could slip through.
+
+Method: read the spec and all source for Tasks 6-14, then ran the real window, session process, bot process and server together offscreen and looked at screenshots. That run found what the fake-host UI tests couldn't, and it's now `tests/ui/test_end_to_end.py`.
+
+Fixed, each with a test that failed first:
+- The Console repeated `!admin` output 2-3 times and picked up everything the bot's connection heard, because the bot forwarded all server text and then the joined result again.
+- Admin results arrive as `AdminCommandResult`, which the admin session never received. Its failure detection could never fire, and `.ok` was true only because the chat echo arrived. The old test passed on the echo alone.
+- Checks and Console text was nearly unreadable on a light desktop.
+- `!hint ` plus Enter hinted the alphabetically first item, spending the player's points.
+- Introduced by the wip commit: `192.168.1.5` connected to `archipelago.gg:5`, and `host1` to port 1.
+- `tools/parity.py` left out glitched rows by default, but upstream's `--list` includes them, so glitch-logic worlds would report false differences.
+- Enter in the address or name field disconnected a connected session.
+- A session that died at once restarted every second forever (offline on first run, say). It now backs off to 60 s.
+- A grant abandoned because the player moved on or left took the 30-minute failed-hint penalty.
+- A failed `!admin` from the Console gave no feedback. Grants that delivered nothing weren't logged.
+- The Bot table showed `1.79402e+09` and raw seconds and booleans. Next eligible time was missing from the status strip.
+- The Bot tab's players folder wasn't remembered. The bot's status stayed on "Bot connecting" forever.
+- `test_boundaries` passed without checking anything when run from another directory.
+
+Added the plan-named tests that were missing: CLI URL prefill and the password prompt. Added a Stop then Start of the bot in one process, which worked.
+
+Checked against upstream `d923c75`: the `--list` format, and that `worlds/tracker` has no separate license, so NOTICE's copyright lines are right. NOTICE now also names the ported explain, command and client code.
+`uv tool install --force .` worked in an isolated tool directory on this machine. `--help` and `bot --help` printed with no display.
+
+Minor (deferred, not fixed):
+- Child process stderr is discarded by `SessionHost`, so tracebacks from worlds aren't kept anywhere. Sending them to a log file needs a check that nothing sensitive reaches it.
+- `BotRunner._update_all` evaluates every slot on any slot's update. It's coalesced and on the worker, but may be slow with many large worlds.
+- The bot saves state with an fsync for each slot every tick.
+- While a session auto-reconnects the button reads Connect, so auto-reconnect can only be stopped by connecting elsewhere or closing.
+- Reconciling a pending grant after a restart could match an older hint for the same item and count one hint too many. It errs towards fewer hints.
+- A Grant now that fails during a cooldown leaves the slot stuck, rather than back in cooldown.
+- `/explain_more` has no location completion.
+- `ap_home` needs pytest's cache plugin, so `-p no:cacheprovider` errors.
+- Some tests from the plan are merged into broader tests rather than kept under their plan names.
+
+Unverified, stated plainly: no display, Wayland or macOS run from this session; no live archipelago.gg room; no real-seed parity; `explain_*` hooks are only tested through the fallback path; no third-party apworld has been run. The admin route is confirmed against a local stock server only.

@@ -46,4 +46,4 @@ Added hidden/persisted Bot dock (View → Bot tab), private-pipe BotHost, startu
 
 RED: missing bot_pane module. GREEN/full: **245 passed, 1 skipped**. UI tests cover routing, hidden/persisted visibility, real-id slot actions, no item-preview columns, pipe-only credentials, mirrored output and shutdown. A real bot subprocess integration test verifies JSON startup, slot snapshots, pause and stop; every bot message round-trips.
 
-Next: Task 15 and final self-review.
+Task 15 and the final review are recorded in `docs/handoff/progress.md`.
