@@ -7,6 +7,10 @@ from multiverse_tracker import settings
 from multiverse_tracker.storage import atomic_json, read_json
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.ui.connection_bar import ConnectionBar
+from multiverse_tracker.ui.checks_pane import ChecksPane
+from multiverse_tracker.ui.hints_pane import HintsPane
+from multiverse_tracker.ui.console_pane import ConsolePane
+from multiverse_tracker.ui.status_strip import StatusStrip
 
 STATE_VERSION = 1
 
@@ -27,7 +31,14 @@ class MainWindow(QMainWindow):
         self.bar.address.setText(self.settings.last_address); self.bar.name.setText(self.settings.last_name)
         self.password = ''
         self.docks = {}; self.view_menu = self.menuBar().addMenu('View')
-        for name in ('Checks', 'Hints', 'Console'): self.add_pane(name, QLabel(f'{name}: connect to a slot'))
+        self.checks, self.hints, self.console = ChecksPane(), HintsPane(), ConsolePane()
+        self.strip = StatusStrip(); self.statusBar().addPermanentWidget(self.strip)
+        for name, pane in [('Checks', self.checks), ('Hints', self.hints), ('Console', self.console)]:
+            self.add_pane(name, pane)
+        self.checks.ignore_requested.connect(lambda code: host.send(p.Ignore(code)))
+        self.checks.explain_requested.connect(lambda name: host.send(p.Input('/explain ' + name)))
+        self.hints.status_changed.connect(lambda player, location, status: host.send(p.SetHintStatus(player, location, status)))
+        self.console.submitted.connect(lambda text: host.send(p.Input(text)))
         self.tabifyDockWidget(self.docks['Checks'], self.docks['Hints'])
         self.tabifyDockWidget(self.docks['Checks'], self.docks['Console'])
         self.docks['Checks'].raise_()
@@ -51,13 +62,20 @@ class MainWindow(QMainWindow):
         try:
             self.restoreGeometry(base64.b64decode(raw.get('geometry', '')))
             self.restoreState(base64.b64decode(raw.get('state', '')), STATE_VERSION)
+            self.checks.sort_by.setCurrentText(raw.get('checks_sort', 'Apworld'))
+            self.checks.hide_excluded.setChecked(bool(raw.get('hide_excluded', False)))
         except (ValueError, TypeError, AttributeError): pass
 
     def on_message(self, message):
-        if isinstance(message, p.Status):
+        if isinstance(message, p.SnapshotMsg):
+            self.checks.apply(message); self.strip.apply(message)
+        elif isinstance(message, p.Hints): self.hints.apply(message)
+        elif isinstance(message, p.Printed): self.console.append(message)
+        elif isinstance(message, p.Status):
             self.bar.set_connected(message.state in ('connected', 'connecting'))
             self.statusBar().showMessage(message.message)
         elif isinstance(message, p.Connected):
+            self.checks.apply(p.SnapshotMsg([], {}, 'no', None)); self.hints.apply(p.Hints([])); self.strip.clear()
             self.settings.last_address, self.settings.last_name = message.address, message.name
             self.bar.address.setText(message.address); self.bar.name.setText(message.name)
             settings.save(self.settings_path, self.settings)
@@ -67,6 +85,7 @@ class MainWindow(QMainWindow):
             else: self.host.send(p.Disconnect())
         elif isinstance(message, p.Problem):
             self.statusBar().showMessage(message.message)
+            self.console.append(p.Printed([{'text': message.message, 'color': 'red'}], 'problem'))
 
     def _crashed(self, message):
         self.bar.set_connected(False); self.statusBar().showMessage(message)
@@ -86,5 +105,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         atomic_json(self.state_path, {'geometry': bytes(self.saveGeometry().toBase64()).decode(),
-                                    'state': bytes(self.saveState(STATE_VERSION).toBase64()).decode()})
+                                    'state': bytes(self.saveState(STATE_VERSION).toBase64()).decode(),
+                                    'checks_sort': self.checks.sort_by.currentText(),
+                                    'hide_excluded': self.checks.hide_excluded.isChecked()})
         self.host.stop(); super().closeEvent(event)

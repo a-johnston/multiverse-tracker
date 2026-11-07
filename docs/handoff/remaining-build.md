@@ -12,4 +12,8 @@ RED: `uv run pytest tests/test_seed_store.py -q` → missing module. GREEN/full:
 
 Added Qt shell, tabbed/dockable saved layouts, connection bar paste normalization/validation, separate name/address settings, password prompt, settings dialog for world/YAML folders, QProcess JSON host with crash notification/restart, and headless CLI help/URL credential parsing. Moved PySide6 to runtime dependencies. UI imports no AP; Qt imports are confined to ui. RED: shell collection failed before ui existed. GREEN/full: **181 passed, 1 skipped**. Tests include saved layout/connection defaults, paste, single typing, process messages/crash, stopped-host restart cancellation and import boundaries.
 
-Next: Task 8.
+## Task 8
+
+Added model-based Checks/Hints, real-id ignore/explain/priority actions, shared palette, plain colored console with bounded history, status counts/BK display, and window wiring. Model refreshes preserve stable selection and pixel scroll. Checks expose/persist apworld/region/location sort and hide-excluded options. Known hints only come from server data; console text is never HTML. RED: pane module missing. GREEN/full: **186 passed, 1 skipped**. Automated refresh, actions, priority, console escaping/history and status tests pass offscreen.
+
+Next: Task 9.
