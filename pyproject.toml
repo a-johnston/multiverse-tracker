@@ -6,6 +6,7 @@ readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12,<3.14"
 dependencies = [
+    "PySide6",
     # Pins copied from Archipelago 0.6.8 requirements.txt, minus Kivy, KivyMD, Cython and Pymem.
     "colorama==0.4.6",
     "websockets==13.1",
@@ -29,7 +30,6 @@ multiverse-tracker = "multiverse_tracker.cli:main"
 dev = [
     "pytest",
     "pytest-qt",
-    "PySide6",  # pytest-qt refuses to load without a Qt binding
     "pytest-asyncio",
 ]
 

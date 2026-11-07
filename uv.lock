@@ -224,6 +224,7 @@ dependencies = [
     { name = "pathspec" },
     { name = "platformdirs" },
     { name = "pyshortcuts" },
+    { name = "pyside6" },
     { name = "pyyaml" },
     { name = "schema" },
     { name = "typing-extensions" },
@@ -232,7 +233,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "pyside6" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-qt" },
@@ -249,6 +249,7 @@ requires-dist = [
     { name = "pathspec", specifier = "==1.0.4" },
     { name = "platformdirs", specifier = "==4.10.1" },
     { name = "pyshortcuts", specifier = "==1.9.7" },
+    { name = "pyside6" },
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "schema", specifier = "==0.7.8" },
     { name = "typing-extensions", specifier = "==4.15.0" },
@@ -257,7 +258,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "pyside6" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-qt" },

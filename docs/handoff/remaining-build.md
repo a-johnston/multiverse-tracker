@@ -8,4 +8,8 @@ Implemented atomic per-seed/team/slot ignore/manual persistence, tracker command
 
 RED: `uv run pytest tests/test_seed_store.py -q` → missing module. GREEN/full: `uv run pytest -q` → **173 passed, 1 skipped**. New real-server tests prove ignore/manual changes survive reconnect, manual items do not alter received inventory, and unknown paths keep the console usable. Unit test guards all three explanation commands in race mode. Existing OSRS optional-dependency skip remains.
 
-Next: Task 7.
+## Task 7
+
+Added Qt shell, tabbed/dockable saved layouts, connection bar paste normalization/validation, separate name/address settings, password prompt, settings dialog for world/YAML folders, QProcess JSON host with crash notification/restart, and headless CLI help/URL credential parsing. Moved PySide6 to runtime dependencies. UI imports no AP; Qt imports are confined to ui. RED: shell collection failed before ui existed. GREEN/full: **181 passed, 1 skipped**. Tests include saved layout/connection defaults, paste, single typing, process messages/crash, stopped-host restart cancellation and import boundaries.
+
+Next: Task 8.
