@@ -32,4 +32,12 @@ Added isolated deterministic hint ranking (unlock, necessity, name), progression
 
 Added best-effort nonbot presence, shell-safe Unicode/player-name hint commands and one serialized admin session with lazy login, session-bump recovery, generic credential-safe authentication errors and explicit invalidation on disconnect. Password-changing admin commands are rejected (including alternate whitespace/quoting) to preserve session ownership and secrecy. Stock AP has no command-result terminator; generic output collection uses a fixed reply window and grant success still requires the independent hint confirmation in Task 13. RED: missing admin module. GREEN/full: **209 passed, 1 skipped**. Quoting, presence, reuse/relogin, serialization and wrong-password tests pass.
 
-Next: Task 13.
+## Task 13
+
+Added shared-engine per-slot bot connections, safety/goal/race/presence eligibility, local locked policy state, tick/force actions, durable pending-grant intent and reconnect reconciliation, ranking and stock-admin delivery with new-hint confirmation, display-only status publication and headless/IPC entry points. Bot connections never read their published BK keys and never import Qt. Names come from generated YAMLs; missing room slots are skipped. Stale/disconnected/race-changed inputs cannot issue a queued automatic hint after admin login. Pause/opt-out persist. No candidate is logged before confirmation.
+
+Ruling: publish status only on meaningful changes, not every tick — AP 0.6.8 Set always calls save(), so a heartbeat would violate the room-sleep requirement. Local BotSlots updates remain frequent. Durable pending_item intent reconciles delivered-but-unconfirmed hints after reconnect/restart without trusting public data storage.
+
+RED: missing runner module. Initial integration failure revealed the test's supposed game client was tagged Tracker; stock AP correctly rejects LocationChecks from trackers. Corrected it to a genuine AP game client. GREEN/full: **223 passed, 1 skipped**. Real-server tests cover exactly one hint/no repeat, admin session takeover/recovery, wrong password without leakage, absent players, immutable bot counts despite ignore/manual state, race-mode blocker, mismatch blocker, Unicode names with spaces/apostrophe, second-instance refusal, no Set heartbeat, and room loss preserving a confirmed hint plus pause state. CLI bot --help is headless. Existing OSRS skip remains.
+
+Next: Task 14.

@@ -32,6 +32,8 @@ class SessionClient(CommonContext):
     game = ""
     items_handling = 0b111
     command_processor = TrackerCommands
+    watch_bk = True
+    count_excluded = False
 
     def __init__(self, engine: LogicEngine, emit: Callable[[p.Message], None], runner: LogicRunner) -> None:
         self.emit = emit
@@ -166,7 +168,7 @@ class SessionClient(CommonContext):
             self.emit(p.Connected(normalize(self.server_address), self._slot_name, self.game, self.slot, self.team,
                                   self.server_seed_name))
             self.emit(p.Status("connected", f"Connected as {self._slot_name} ({self.game})"))
-            self.set_notify("_read_race_mode", self.bk_key)
+            self.set_notify('_read_race_mode', *([self.bk_key] if self.watch_bk else []))
             self._send_names()
             self.spawn(self._load(self._epoch, self._slot_name, self.game, copy.deepcopy(args.get("slot_data", {})),
                                   set(self.server_locations), self.slot, self.team))
@@ -199,7 +201,7 @@ class SessionClient(CommonContext):
     @property
     def bk_status(self) -> dict | None:
         # This key is display-only, writable by any client, not trusted state.
-        value = self.stored_data.get(self.bk_key)
+        value = self.stored_data.get(self.bk_key) if self.watch_bk else None
         return value if isinstance(value, dict) else None
 
     @property
@@ -259,6 +261,8 @@ class SessionClient(CommonContext):
                     original = copy.deepcopy(value)
                     self.engine.apply_found_entrances(name, key, value)
                     applied[key] = original
+            if self.count_excluded:
+                return self.engine.evaluate(name, items, missing, ignored, manual, hinted, count_excluded=True)
             return self.engine.evaluate(name, items, missing, ignored, manual, hinted)
 
         snap = await self.runner.run(evaluate)

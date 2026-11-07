@@ -92,8 +92,8 @@ class LocalServer:
 def server_factory(ap_home, generated_seed, tmp_path):
     servers = []
 
-    def make(password=""):
-        server = LocalServer(ap_home, generated_seed, tmp_path / f"server-{len(servers)}.log", password)
+    def make(password="", *, seed=None):
+        server = LocalServer(ap_home, seed or generated_seed, tmp_path / f"server-{len(servers)}.log", password)
         servers.append(server)
         server.start()
         return server

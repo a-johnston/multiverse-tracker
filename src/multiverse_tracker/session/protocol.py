@@ -160,6 +160,67 @@ class Problem(Message):
     message: str
 
 
+@dataclass(frozen=True)
+class BotStart(Message):
+    address: str
+    password: str = field(repr=False)
+    players_dir: str
+    admin_slot: str | None = None
+    opt_out: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class BotStop(Message): pass
+
+
+@dataclass(frozen=True)
+class BotAdmin(Message):
+    command: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class BotGrantNow(Message):
+    slot: str
+
+
+@dataclass(frozen=True)
+class BotSetPaused(Message):
+    slot: str
+    value: bool
+
+
+@dataclass(frozen=True)
+class BotSetOptedOut(Message):
+    slot: str
+    value: bool
+
+
+@dataclass(frozen=True)
+class BotResetCooldown(Message):
+    slot: str
+
+
+@dataclass(frozen=True)
+class BotStatus(Message):
+    running: bool
+    message: str
+
+
+@dataclass(frozen=True)
+class BotSlots(Message):
+    rows: list[dict]
+
+
+@dataclass(frozen=True)
+class BotLog(Message):
+    line: str
+
+
+@dataclass(frozen=True)
+class BotAdminOutput(Message):
+    text: str
+
+
 def open_pipe() -> tuple[TextIO, TextIO]:
     """Preserve stdout for IPC, redirect Python *and native* world output to stderr.
 

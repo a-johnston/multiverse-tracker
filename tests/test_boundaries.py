@@ -20,6 +20,11 @@ def test_qt_imports_only_in_ui():
             assert not any(m.startswith(('PySide', 'PyQt')) for m in modules), path
 
 
+def test_bot_does_not_import_qt_or_archipelago_before_bootstrap():
+    subprocess.run([sys.executable, '-c', 'import sys; import multiverse_tracker.bot.__main__; '
+                    'assert "PySide6" not in sys.modules; assert "BaseClasses" not in sys.modules'], check=True)
+
+
 def test_cli_help_is_headless():
     result = subprocess.run([sys.executable, '-c', 'import sys; from multiverse_tracker.cli import main; '
                              'sys.argv=["multiverse-tracker", "--help"]; main()'], capture_output=True, text=True)
