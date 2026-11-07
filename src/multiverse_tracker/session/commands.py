@@ -18,10 +18,16 @@ class TrackerCommands(ClientCommandProcessor):
         if race_guard and (not ctx._race_known or ctx.stored_data.get('_read_race_mode')):
             self.output('Tracker commands are disabled during Race Mode.'); return
         items = [ReceivedItem(*item) for item in ctx.items_received]
-        name = ctx._slot_name
+        name, manual = ctx._slot_name, tuple(ctx.manual)
+
+        def work():
+            world = ctx.engine.world(name)
+            extras = [ReceivedItem(world.item_name_to_id[n], -1, -1, 1) for n in manual
+                      if n in world.item_name_to_id and world.item_name_to_id[n] is not None]
+            return operation(ctx.engine, name, items + extras)
 
         async def run():
-            result = await ctx.runner.run(operation, ctx.engine, name, items)
+            result = await ctx.runner.run(work)
             if epoch != ctx._epoch or (race_guard and ctx.stored_data.get('_read_race_mode')):
                 return
             for parts in result or []:
@@ -131,13 +137,21 @@ class TrackerCommands(ClientCommandProcessor):
         self._run(lambda e, s, i: explain.logical_path(e, s, name, i))
 
     def _cmd_debug_info(self):
-        """Print local world/version/checksum and generation diagnostics."""
-        def debug(engine, slot, items):
+        """Print world/version/checksum and generation errors, even when loading failed."""
+        ctx = self.ctx
+        name, loaded = ctx._slot_name, ctx._loaded
+        problem = ctx.load_problem
+        def debug():
             import worlds
-            world = engine.world(slot)
-            return explain.text(f'Known slots: {engine.slot_names()}\n'
-                                f'Local world: {world.game}, version {world.world_version}\n'
-                                f'Local checksum: {world.get_data_package_data()["checksum"]}\n'
-                                f'Failed worlds: {list(worlds.failed_world_loads)}')
-        self.output(f'Remote checksum: {self.ctx.checksums.get(self.ctx.game)}')
-        self._run(debug, race_guard=False)
+            lines = [f'Known slots: {ctx.engine.slot_names()}',
+                     f'YAML errors: {getattr(ctx.engine, "_yaml_problems", [])}',
+                     f'Failed worlds: {list(worlds.failed_world_loads)}']
+            if loaded:
+                world = ctx.engine.world(name)
+                lines += [f'Local world: {world.game}, version {world.world_version}',
+                          f'Local checksum: {world.get_data_package_data()["checksum"]}']
+            return '\n'.join(lines)
+        self.output(f'Remote checksum: {ctx.checksums.get(ctx.game)}')
+        if problem and problem.message: self.output(problem.message)
+        async def run(): self.output(await ctx.runner.run(debug))
+        ctx.spawn(run())

@@ -51,6 +51,7 @@ class SessionClient(CommonContext):
         self._tasks: set[asyncio.Task] = set()
         self._last_names: p.Names | None = None
         self._snapshot = None
+        self.load_problem = None
         self.seed_store = SeedStore(data_dir() / 'seeds.json')
         self.ignored: set[int] = set()
         self.manual: list[str] = []
@@ -223,6 +224,7 @@ class SessionClient(CommonContext):
         result, keys = await self.runner.run(load)
         if epoch != self._epoch or self.slot is None:
             return
+        self.load_problem = result
         if result.problem is not None:
             self.emit(p.Problem(result.problem.value, result.message))
             return

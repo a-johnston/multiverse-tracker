@@ -6,6 +6,9 @@ from multiverse_tracker.address import InvalidAddress, normalize
 @pytest.mark.parametrize("raw,want", [
     ("57814", "archipelago.gg:57814"),
     ("57814'", "archipelago.gg:57814"),
+    ("'57814", "archipelago.gg:57814"),
+    ("port 57814", "archipelago.gg:57814"),
+    ("archipelago://Adam:pa/ss@word@localhost:38281", "localhost:38281"),
     (":57814", "archipelago.gg:57814"),
     ("  57814\n", "archipelago.gg:57814"),
     ("archipelago.gg:57814", "archipelago.gg:57814"),
@@ -23,6 +26,11 @@ def test_normalize(raw, want):
 def test_invalid(raw):
     with pytest.raises(InvalidAddress):
         normalize(raw)
+
+
+def test_huge_port_and_ipv6_without_port_are_invalid():
+    for raw in ['9' * 10000, '[::1]']:
+        with pytest.raises(InvalidAddress): normalize(raw)
 
 
 def test_custom_default_host():

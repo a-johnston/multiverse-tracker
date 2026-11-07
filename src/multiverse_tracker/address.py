@@ -8,8 +8,8 @@ __all__ = ["InvalidAddress", "normalize"]
 
 _CONNECT_PREFIX = re.compile(r"^/connect\b\s*", re.IGNORECASE)
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
-# A port is a digit run at the very start or right after a colon, followed only by junk.
-_PORT_TAIL = re.compile(r"(?:^|:)(\d+)\D*$")
+# Tolerate copy/paste junk around a bare port; the final digit run is the port.
+_PORT_TAIL = re.compile(r"(\d+)\D*$")
 _BRACKETED_HOST = re.compile(r"\[[^\[\]]+\]")
 _HOST_TOKEN = re.compile(r"[A-Za-z0-9_.-]+")
 
@@ -22,23 +22,22 @@ def normalize(text: str, default_host: str = "archipelago.gg") -> str:
     s = text.strip()
     s = _CONNECT_PREFIX.sub("", s)
     s = _SCHEME.sub("", s)
-    s = s.split("/", 1)[0]  # drop any path
-    if "@" in s:  # drop user:password credentials
+    if "@" in s:  # strip credentials before paths, tolerating raw / and @ in passwords
         s = s.rsplit("@", 1)[1]
-    s = s.strip()
-
+    s = s.split("/", 1)[0].strip()
+    if s.startswith('[') and not re.match(r'^\[[^\]]+\]:', s):
+        raise InvalidAddress('IPv6 addresses need a port, for example [::1]:38281.')
     match = _PORT_TAIL.search(s)
     if not match:
-        raise InvalidAddress(
-            f"Couldn't find a port number in {text.strip()!r}. Try something like archipelago.gg:38281."
-        )
-    port = int(match.group(1))
+        raise InvalidAddress("Couldn't find a port number. Try something like archipelago.gg:38281.")
+    try: port = int(match.group(1))
+    except ValueError: raise InvalidAddress('Port is too long; use a number from 1 to 65535.') from None
     if not 1 <= port <= 65535:
         raise InvalidAddress(f"Port {port} is out of range; use a number from 1 to 65535.")
 
     prefix = s[: match.start(1)]
-    hosts = _BRACKETED_HOST.findall(prefix)
-    if not hosts:
+    hosts = _BRACKETED_HOST.findall(prefix) if prefix.endswith(':') else []
+    if not hosts and prefix.endswith(':'):
         hosts = _HOST_TOKEN.findall(prefix)
     host = hosts[-1] if hosts else default_host
     return f"{host}:{port}"
