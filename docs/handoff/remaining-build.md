@@ -28,4 +28,8 @@ Added pure BK policy with eligibility-held timers, cooldown+hysteresis, caps, fa
 
 Added isolated deterministic hint ranking (unlock, necessity, name), progression-copy accounting, received/open-hint exclusion and post-grant reason strings. Optional count_excluded keyword carries the operational setting without introducing configuration. RED: missing ranking module. GREEN/full: **202 passed, 1 skipped**. Real fixture-world tests verify chain necessity, partial-chain unlock and exclusions.
 
-Next: Task 12.
+## Task 12
+
+Added best-effort nonbot presence, shell-safe Unicode/player-name hint commands and one serialized admin session with lazy login, session-bump recovery, generic credential-safe authentication errors and explicit invalidation on disconnect. Password-changing admin commands are rejected (including alternate whitespace/quoting) to preserve session ownership and secrecy. Stock AP has no command-result terminator; generic output collection uses a fixed reply window and grant success still requires the independent hint confirmation in Task 13. RED: missing admin module. GREEN/full: **209 passed, 1 skipped**. Quoting, presence, reuse/relogin, serialization and wrong-password tests pass.
+
+Next: Task 13.
