@@ -249,7 +249,7 @@ requires-dist = [
     { name = "pathspec", specifier = "==1.0.4" },
     { name = "platformdirs", specifier = "==4.10.1" },
     { name = "pyshortcuts", specifier = "==1.9.7" },
-    { name = "pyside6" },
+    { name = "pyside6", specifier = ">=6.8,<7" },
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "schema", specifier = "==0.7.8" },
     { name = "typing-extensions", specifier = "==4.15.0" },

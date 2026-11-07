@@ -1,6 +1,10 @@
 from PySide6.QtCore import QObject, Signal, Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QApplication, QInputDialog
+from multiverse_tracker import cli
+from multiverse_tracker.ui.app import apply_theme
 from multiverse_tracker.ui.main_window import MainWindow
+from multiverse_tracker.ui.models import PALETTE
 from multiverse_tracker.ui.connection_bar import ConnectionBar
 from multiverse_tracker.session import protocol as p
 
@@ -42,3 +46,52 @@ def test_single_character_not_normalized(qtbot):
     bar = ConnectionBar(); qtbot.addWidget(bar)
     qtbot.keyClicks(bar.address, '5')
     assert bar.address.text() == '5'
+
+
+def test_enter_does_not_disconnect_a_connected_session(qtbot):
+    bar = ConnectionBar(); qtbot.addWidget(bar)
+    bar.address.setText('localhost:1234'); bar.name.setText('Alice'); bar.set_connected(True)
+    with qtbot.assertNotEmitted(bar.disconnect_requested):
+        bar.address.returnPressed.emit(); bar.name.returnPressed.emit()
+    with qtbot.waitSignal(bar.disconnect_requested): bar.button.click()
+
+
+def _contrast(a, b):
+    def luminance(color):
+        def channel(value):
+            value /= 255
+            return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+        return 0.2126 * channel(color.red()) + 0.7152 * channel(color.green()) + 0.0722 * channel(color.blue())
+    high, low = sorted((luminance(a), luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def test_theme_keeps_every_palette_color_readable(qtbot):
+    app = QApplication.instance(); previous = app.palette()
+    try:
+        apply_theme(app)
+        base = app.palette().color(QPalette.ColorRole.Base)
+        assert _contrast(app.palette().color(QPalette.ColorRole.Text), base) >= 4.5
+        for name, value in PALETTE.items():
+            assert _contrast(QColor(value), base) >= 3, name
+    finally:
+        app.setPalette(previous)
+
+
+def test_password_required_prompts_and_submits(qtbot, tmp_path, monkeypatch):
+    host = Host(); window = MainWindow(host, tmp_path / 's.json', bot_host=Host()); qtbot.addWidget(window)
+    monkeypatch.setattr(QInputDialog, 'getText', lambda *a, **k: ('room-pass', True))
+    host.message.emit(p.PasswordRequired())
+    assert host.sent[-1] == p.SubmitPassword('room-pass')
+    monkeypatch.setattr(QInputDialog, 'getText', lambda *a, **k: ('', False))
+    host.message.emit(p.PasswordRequired())
+    assert host.sent[-1] == p.Disconnect()
+
+
+def test_cli_url_fills_name_password_and_address(monkeypatch):
+    calls = []
+    monkeypatch.setattr('multiverse_tracker.ui.app.run', lambda *args: calls.append(args) or 0)
+    assert cli.main(['archipelago://Riley%20S:pw@archipelago.gg:57814']) == 0
+    assert calls[-1] == ('archipelago.gg:57814', 'Riley S', 'pw')
+    assert cli.main(['57814', '--name', 'Bob']) == 0
+    assert calls[-1] == ('archipelago.gg:57814', 'Bob', None)

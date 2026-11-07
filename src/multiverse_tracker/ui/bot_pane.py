@@ -1,3 +1,5 @@
+import time
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
                                QPushButton, QFileDialog, QPlainTextEdit, QLabel)
 from multiverse_tracker.address import normalize, InvalidAddress
@@ -6,7 +8,27 @@ from multiverse_tracker.ui.models import RowsModel, table, refresh
 from multiverse_tracker.ui.command_line import CommandLine
 
 
+def _display(key, value):
+    if key == 'stuck_seconds':
+        return f'{int(value) // 60}m {int(value) % 60:02d}s'
+    if key == 'next_eligible_at':
+        return time.strftime('%H:%M:%S', time.localtime(value)) if value else ''
+    if key in ('paused', 'opted_out'):
+        return 'Yes' if value else ''
+    return value
+
+
+class SlotsModel(RowsModel):
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        value = super().data(index, role)
+        if role == Qt.ItemDataRole.DisplayRole and index.isValid():
+            return _display(self.columns[index.column()][0], value)
+        return value
+
+
 class BotPane(QWidget):
+    start_requested = Signal(str)
+
     def __init__(self, host):
         super().__init__(); self.host = host; self.running = False; self.pending_start = False
         layout = QVBoxLayout(self); form = QFormLayout()
@@ -20,8 +42,8 @@ class BotPane(QWidget):
         layout.addLayout(form); self.button = QPushButton('Start bot'); layout.addWidget(self.button)
         self.button.clicked.connect(self.toggle)
         self.status = QLabel('Stopped'); layout.addWidget(self.status)
-        self.model = RowsModel([('name', 'Slot'), ('count', 'In logic'), ('state', 'State'),
-            ('stuck_seconds', 'Stuck seconds'), ('hints_used', 'Hints used'), ('cap', 'Cap'),
+        self.model = SlotsModel([('name', 'Slot'), ('count', 'In logic'), ('state', 'State'),
+            ('stuck_seconds', 'Stuck for'), ('hints_used', 'Hints used'), ('cap', 'Cap'),
             ('next_eligible_at', 'Next eligible'), ('presence', 'Presence'), ('paused', 'Paused'), ('opted_out', 'Opt out')])
         self.view = table(self.model); layout.addWidget(self.view)
         actions = QHBoxLayout()
@@ -50,6 +72,7 @@ class BotPane(QWidget):
         if not self.password.text() or not self.players_dir.text():
             self.log.appendPlainText('An admin password and players folder are required.'); return
         self.host.send(p.BotStart(address, self.password.text(), self.players_dir.text(), self.admin_slot.text() or None))
+        self.start_requested.emit(self.players_dir.text())
         self.password.clear(); self.pending_start = True; self.running = True; self.button.setText('Stop bot')
 
     def selected(self):

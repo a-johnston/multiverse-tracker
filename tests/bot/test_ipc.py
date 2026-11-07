@@ -44,6 +44,10 @@ async def test_real_bot_process_ipc_start_pause_stop(ap_home, local_server, tmp_
         await send(p.BotSetPaused('Alice', True))
         await expect(p.BotSlots, lambda m: any(r['name'] == 'Alice' and r['paused'] for r in m.rows))
         await send(p.BotStop()); await expect(p.BotStatus, lambda m: m.message == 'Bot stopped')
+        # The Bot tab's Stop then Start reuses this process, so a second run must work.
+        await send(p.BotStart(local_server.address, 'testpass', str(fixtures / 'players')))
+        await expect(p.BotStatus, lambda m: m.running and m.message == 'Bot running')
+        await send(p.BotStop()); await expect(p.BotStatus, lambda m: m.message == 'Bot stopped')
         await send(p.Shutdown()); assert await asyncio.wait_for(process.wait(), 10) == 0
         assert 'testpass' not in str(messages) + b''.join(errors).decode(errors='replace')
     finally:

@@ -1,5 +1,6 @@
 """QProcess IPC hosts; credentials travel only on stdin."""
 import sys
+import time
 from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 from multiverse_tracker.session import protocol as p
 
@@ -8,6 +9,9 @@ class SessionHost(QObject):
     message = Signal(object)
     crashed = Signal(str)
     module = 'multiverse_tracker.session'
+    RESTART_MIN_MS = 1000
+    RESTART_MAX_MS = 60000
+    HEALTHY_RUN_SECONDS = 30
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -15,6 +19,7 @@ class SessionHost(QObject):
         self.process.setProgram(sys.executable)
         self.process.setArguments(['-m', self.module])
         self._buffer = b''; self._pending = []; self._stopping = False
+        self._started_at = 0.0; self._restart_delay = 0
         self.process.readyReadStandardOutput.connect(self._read)
         self.process.readyReadStandardError.connect(lambda: self.process.readAllStandardError())
         self.process.started.connect(self._flush)
@@ -23,7 +28,8 @@ class SessionHost(QObject):
 
     def start(self):
         if self.process.state() == QProcess.ProcessState.NotRunning:
-            self._stopping = False; self._buffer = b''; self.process.start()
+            self._stopping = False; self._buffer = b''; self._started_at = time.monotonic()
+            self.process.start()
 
     def send(self, message):
         data = (message.to_json() + '\n').encode('utf-8')
@@ -53,7 +59,15 @@ class SessionHost(QObject):
         self._read()
         if not self._stopping:
             self.crashed.emit('Session process stopped. Restarting; reconnect when ready.')
-            QTimer.singleShot(1000, self._restart)
+            QTimer.singleShot(self._next_restart_delay(time.monotonic() - self._started_at), self._restart)
+
+    def _next_restart_delay(self, ran_seconds):
+        # A process that dies at once, say offline on first run, shouldn't retry every second forever.
+        if ran_seconds >= self.HEALTHY_RUN_SECONDS or not self._restart_delay:
+            self._restart_delay = self.RESTART_MIN_MS
+        else:
+            self._restart_delay = min(self._restart_delay * 2, self.RESTART_MAX_MS)
+        return self._restart_delay
 
     def _restart(self):
         if not self._stopping:

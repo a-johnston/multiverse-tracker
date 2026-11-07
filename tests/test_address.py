@@ -35,3 +35,9 @@ def test_huge_port_and_ipv6_without_port_are_invalid():
 
 def test_custom_default_host():
     assert normalize("38281", default_host="localhost") == "localhost:38281"
+
+
+@pytest.mark.parametrize("raw", ["192.168.1.5", "host1", "abc123", "my-host-2"])
+def test_host_without_port_is_not_redirected_to_default_host(raw):
+    with pytest.raises(InvalidAddress):
+        normalize(raw)

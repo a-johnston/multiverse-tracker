@@ -27,7 +27,7 @@ async def test_parity_collects_real_session(local_server, ap_home, tmp_path):
     import asyncio, os, sys
     from multiverse_tracker.paths import HOME_ENV
     reference = tmp_path / 'ut.txt'; reference.write_text('Menu | Free 1\nMenu | Free 2\nMenu | Junk Spot\n')
-    process = await asyncio.create_subprocess_exec(sys.executable, 'tools/parity.py', '--ours-yamls',
+    process = await asyncio.create_subprocess_exec(sys.executable, str(Path(__file__).parents[1] / 'tools' / 'parity.py'), '--ours-yamls',
         str(Path(__file__).parent / 'fixtures' / 'players'), '--ut-output', str(reference),
         '--address', local_server.address, '--name', 'Alice',
         env={**os.environ, HOME_ENV: str(ap_home)}, stdin=asyncio.subprocess.DEVNULL,
@@ -35,3 +35,16 @@ async def test_parity_collects_real_session(local_server, ap_home, tmp_path):
     stdout, stderr = await asyncio.wait_for(process.communicate(), 20)
     assert process.returncode == 0, (stdout.decode(), stderr.decode())
     assert b'Match: 3 locations' in stdout
+
+
+def _entry(name, group):
+    return {'id': 1, 'name': name, 'region': 'R', 'group': group}
+
+
+def test_our_set_matches_upstream_list_groups():
+    # Upstream's --list prints every group except unconnected, glitched ones included.
+    entries = [_entry('A', 'default'), _entry('B', 'hinted'), _entry('C', 'excluded'), _entry('D', 'glitched'),
+               _entry('E', 'hinted_glitched'), _entry('F', 'excluded_glitched'), _entry('G', 'unconnected')]
+    assert parity.our_names(entries, 'location') == set('ABCDEF')
+    assert parity.our_names(entries, 'both') == {f'R | {name}' for name in 'ABCDEF'}
+    assert parity.our_names(entries, 'location', exclude_glitched=True) == set('ABC')

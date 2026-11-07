@@ -113,15 +113,18 @@ async def test_snapshot_inputs_and_hints_use_real_location_ids(client):
          "found": False, "status": 30, "entrance": ""},
         {"location": 124, "finding_player": 1, "receiving_player": 1, "item": 7770001,
          "found": True, "status": 40, "entrance": ""},
+        {"location": 125, "finding_player": 2, "receiving_player": 1, "item": 7770000,
+         "found": False, "status": 30, "entrance": ""},
     ]
     from NetUtils import NetworkSlot, SlotType
     ctx.slot_info[1] = NetworkSlot("Alice", ctx.game, SlotType.player)
+    ctx.slot_info[2] = NetworkSlot("Bob", ctx.game, SlotType.player)
     await ctx.update()
     name, items, missing, ignored, manual, hinted = engine.calls[-1]
     assert name == "Alice" and items == [ReceivedItem(7770000, 123, 1, 1)]
     assert missing == {123} and ignored == {999} and manual == ["Lamp"] and hinted == {123}
     rows = next(m.rows for m in messages if isinstance(m, p.Hints))
-    assert [(r["location"], r["logic"]) for r in rows] == [(123, "In logic"), (124, "Found")]
+    assert [(r["location"], r["logic"]) for r in rows] == [(123, "In logic"), (124, "Found"), (125, "Other world")]
 
 
 async def test_logic_failure_becomes_problem_and_does_not_drop_network(client):

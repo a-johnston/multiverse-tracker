@@ -57,6 +57,7 @@ class BotRunner:
         if not password: raise AdminAuthError('An admin password is required.')
         self.address = normalize(address); self._password = password; self.players_dir = Path(players_dir)
         self._admin_explicit = admin_slot is not None; self._skipped = set()
+        self._announced = False; self._slot_total = 0; self._admin_lines = 0
         self.admin_slot = admin_slot; self.opt_out = set(opt_out); self.settings = settings
         from multiverse_tracker.paths import data_dir
         self.store_dir = Path(store_dir) if store_dir is not None else data_dir() / 'bot'
@@ -99,6 +100,7 @@ class BotRunner:
             if not names: raise ValueError(f'No usable player YAMLs in {self.players_dir}. Check worlds and YAML errors.')
             self.admin_slot = self.admin_slot or names[0]
             if self.admin_slot not in names: raise ValueError('The admin slot must have a YAML in the players folder.')
+            self._slot_total = len(names)
             self.running = True; self.emit(p.BotStatus(True, 'Bot connecting'))
             for name in names:
                 slot = self.slots[name] = Slot(name, record=SlotRecord())
@@ -122,10 +124,14 @@ class BotRunner:
                 slot.record.opted_out |= name in self.opt_out
                 slot.connected = True; slot.safety_ok = True; slot.ut_disabled = False; slot.snapshot = None
                 self.log(f'{name}: connected')
+                if not self._announced and all(s.connected or s.name in self._skipped for s in self.slots.values()) \
+                        and len(self.slots) == self._slot_total:
+                    self._announced = True; self.emit(p.BotStatus(True, 'Bot running'))
             except Exception as error: self.fail(error)
         elif isinstance(event, p.Status) and event.state == 'disconnected':
             if slot.connected:
-                self.presence.reset(); self.admin_session.invalidate()
+                self.presence.reset()
+                if name == self.admin_slot: self.admin_session.invalidate()
                 slot.snapshot = None; slot.connected = False
                 slot.record.last_tick = None; slot.record.was_eligible = False
                 self.log(f'{name}: disconnected; websocket reconnect will retry without waking the room.')
@@ -149,10 +155,18 @@ class BotRunner:
         if kind == 'Join' and args.get('team') == client.team:
             self.presence.on_join(args['slot'], args.get('tags', []))
         elif kind == 'Part' and args.get('team') == client.team: self.presence.on_part(args['slot'])
-        own_admin_echo = kind == 'Chat' and args.get('slot') == client.slot and args.get('team') == client.team
-        if kind == 'CommandResult' or own_admin_echo:
+        # Everything else this connection hears also reaches the host's own session.
+        own_admin_echo = (kind == 'Chat' and args.get('slot') == client.slot and args.get('team') == client.team
+                          and str(args.get('message', '')).startswith('!admin'))
+        if kind == 'AdminCommandResult':
             self.admin_session.on_output(text)
-        self.emit(p.BotAdminOutput(text))
+            self._admin_lines += 1
+            self.emit(p.BotAdminOutput(text))
+        elif kind == 'CommandResult' or own_admin_echo:
+            # Login replies and the masked command echo. The server also broadcasts some
+            # CommandResults, such as !players, so these stay out of the shared Console.
+            self.admin_session.on_output(text)
+            self.emit(p.BotLog(text))
 
     async def _send_admin(self, text):
         slot = self.slots.get(self.admin_slot)
@@ -169,13 +183,16 @@ class BotRunner:
 
     async def admin(self, command):
         if self.failed: return AdminResult(False, 'Bot is disabled')
+        heard = self._admin_lines
         try:
             result = await self.admin_session.run(command)
-            self.emit(p.BotAdminOutput(result.message)); return result
         except AdminAuthError as error:
             self.fail(error); return AdminResult(False, 'Admin authentication failed; no grants will be attempted.')
         except Exception:
-            return AdminResult(False, 'Admin connection unavailable')
+            result = AdminResult(False, 'Admin connection unavailable')
+        # Lines the server sent were emitted as they arrived, so only a silent failure needs reporting.
+        if not result.ok and heard == self._admin_lines: self.emit(p.BotAdminOutput(result.message))
+        return result
 
     async def _update_all(self):
         for slot in list(self.slots.values()): await slot.client.update()
@@ -240,7 +257,8 @@ class BotRunner:
             await client.update()
             obs = self._observation(slot, force)
             if not obs.eligible or (not force and obs.count > self.settings.threshold):
-                fail_grant(record, obs, self.settings); return
+                # The player moved on or left. That's not a failed hint, so there's no retry penalty.
+                record.state = BkState.stuck; return
             old_hints = list(client.stored_data.get(client.hint_key) or [])
             open_items = {h['item'] for h in old_hints if h['receiving_player'] == client.slot and not h['found']}
             items = [ReceivedItem(*item) for item in client.items_received]
@@ -273,6 +291,7 @@ class BotRunner:
                     await asyncio.sleep(0.05)
                 if not slot.connected or client._epoch != epoch: return  # reconcile durable intent on reconnect
             fail_grant(record, self._observation(slot, force), self.settings)
+            self.log(f'{slot.name}: no hint delivered ({len(candidates)} candidates); will retry after the cooldown.')
         finally: self._save(slot)
 
     async def _publish(self, slot, obs):

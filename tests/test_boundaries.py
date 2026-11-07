@@ -10,8 +10,10 @@ def test_ui_does_not_import_archipelago():
 
 
 def test_qt_imports_only_in_ui():
-    for path in Path('src/multiverse_tracker').rglob('*.py'):
-        if 'ui' in path.parts:
+    paths = list((Path(__file__).parents[1] / 'src' / 'multiverse_tracker').rglob('*.py'))
+    assert paths
+    for path in paths:
+        if path.parent.name == 'ui':
             continue
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):

@@ -1,7 +1,9 @@
+import time
 import pytest
 from test_shell import Host
 from multiverse_tracker.ui.main_window import MainWindow
 from multiverse_tracker.ui.bot_pane import BotPane
+from multiverse_tracker.ui.status_strip import StatusStrip
 from multiverse_tracker.ui.routing import route_console_input
 from multiverse_tracker.ui.session_host import BotHost
 from multiverse_tracker.session import protocol as p
@@ -51,3 +53,29 @@ def test_password_sent_only_on_pipe(qtbot):
     pane.toggle()
     assert isinstance(fake.sent[-1], p.BotStart) and fake.sent[-1].password == 'not-in-argv'
     assert not pane.password.text()
+
+
+def test_slot_table_is_human_readable(qtbot):
+    pane = BotPane(Host()); qtbot.addWidget(pane)
+    pane.apply(p.BotSlots([dict(name='Alice', count=0, state='stuck', stuck_seconds=125.4, hints_used=1, cap=10,
+                                next_eligible_at=1794023250.3, presence='not seen', connected=True,
+                                paused=True, opted_out=False)]))
+    cell = {key: pane.model.data(pane.model.index(0, i)) for i, (key, _) in enumerate(pane.model.columns)}
+    assert cell['stuck_seconds'] == '2m 05s'
+    assert cell['next_eligible_at'] == time.strftime('%H:%M:%S', time.localtime(1794023250.3))
+    assert cell['paused'] == 'Yes' and cell['opted_out'] == ''
+
+
+def test_starting_bot_remembers_players_folder(qtbot, tmp_path):
+    window = MainWindow(Host(), tmp_path / 's.json', bot_host=Host()); qtbot.addWidget(window)
+    window.bot.address.setText('1234'); window.bot.password.setText('pw'); window.bot.players_dir.setText('/players')
+    window.bot.toggle(); window.close()
+    again = MainWindow(Host(), tmp_path / 's.json', bot_host=Host()); qtbot.addWidget(again)
+    assert again.bot.players_dir.text() == '/players'
+
+
+def test_bk_next_eligible_time_is_shown(qtbot):
+    strip = StatusStrip(); qtbot.addWidget(strip)
+    strip.apply(p.SnapshotMsg([], {}, 'no', {'state': 'cooldown', 'hints_used': 1, 'cap': 10,
+                                             'next_eligible_at': 1794023250}))
+    assert time.strftime('%H:%M', time.localtime(1794023250)) in strip.text()

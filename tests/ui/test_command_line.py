@@ -30,3 +30,22 @@ def test_credentials_not_kept_in_history(qtbot):
     line = CommandLine(); qtbot.addWidget(line)
     line.setText('!admin login secret'); qtbot.keyClick(line, Qt.Key.Key_Return)
     assert not line.history
+
+
+def test_trailing_space_with_no_query_does_not_pick_an_item(qtbot):
+    # Picking the alphabetically first item here would spend hint points on it.
+    line = CommandLine(); qtbot.addWidget(line); line.show()
+    line.set_names(Names(['Alpha', 'Lamp'], [], [], ['!hint']))
+    qtbot.keyClicks(line, '!hint ')
+    assert line.popup_items() == ['Alpha', 'Lamp']
+    with qtbot.waitSignal(line.submitted) as signal: qtbot.keyClick(line, Qt.Key.Key_Return)
+    assert signal.args == ['!hint ']
+
+
+def test_arrow_key_selects_from_an_empty_query(qtbot):
+    line = CommandLine(); qtbot.addWidget(line); line.show()
+    line.set_names(Names(['Alpha', 'Lamp'], [], [], ['!hint']))
+    qtbot.keyClicks(line, '!hint ')
+    qtbot.keyClick(line, Qt.Key.Key_Down)
+    with qtbot.waitSignal(line.submitted) as signal: qtbot.keyClick(line, Qt.Key.Key_Return)
+    assert signal.args == ['!hint Alpha']

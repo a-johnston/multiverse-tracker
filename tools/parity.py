@@ -28,6 +28,13 @@ def parse_ut_output(text, format='both'):
     return result
 
 
+def our_names(entries, format='both', exclude_glitched=False):
+    """Our equivalent of upstream's --list, which prints every group except unconnected."""
+    rows = [row for row in entries if row['group'] != 'unconnected'
+            and not (exclude_glitched and row['group'].endswith('glitched'))]
+    return {row['name'] if format == 'location' else row['region'] + ' | ' + row['name'] for row in rows}
+
+
 def compare(ours, upstream, stream=None):
     stream = stream or sys.stdout
     only_ours, only_ut = set(ours) - set(upstream), set(upstream) - set(ours)
@@ -90,7 +97,8 @@ def main(argv=None):
     parser.add_argument('--ut-output', type=Path, required=True)
     parser.add_argument('--address', required=True); parser.add_argument('--name', required=True)
     parser.add_argument('--format', choices=['both', 'location'], default='both')
-    parser.add_argument('--include-glitched', action='store_true')
+    parser.add_argument('--exclude-glitched', action='store_true',
+                        help="use when UT's enable_glitched_logic setting was off for the saved output")
     parser.add_argument('--timeout', type=float, default=60)
     args = parser.parse_args(argv)
     from multiverse_tracker.session.protocol import open_pipe
@@ -98,9 +106,7 @@ def main(argv=None):
     try:
         upstream = parse_ut_output(args.ut_output.read_text(encoding='utf-8'), args.format)
         snapshot = asyncio.run(collect(args))
-        rows = [row for row in snapshot.entries if row['group'] != 'unconnected' and
-                (args.include_glitched or row['group'] in ('default', 'hinted', 'excluded'))]
-        ours = {row['name'] if args.format == 'location' else row['region'] + ' | ' + row['name'] for row in rows}
+        ours = our_names(snapshot.entries, args.format, args.exclude_glitched)
         print('Our in-logic locations:', file=output)
         for name in sorted(ours): print(name, file=output)
         return compare(ours, upstream, output)

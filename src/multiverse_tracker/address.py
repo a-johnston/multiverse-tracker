@@ -36,6 +36,9 @@ def normalize(text: str, default_host: str = "archipelago.gg") -> str:
         raise InvalidAddress(f"Port {port} is out of range; use a number from 1 to 65535.")
 
     prefix = s[: match.start(1)]
+    if prefix and (prefix[-1].isalnum() or prefix[-1] in "._-"):
+        # The digits belong to a host, as in 192.168.1.5: don't connect to port 5 of the default host.
+        raise InvalidAddress("That looks like a host with no port. Try something like archipelago.gg:38281.")
     hosts = _BRACKETED_HOST.findall(prefix) if prefix.endswith(':') else []
     if not hosts and prefix.endswith(':'):
         hosts = _HOST_TOKEN.findall(prefix)

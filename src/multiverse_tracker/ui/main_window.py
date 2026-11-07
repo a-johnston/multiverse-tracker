@@ -45,6 +45,7 @@ class MainWindow(QMainWindow):
         self.bot = BotPane(self.bot_host)
         self.bot.address.setText(self.settings.last_address); self.bot.admin_slot.setText(self.settings.last_name)
         self.bot.players_dir.setText(self.settings.players_dir)
+        self.bot.start_requested.connect(self._remember_players_dir)
         self.add_pane('Bot', self.bot, hidden=True)
         action = self.docks['Bot'].toggleViewAction(); action.setText('Bot tab')
         action.triggered.connect(self._show_bot)
@@ -60,6 +61,9 @@ class MainWindow(QMainWindow):
         self.bar.disconnect_requested.connect(lambda: host.send(p.Disconnect()))
         host.message.connect(self.on_message)
         host.crashed.connect(self._crashed)
+
+    def _remember_players_dir(self, path):
+        self.settings.players_dir = path; settings.save(self.settings_path, self.settings)
 
     def _show_bot(self, visible):
         if visible:

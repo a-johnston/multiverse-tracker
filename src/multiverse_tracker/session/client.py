@@ -295,7 +295,8 @@ class SessionClient(CommonContext):
         rows = []
         for hint in self.stored_data.get(self.hint_key) or []:
             location, finder, receiver = hint["location"], hint["finding_player"], hint["receiving_player"]
-            state = "Found" if hint["found"] else "Not in logic"
+            # Only this slot's own logic is known, so another player's location gets no in-logic claim.
+            state = "Found" if hint["found"] else "Not in logic" if finder == self.slot else "Other world"
             if not hint["found"] and finder == self.slot and snap:
                 if location in snap.in_logic_ids:
                     state = "In logic"

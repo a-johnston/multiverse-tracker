@@ -1,9 +1,13 @@
 import asyncio
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 import pytest
+from multiverse_tracker.bot.admin import AdminResult
+from multiverse_tracker.bot.policy import BkState
 from multiverse_tracker.bot.runner import BotRunner, SlotView, is_eligible
 from multiverse_tracker.bot.settings import BkSettings
+from multiverse_tracker.session import protocol as p
 
 FIXTURES = Path(__file__).parents[1] / 'fixtures'
 
@@ -56,7 +60,12 @@ async def test_grants_one_hint_and_does_not_repeat(bot, local_server):
         assert any(h['item'] == 7770000 for h in hints)
         await asyncio.sleep(0.3)
         assert runner.slots['Alice'].record.hints_used == 1
-        assert (await runner.admin('/players')).ok
+        result = await runner.admin('/players')
+        assert result.ok and 'players of 2 connected' in result.message  # the server's real reply, not just the echo
+        assert 'players of 2 connected' in str([e for e in events if isinstance(e, p.BotAdminOutput)])
+        # Grants confirm through a new hint, not this flag, but the server's explanation must come back.
+        refused = await runner.admin('/hint Alice No Such Item At All')
+        assert 'closely matches' in refused.message
         await socket.send(encode([{'cmd': 'Say', 'text': '!admin login testpass'}]))
         async def logged_in():
             while True:
@@ -179,3 +188,63 @@ async def test_unicode_name_with_spaces_gets_real_admin_hint(ap_home, tmp_path, 
         assert 'testpass' not in str(events)
     finally:
         await runner.stop(); await asyncio.to_thread(server.stop)
+
+
+def _admin_output_runner(events):
+    runner = BotRunner('127.0.0.1:1', 'hunter2', '/players', 'Alice', set(), '/state', events.append)
+    client = SimpleNamespace(team=0, slot=1)
+    runner.slots['Alice'] = SimpleNamespace(client=client)
+    runner.slots['Bob'] = SimpleNamespace(client=SimpleNamespace(team=0, slot=2))
+    return runner
+
+
+async def test_only_admin_results_reach_the_shared_console():
+    events = []; runner = _admin_output_runner(events)
+    # All of these already reach the host's own session, or are bot noise.
+    runner.server_output('Alice', 'Bob has joined', {'type': 'Join', 'team': 0, 'slot': 2, 'tags': ['AP']})
+    runner.server_output('Alice', 'Bob: hello', {'type': 'Chat', 'team': 0, 'slot': 2, 'message': 'hello'})
+    runner.server_output('Alice', 'Alice: hi', {'type': 'Chat', 'team': 0, 'slot': 1, 'message': 'hi'})
+    runner.server_output('Alice', 'Alice found a Lamp', {'type': 'ItemSend'})
+    runner.server_output('Bob', 'Players: 2', {'type': 'AdminCommandResult'})
+    assert not [e for e in events if isinstance(e, p.BotAdminOutput)]
+    runner.server_output('Alice', 'Players: 2', {'type': 'AdminCommandResult'})
+    assert [e.text for e in events if isinstance(e, p.BotAdminOutput)] == ['Players: 2']
+    # Login replies, broadcasts and the masked command echo go to the Bot tab's log alone.
+    events.clear()
+    runner.server_output('Alice', 'Login successful', {'type': 'CommandResult'})
+    runner.server_output('Alice', 'Alice: !admin /players', {'type': 'Chat', 'team': 0, 'slot': 1,
+                                                             'message': '!admin /players'})
+    assert events == [p.BotLog('Login successful'), p.BotLog('Alice: !admin /players')]
+
+
+async def test_admin_result_is_not_emitted_twice_and_failures_are_visible():
+    events = []; runner = _admin_output_runner(events)
+    async def ok(command): return AdminResult(True, 'Players: 2')
+    runner.admin_session.run = ok
+    assert (await runner.admin('/players')).ok and not events
+    async def down(command): raise ConnectionError('Admin slot is disconnected')
+    runner.admin_session.run = down
+    assert not (await runner.admin('/players')).ok
+    assert [e.text for e in events if isinstance(e, p.BotAdminOutput)] == ['Admin connection unavailable']
+    # A failure the server explained was already shown line by line.
+    events.clear()
+    async def refused(command):
+        runner.server_output('Alice', 'No hints found.', {'type': 'AdminCommandResult'})
+        return AdminResult(False, 'No hints found.')
+    runner.admin_session.run = refused
+    assert not (await runner.admin('/hint Alice 1')).ok
+    assert [e.text for e in events if isinstance(e, p.BotAdminOutput)] == ['No hints found.']
+
+
+@pytest.mark.integration
+async def test_aborted_grant_has_no_retry_penalty_and_no_candidates_is_logged(bot, monkeypatch):
+    runner, events = bot
+    slot = runner.slots['Alice']
+    slot.record.state = BkState.grant  # nobody is present, so the slot isn't eligible
+    await runner._grant(slot, False)
+    assert slot.record.state == BkState.stuck and slot.record.retry_after == 0 and slot.record.hints_used == 0
+    monkeypatch.setattr('multiverse_tracker.bot.runner.rank', lambda *a, **k: [])
+    slot.record.state = BkState.grant
+    await runner._grant(slot, True)
+    assert slot.record.state == BkState.stuck and slot.record.retry_after > 0
+    assert 'no hint' in str(events)

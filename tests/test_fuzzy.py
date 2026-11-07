@@ -84,10 +84,14 @@ def test_twenty_thousand_candidates_are_fast():
 def test_broad_queries_over_twenty_thousand_candidates_are_fast(query, warm):
     # Warm reflects real use (the same names are searched on every keystroke);
     # cold is the first keystroke after the names load.
-    fuzzy._NAME_CACHE.clear()
-    if warm:
-        match(query, NAMES_20K)
-    start = time.perf_counter()
-    result = match(query, NAMES_20K)
-    assert time.perf_counter() - start < 0.1
+    # Best of three, so a busy machine can't fail it. The limit itself stays put.
+    best = float("inf")
+    for _ in range(3):
+        fuzzy._NAME_CACHE.clear()
+        if warm:
+            match(query, NAMES_20K)
+        start = time.perf_counter()
+        result = match(query, NAMES_20K)
+        best = min(best, time.perf_counter() - start)
+    assert best < 0.1
     assert len(result) == 50

@@ -87,7 +87,9 @@ class CommandLine(QLineEdit):
         point.setX(max(screen.left(), min(point.x(), screen.right() - max(350, self.width()))))
         if point.y() < screen.top(): point = self.mapToGlobal(QPoint(0, self.height()))
         self.popup.setGeometry(point.x(), point.y(), max(350, self.width()), height)
-        self.popup.show(); self.popup.setCurrentIndex(self.model.index(0, 0))
+        # With nothing typed there's no best match, and Enter must not pick one: "!hint " followed by
+        # Enter would spend hint points on whichever item sorts first.
+        self.popup.show(); self.popup.setCurrentIndex(self.model.index(0, 0) if query else QModelIndex())
 
     def _accept(self, submit=True):
         value = self.text()

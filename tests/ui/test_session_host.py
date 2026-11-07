@@ -18,3 +18,10 @@ def test_process_crash_is_reported_and_stop_cancels_restart(qtbot):
     host.stop(); qtbot.wait(1100)
     assert host._stopping
     assert host.process.state() == host.process.ProcessState.NotRunning
+
+
+def test_quick_crashes_back_off_and_a_long_run_resets_it():
+    host = SessionHost()
+    delays = [host._next_restart_delay(ran_seconds=0.5) for _ in range(9)]
+    assert delays[0] == 1000 and delays == sorted(delays) and delays[-1] == 60000
+    assert host._next_restart_delay(ran_seconds=120) == 1000

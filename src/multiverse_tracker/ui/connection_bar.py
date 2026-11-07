@@ -17,8 +17,8 @@ class ConnectionBar(QWidget):
         for widget in (self.address, self.name, self.button, self.error): layout.addWidget(widget)
         self.address.textChanged.connect(self._remember)
         self.address.textEdited.connect(self._edited)
-        self.address.returnPressed.connect(self.connect_clicked)
-        self.name.returnPressed.connect(self.connect_clicked)
+        self.address.returnPressed.connect(self._enter)
+        self.name.returnPressed.connect(self._enter)
         self.button.clicked.connect(self.connect_clicked)
         self._before_edit = ''
 
@@ -33,6 +33,10 @@ class ConnectionBar(QWidget):
         if len(after) >= 2:
             try: self.address.setText(normalize(value))
             except InvalidAddress: pass
+
+    def _enter(self):
+        # Enter connects. Only the button may disconnect.
+        if not self.connected: self.connect_clicked()
 
     def connect_clicked(self):
         if self.connected:

@@ -3,8 +3,8 @@ from PySide6.QtCore import QAbstractTableModel, Qt, QModelIndex
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QTableView, QAbstractItemView
 
-PALETTE = {'default': '#dddddd', 'hinted': '#AF99EF', 'excluded': '#888888',
-           'excluded_glitched': '#777799', 'hinted_glitched': '#c080df', 'glitched': '#6495ED',
+PALETTE = {'default': '#dddddd', 'hinted': '#AF99EF', 'excluded': '#999999',
+           'excluded_glitched': '#8f8fb5', 'hinted_glitched': '#c080df', 'glitched': '#6495ED',
            'unconnected': '#FF7700', 'plum': '#AF99EF', 'red': '#EE0000', 'green': '#00FF7F',
            'yellow': '#FAFAD2', 'blue': '#6495ED', 'cyan': '#00EEEE', 'magenta': '#EE00EE',
            'white': '#FFFFFF', 'orange': '#FF7700', 'slateblue': '#6D8BE8', 'salmon': '#FA8072'}
