@@ -24,4 +24,8 @@ Added custom fuzzy popup above the console line, character highlighting, command
 
 Added pure BK policy with eligibility-held timers, cooldown+hysteresis, caps, failed retries and force/reset controls; one frozen settings module; atomic, validated per-seed records with a crash-safe kernel lock and PID marker. Corrupt policy state fails closed rather than resetting limits. Restart resets only elapsed-time sampling, not limits/cooldown. Added pending_item for durable grant reconciliation in Task 13. Ruling: kernel-held locks replace racy PID-check/unlink locking; stale PIDs are reclaimable after the owner exits, without inode-replacement races. RED: missing bot modules. GREEN/full: **200 passed, 1 skipped**; timer/rearm/zero-one-zero/restart/lock/corruption tests pass.
 
-Next: Task 11.
+## Task 11
+
+Added isolated deterministic hint ranking (unlock, necessity, name), progression-copy accounting, received/open-hint exclusion and post-grant reason strings. Optional count_excluded keyword carries the operational setting without introducing configuration. RED: missing ranking module. GREEN/full: **202 passed, 1 skipped**. Real fixture-world tests verify chain necessity, partial-chain unlock and exclusions.
+
+Next: Task 12.
