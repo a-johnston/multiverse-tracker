@@ -138,7 +138,7 @@ class SnapshotMsg(Message):
     entries: list[dict]
     counts: dict[str, int]
     go_mode: str
-    bk_status: dict | None
+    confidence: Literal["unvalidated", "unavailable"] = "unvalidated"
 
 
 @dataclass(frozen=True)
@@ -172,7 +172,7 @@ class BotStart(Message):
     password: str = field(repr=False)
     players_dir: str
     admin_slot: str | None = None
-    opt_out: list[str] = field(default_factory=list)
+    room_password: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True)
@@ -186,14 +186,18 @@ class BotAdmin(Message):
 
 
 @dataclass(frozen=True)
-class BotGrantNow(Message):
-    slot: str
+class BotRunPass(Message):
+    slots: list[str] = field(default_factory=list)
+    only_stuck: bool = True
+    hints_per_player: int = 1
+    allowance: int = 10
+    allow_unvalidated: bool = False
+    include_go_mode: bool = False
 
 
 @dataclass(frozen=True)
-class BotSetPaused(Message):
-    slot: str
-    value: bool
+class BotCancelPass(Message):
+    pass
 
 
 @dataclass(frozen=True)
@@ -203,8 +207,19 @@ class BotSetOptedOut(Message):
 
 
 @dataclass(frozen=True)
-class BotResetCooldown(Message):
+class BotAcknowledgePending(Message):
     slot: str
+
+
+@dataclass(frozen=True)
+class BotPassStatus(Message):
+    running: bool
+    completed: int
+    total: int
+    confirmed: int
+    skipped: int
+    uncertain: int
+    message: str
 
 
 @dataclass(frozen=True)

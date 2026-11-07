@@ -16,6 +16,7 @@ from CommonClient import CommonContext, server_loop
 from NetUtils import HintStatus
 
 from multiverse_tracker.address import normalize
+from multiverse_tracker.ap.logic import LogicService
 from multiverse_tracker.engine.logic import LoadResult, LogicEngine
 from multiverse_tracker.engine.snapshot import ReceivedItem, Snapshot
 from multiverse_tracker.paths import data_dir
@@ -49,7 +50,6 @@ class SessionClient(CommonContext):
     game = ""
     items_handling = 0b111
     command_processor = TrackerCommands
-    watch_bk = True
     count_excluded = False
 
     def __init__(
@@ -59,7 +59,7 @@ class SessionClient(CommonContext):
         runner: LogicRunner,
     ) -> None:
         self.emit = emit
-        self.engine = engine
+        self.logic = LogicService(engine, runner)
         self.runner = runner
         self._epoch = 0
         self._loaded = False
@@ -226,7 +226,7 @@ class SessionClient(CommonContext):
                 )
             )
             self.emit(p.Status("connected", f"Connected as {self._slot_name} ({self.game})"))
-            self.set_notify("_read_race_mode", *([self.bk_key] if self.watch_bk else []))
+            self.set_notify("_read_race_mode")
             self._send_names()
             self.spawn(
                 self._load(
@@ -250,26 +250,16 @@ class SessionClient(CommonContext):
                 self._race_known = True
                 if self.stored_data.get("_read_race_mode"):
                     self.emit(p.Problem("race_mode", "Logic tracking is disabled during Race Mode."))
-                    self.emit(p.SnapshotMsg([], self._counts(), "no", self.bk_status))
+                    self.emit(p.SnapshotMsg([], self._counts(), "no", "unavailable"))
             if any(key.startswith("_read_item_name_groups_") for key in keys):
                 self._send_names()
             if self._entrance_keys and any(key in keys for key in self._entrance_keys):
                 # The snapshot job applies current entrance values on the same
                 # worker, before evaluating. No world object crosses threads.
                 self.runner.request_update()
-            if self.hint_key in keys or self.bk_key in keys or "_read_race_mode" in keys:
+            if self.hint_key in keys or "_read_race_mode" in keys:
                 self.runner.request_update()
                 self._send_hints()
-
-    @property
-    def bk_key(self) -> str:
-        return f"mvt_bk_{self.team}_{self.slot}"
-
-    @property
-    def bk_status(self) -> dict[str, Any] | None:
-        # This key is display-only, writable by any client, not trusted state.
-        value = self.stored_data.get(self.bk_key) if self.watch_bk else None
-        return value if isinstance(value, dict) else None
 
     @property
     def hint_key(self) -> str:
@@ -285,18 +275,7 @@ class SessionClient(CommonContext):
         slot: int,
         team: int,
     ) -> None:
-        def load() -> tuple[LoadResult, tuple[str, ...]]:
-            result = self.engine.load_slot(name, game, slot_data, locations, slot_number=slot)
-            keys = ()
-            if result.problem is None:
-                world = self.engine.world(name)
-                if callable(getattr(world, "reconnect_found_entrances", None)):
-                    raw = getattr(world, "found_entrances_datastorage_key", ()) or ()
-                    keys = (raw,) if isinstance(raw, str) else tuple(raw)
-                    keys = tuple(key.format(player=slot, team=team) for key in keys)
-            return result, keys
-
-        result, keys = await self.runner.run(load)
+        result, keys = await self.logic.load(name, game, slot_data, locations, slot, team)
         if epoch != self._epoch or self.slot is None:
             return
         self.load_problem = result
@@ -305,6 +284,11 @@ class SessionClient(CommonContext):
             return
         if result.location_mismatch:
             self.emit(p.Problem("location_mismatch", result.message))
+        self.emit(
+            p.Printed(
+                [{"text": "Logic reconstruction is unvalidated. Matching location IDs do not verify access rules."}], "tracker"
+            )
+        )
         self._entrance_keys = keys
         if keys:
             self.set_notify(*keys)
@@ -338,17 +322,17 @@ class SessionClient(CommonContext):
         counts = self._counts()
         applied = self._applied_entrances
 
-        def evaluate() -> Snapshot:
-            for key, value in entrances:
-                if key not in applied or applied[key] != value:
-                    original = copy.deepcopy(value)
-                    self.engine.apply_found_entrances(name, key, value)
-                    applied[key] = original
-            if self.count_excluded:
-                return self.engine.evaluate(name, items, missing, ignored, manual, hinted, count_excluded=True)
-            return self.engine.evaluate(name, items, missing, ignored, manual, hinted)
-
-        snap = await self.runner.run(evaluate)
+        snap = await self.logic.evaluate(
+            name,
+            items,
+            missing,
+            ignored,
+            manual,
+            hinted,
+            entrances,
+            applied,
+            count_excluded=self.count_excluded,
+        )
         if epoch != self._epoch or self.stored_data.get("_read_race_mode"):
             return
         self._snapshot = snap
@@ -363,7 +347,6 @@ class SessionClient(CommonContext):
                 [asdict(entry) for entry in snap.entries],
                 counts,
                 snap.go_mode.value,
-                self.bk_status,
             )
         )
         self._send_hints()

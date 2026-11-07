@@ -1,4 +1,4 @@
-"""Durable per-seed policy state and a kernel-held, crash-safe local lock."""
+"""Durable per-seed hint history and a kernel-held, crash-safe local lock."""
 
 import hashlib
 import json
@@ -85,8 +85,6 @@ class BotStateStore:
             record = SlotRecord.from_dict(raw)
         except (TypeError, ValueError) as exc:
             raise StateError("Invalid slot policy state; hints disabled.") from exc
-        record.last_tick = None
-        record.was_eligible = False  # no credit for downtime
         return record
 
     def save(self, team: int, slot: int, record: SlotRecord) -> None:

@@ -80,22 +80,12 @@ async def collect(args: argparse.Namespace) -> SnapshotMsg:
     try:
 
         def bootstrap() -> tuple[type[SessionClient], LogicEngine]:
-            from multiverse_tracker.ap.bootstrap import (
-                activate,
-                ensure_archipelago,
-                sync_worlds,
-            )
-            from multiverse_tracker.engine.logic import LogicEngine
-            from multiverse_tracker.paths import data_dir
-            from multiverse_tracker.settings import load
+            from multiverse_tracker.ap.runtime import bootstrap_engine
 
-            data = data_dir()
-            config = load(data / "settings.json")
-            sync_worlds([Path(path) for path in config.worlds_dirs], data)
-            activate(ensure_archipelago(data), data)
+            engine, _warning = bootstrap_engine(args.ours_yamls)
             from multiverse_tracker.session.client import SessionClient
 
-            return SessionClient, LogicEngine(args.ours_yamls)
+            return SessionClient, engine
 
         cls, engine = await worker.run(bootstrap)
         client = cls(engine, queue.put_nowait, worker)

@@ -109,10 +109,11 @@ async def test_bad_input_reports_problem_without_echoing_it(session):
     await session.expect(p.Printed, predicate=lambda m: "/received" in str(m.parts))
 
 
-async def test_bk_status_is_display_only(session, local_server):
+async def test_legacy_server_storage_cannot_certify_logic(session, local_server):
     await connect(session, local_server)
     await session.expect(p.SnapshotMsg)
-    # Use a separate websocket to publish exactly the same key a bot would publish.
+    # A legacy bot's storage key is writable by any client; it must not
+    # restore stale automatic-policy status or certify local reconstruction.
     from multiverse_tracker.ap.bootstrap import activate, ensure_archipelago
     from multiverse_tracker.paths import data_dir
 
@@ -144,7 +145,7 @@ async def test_bk_status_is_display_only(session, local_server):
             "state": "cooldown",
             "hints_used": 1,
             "cap": 10,
-            "next_eligible_at": 123,
+            "confidence": "verified",
         }
         await socket.send(
             encode(
@@ -159,8 +160,9 @@ async def test_bk_status_is_display_only(session, local_server):
                 ]
             )
         )
-        snap = await session.expect(p.SnapshotMsg, predicate=lambda m: m.bk_status is not None)
-        assert snap.bk_status == status
+        await session.send(p.Input("/manually_collect Lamp"))
+        snap = await session.expect(p.SnapshotMsg)
+        assert snap.confidence == "unvalidated"
 
 
 async def test_console_answers_while_world_is_generating(session_factory, local_server):

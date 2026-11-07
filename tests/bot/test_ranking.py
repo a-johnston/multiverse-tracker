@@ -3,12 +3,12 @@ from test_engine import ALL_LOCATIONS, received
 from multiverse_tracker.bot.ranking import rank
 
 
-def test_prefers_unlock_and_chain_necessity(engine):
+def test_prefers_immediate_unlock_with_deterministic_chain_fallback(engine):
     results = rank(engine, "Alice", [], ALL_LOCATIONS, set())
     assert [r.name for r in results][:2] == ["Cave Key", "Lamp"]
     results = rank(engine, "Alice", [received("Cave Key"), received("Lamp")], ALL_LOCATIONS, set())
     assert [r.name for r in results] == ["Left Half", "Right Half"]
-    assert results[0].unlock == 0 and results[0].necessity == 4
+    assert results[0].unlock == 0
     assert "unlock" in results[0].reason()
 
 

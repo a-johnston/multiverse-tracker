@@ -1,5 +1,3 @@
-from dataclasses import replace
-
 from PySide6.QtCore import Qt
 
 from multiverse_tracker.session import protocol as p
@@ -14,7 +12,6 @@ def snapshot(n=500):
         [{"id": i, "name": f"Location {i}", "region": "Region", "group": "default"} for i in range(n)],
         {"checked": 1, "total": 501, "in_logic": n},
         "no",
-        None,
     )
 
 
@@ -94,12 +91,11 @@ def test_console_plaintext_colors_cap_and_position(qtbot):
     assert pane.view.document().blockCount() <= 10
 
 
-def test_status_counts_and_bot(qtbot):
+def test_status_counts_and_reconstruction_confidence(qtbot):
     strip = StatusStrip()
     qtbot.addWidget(strip)
-    msg = replace(snapshot(2), bk_status={"state": "cooldown", "hints_used": 1, "cap": 10})
-    strip.apply(msg)
-    assert "1/501" in strip.text() and "cooldown" in strip.text() and "1/10" in strip.text()
+    strip.apply(snapshot(2))
+    assert "1/501" in strip.text() and "Logic: unvalidated" in strip.text()
 
 
 def test_explain_sends_the_real_location_name_not_the_alias(qtbot):
@@ -118,7 +114,6 @@ def test_explain_sends_the_real_location_name_not_the_alias(qtbot):
             ],
             {},
             "no",
-            None,
         )
     )
     pane.view.selectRow(0)

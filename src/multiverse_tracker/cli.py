@@ -1,4 +1,4 @@
-"""Keep help and bot dispatch free of Qt and Archipelago imports."""
+"""Desktop launcher; help stays free of Qt and Archipelago imports."""
 
 import argparse
 import sys
@@ -10,11 +10,9 @@ from multiverse_tracker.address import normalize
 
 def main(argv: Sequence[str] | None = None) -> int | None:
     argv = list(sys.argv[1:] if argv is None else argv)
+    parser = argparse.ArgumentParser(description="Multiverse Tracker — Archipelago tracker and hint assistant")
     if argv and argv[0] == "bot":
-        from multiverse_tracker.bot.__main__ import main as bot_main
-
-        return bot_main(argv[1:])
-    parser = argparse.ArgumentParser(description="Multiverse Tracker — Archipelago tracker and BK hint bot")
+        parser.error("Standalone bot mode was removed. Open View → Bot tab instead.")
     parser.add_argument("url", nargs="?")
     parser.add_argument("--name")
     parser.add_argument("--password")

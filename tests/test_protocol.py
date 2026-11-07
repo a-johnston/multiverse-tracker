@@ -21,7 +21,6 @@ MESSAGES = [
         [{"id": 1, "name": "Hi", "region": "R", "group": "default"}],
         {"in_logic": 1},
         "no",
-        None,
     ),
     p.Hints([{"location": 123}]),
     p.Printed([{"text": "<b>x</b>", "color": "plum"}], "chat"),

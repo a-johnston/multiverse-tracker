@@ -1,1 +1,1 @@
-"""Headless BK hint policy, ranking and networking. No Qt imports."""
+"""Interactive hint-pass policy and coordinator, with a replaceable runtime backend."""

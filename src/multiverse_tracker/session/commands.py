@@ -2,19 +2,15 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from CommonClient import ClientCommandProcessor
 from MultiServer import mark_raw
 
-from multiverse_tracker.engine import explain
 from multiverse_tracker.engine.snapshot import ReceivedItem
 from multiverse_tracker.session.protocol import Printed
 
 if TYPE_CHECKING:
-    from multiverse_tracker.engine.logic import LogicEngine
     from multiverse_tracker.session.client import SessionClient
 
 
@@ -27,12 +23,7 @@ class TrackerCommands(ClientCommandProcessor):
     def output(self, text: object) -> None:
         self.ctx.emit(Printed([{"text": str(text)}], "client"))
 
-    def _run(
-        self,
-        operation: Callable[[LogicEngine, str, list[ReceivedItem]], explain.Messages],
-        *,
-        race_guard: bool = True,
-    ) -> None:
+    def _run(self, operation: str, query: str = "", *, race_guard: bool = True) -> None:
         ctx, epoch = self.ctx, self.ctx._epoch
         if not ctx._loaded:
             self.output("Game not yet loaded. Check world/YAML diagnostics.")
@@ -43,17 +34,8 @@ class TrackerCommands(ClientCommandProcessor):
         items = [ReceivedItem(*item) for item in ctx.items_received]
         name, manual = ctx._slot_name, tuple(ctx.manual)
 
-        def work() -> explain.Messages:
-            world = ctx.engine.world(name)
-            extras = [
-                ReceivedItem(world.item_name_to_id[n], -1, -1, 1)
-                for n in manual
-                if n in world.item_name_to_id and world.item_name_to_id[n] is not None
-            ]
-            return operation(ctx.engine, name, items + extras)
-
         async def run() -> None:
-            result = await ctx.runner.run(work)
+            result = await ctx.logic.command(operation, name, query, items, manual)
             if epoch != ctx._epoch or (race_guard and ctx.stored_data.get("_read_race_mode")):
                 return
             for parts in result or []:
@@ -65,53 +47,23 @@ class TrackerCommands(ClientCommandProcessor):
     def _cmd_inventory(self, filter_text: str = "") -> None:
         """List received items (optionally filtered)."""
 
-        def inventory(engine: LogicEngine, slot: str, items: list[ReceivedItem]) -> explain.Messages:
-            world = engine.world(slot)
-            counts = Counter(world.item_id_to_name[i.item] for i in items if i.item > 0)
-            return explain.text("Inventory:") + [
-                *explain.text("\n".join(f"{count}x: {name}" for name, count in sorted(counts.items()) if filter_text in name))
-            ]
-
-        self._run(inventory)
+        self._run("inventory", filter_text)
 
     @mark_raw
     def _cmd_prog_inventory(self, filter_text: str = "") -> None:
         """List progression items."""
 
-        def inventory(engine: LogicEngine, slot: str, items: list[ReceivedItem]) -> explain.Messages:
-            state = engine.collection_state(slot, items)
-            world = engine.world(slot)
-            return explain.text(
-                "Progression Inventory:\n"
-                + "\n".join(
-                    f"{count}x: {name}" for name, count in sorted(state.prog_items[world.player].items()) if filter_text in name
-                )
-            )
-
-        self._run(inventory)
+        self._run("prog_inventory", filter_text)
 
     @mark_raw
     def _cmd_event_inventory(self, filter_text: str = "") -> None:
         """List collected event items."""
-        self._events(filter_text, False)
+        self._run("event_inventory", filter_text)
 
     @mark_raw
     def _cmd_event_locations(self, filter_text: str = "") -> None:
         """List reached event locations."""
-        self._events(filter_text, True)
-
-    def _events(self, filter_text: str, locations: bool) -> None:
-        def events(engine: LogicEngine, slot: str, items: list[ReceivedItem]) -> explain.Messages:
-            world = engine.world(slot)
-            state = engine.collection_state(slot, items)
-            names = [
-                loc.name if locations else loc.item.name
-                for loc in state.advancements
-                if loc.player == world.player and loc.item and not loc.address
-            ]
-            return explain.text("\n".join(name for name in sorted(names) if filter_text in name) or "No events")
-
-        self._run(events)
+        self._run("event_locations", filter_text)
 
     @mark_raw
     def _cmd_manually_collect(self, item_name: str = "") -> None:
@@ -181,17 +133,17 @@ class TrackerCommands(ClientCommandProcessor):
     @mark_raw
     def _cmd_explain(self, name: str = "") -> None:
         """Explain a location or region rule."""
-        self._run(lambda e, s, i: explain.explain(e, s, name, i))
+        self._run("explain", name)
 
     @mark_raw
     def _cmd_explain_more(self, name: str = "") -> None:
         """Expand an explanation supported by the world."""
-        self._run(lambda e, s, i: explain.explain_more(e, s, name, i))
+        self._run("explain_more", name)
 
     @mark_raw
     def _cmd_get_logical_path(self, name: str = "") -> None:
         """Print the logical route to a location, entrance or region."""
-        self._run(lambda e, s, i: explain.logical_path(e, s, name, i))
+        self._run("logical_path", name)
 
     def _cmd_debug_info(self) -> None:
         """Print world/version/checksum and generation errors, even when loading failed."""
@@ -199,27 +151,11 @@ class TrackerCommands(ClientCommandProcessor):
         name, loaded = ctx._slot_name, ctx._loaded
         problem = ctx.load_problem
 
-        def debug() -> str:
-            import worlds
-
-            lines = [
-                f"Known slots: {ctx.engine.slot_names()}",
-                f"YAML errors: {getattr(ctx.engine, '_yaml_problems', [])}",
-                f"Failed worlds: {list(worlds.failed_world_loads)}",
-            ]
-            if loaded:
-                world = ctx.engine.world(name)
-                lines += [
-                    f"Local world: {world.game}, version {world.world_version}",
-                    f"Local checksum: {world.get_data_package_data()['checksum']}",
-                ]
-            return "\n".join(lines)
-
         self.output(f"Remote checksum: {ctx.checksums.get(ctx.game)}")
         if problem and problem.message:
             self.output(problem.message)
 
         async def run() -> None:
-            self.output(await ctx.runner.run(debug))
+            self.output(await ctx.logic.diagnostics(name, loaded))
 
         ctx.spawn(run())

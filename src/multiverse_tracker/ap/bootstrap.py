@@ -28,6 +28,10 @@ class _CachedPath(Protocol):
     cached_path: str
 
 
+class _APSettings(Protocol):
+    skip_autosave: bool
+
+
 class BootstrapError(Exception):
     pass
 
@@ -166,7 +170,12 @@ def activate(ap: Path, data: Path) -> None:
     os.environ["SKIP_REQUIREMENTS_UPDATE"] = "1"
     if str(ap) not in sys.path:
         sys.path.insert(0, str(ap))
+    import settings
     import Utils
+
+    # We read AP defaults but never own host.yaml. In particular, don't install
+    # AP's process-exit autosave hook in a library worker or a test interpreter.
+    cast(_APSettings, settings).skip_autosave = True  # AP infers Literal[False] for this mutable flag.
 
     # AP's cache_argsless decorator adds cached_path to these functions at runtime.
     cast(_CachedPath, Utils.local_path).cached_path = str(ap)

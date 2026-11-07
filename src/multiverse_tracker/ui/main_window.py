@@ -159,7 +159,7 @@ class MainWindow(QMainWindow):
             self.bar.set_connected(message.state in ("connected", "connecting"))
             self.statusBar().showMessage(message.message)
         elif isinstance(message, p.Connected):
-            self.checks.apply(p.SnapshotMsg([], {}, "no", None))
+            self.checks.apply(p.SnapshotMsg([], {}, "no", "unavailable"))
             self.hints.apply(p.Hints([]))
             self.strip.clear()
             self.console.line.set_names(p.Names([], [], [], []))

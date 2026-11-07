@@ -1,5 +1,3 @@
-import time
-
 import pytest
 from test_shell import Host
 
@@ -8,7 +6,6 @@ from multiverse_tracker.ui.bot_pane import BotPane
 from multiverse_tracker.ui.main_window import MainWindow
 from multiverse_tracker.ui.routing import route_console_input
 from multiverse_tracker.ui.session_host import BotHost
-from multiverse_tracker.ui.status_strip import StatusStrip
 
 
 @pytest.mark.parametrize(
@@ -27,8 +24,7 @@ def test_routing(text, running, target):
     result = route_console_input(text, running)
     assert result.target == target
     if target == "drop":
-        assert result.notice is not None
-        assert "secret" not in repr(result) and "secret" not in result.notice
+        assert result.notice is not None and "secret" not in repr(result)
 
 
 def test_hidden_persisted_bot_and_console_routing(qtbot, tmp_path):
@@ -51,36 +47,50 @@ def test_hidden_persisted_bot_and_console_routing(qtbot, tmp_path):
     assert not again.docks["Bot"].isHidden()
 
 
-def test_bot_actions_and_no_preview(qtbot):
+def row(name="Alice", **changes):
+    return {
+        "name": name,
+        "count": 0,
+        "state": "Ready",
+        "hints_used": 1,
+        "reserved": 1,
+        "reconstruction": "YAML approximation (unvalidated)",
+        "connected": True,
+        "opted_out": False,
+        "goal": False,
+        "go_mode": False,
+        **changes,
+    }
+
+
+def test_pass_controls_scope_bound_and_no_spoiler_preview(qtbot):
     host = Host()
     pane = BotPane(host)
     qtbot.addWidget(pane)
-    row = {
-        "name": "Alice",
-        "count": 0,
-        "state": "stuck",
-        "stuck_seconds": 600,
-        "hints_used": 1,
-        "cap": 10,
-        "next_eligible_at": None,
-        "presence": "not seen",
-        "connected": True,
-        "paused": False,
-        "opted_out": False,
-    }
-    pane.apply(p.BotSlots([row]))
+    pane.apply(p.BotSlots([row(), row("Bob"), row("Jo", opted_out=True)]))
+    pane.apply(p.BotStatus(True, "Bot running"))
+    pane.only_stuck.setChecked(False)
+    pane.per_player.setValue(2)
+    pane.allow_unvalidated.setChecked(True)
+    assert "up to 4 hints" in pane.run_button.text()
+    pane.scope.setCurrentIndex(1)
+    assert not pane.run_button.isEnabled()
+    pane.run_pass()
+    assert not host.sent  # no selection must never target everyone
     pane.view.selectRow(0)
-    pane.grant_now()
-    assert host.sent[-1] == p.BotGrantNow("Alice")
-    pane.pause()
-    assert host.sent[-1] == p.BotSetPaused("Alice", True)
+    pane.run_pass()
+    assert host.sent[-1] == p.BotRunPass(["Alice"], False, 2, 10, True, False)
+    assert not pane.run_button.isEnabled() and pane.cancel_button.isEnabled()
+    pane.cancel_button.click()
+    assert host.sent[-1] == p.BotCancelPass()
+    pane.apply(p.BotPassStatus(False, 1, 2, 1, 0, 0, "Pass cancelled"))
+    assert pane.run_button.isEnabled() and "1 confirmed" in pane.progress.text()
     pane.opt_out()
     assert host.sent[-1] == p.BotSetOptedOut("Alice", True)
     assert not any("item" in key for key, _ in pane.model.columns)
-    assert "not seen" in str(pane.model.rows)
 
 
-def test_password_sent_only_on_pipe(qtbot):
+def test_passwords_sent_only_on_pipe(qtbot):
     host = BotHost()
     assert host.process.arguments() == ["-m", "multiverse_tracker.bot", "--ipc"]
     fake = Host()
@@ -89,37 +99,23 @@ def test_password_sent_only_on_pipe(qtbot):
     pane.address.setText("1234")
     pane.players_dir.setText("/players")
     pane.password.setText("not-in-argv")
+    pane.room_password.setText("room-secret")
     pane.toggle()
-    assert isinstance(fake.sent[-1], p.BotStart) and fake.sent[-1].password == "not-in-argv"
-    assert not pane.password.text()
+    assert fake.sent[-1] == p.BotStart("archipelago.gg:1234", "not-in-argv", "/players", None, "room-secret")
+    assert not pane.password.text() and not pane.room_password.text()
+    assert "not-in-argv" not in repr(fake.sent[-1]) and "room-secret" not in repr(fake.sent[-1])
 
 
-def test_slot_table_is_human_readable(qtbot):
+def test_slot_table_human_readable_and_selection_preserved(qtbot):
     pane = BotPane(Host())
     qtbot.addWidget(pane)
-    pane.apply(
-        p.BotSlots(
-            [
-                {
-                    "name": "Alice",
-                    "count": 0,
-                    "state": "stuck",
-                    "stuck_seconds": 125.4,
-                    "hints_used": 1,
-                    "cap": 10,
-                    "next_eligible_at": 1794023250.3,
-                    "presence": "not seen",
-                    "connected": True,
-                    "paused": True,
-                    "opted_out": False,
-                }
-            ]
-        )
-    )
+    pane.apply(p.BotSlots([row(), row("Bob", count=None, connected=False)]))
+    pane.view.selectRow(0)
+    pane.apply(p.BotSlots([row("Bob", count=None, connected=False), row()]))
+    assert [r["name"] for r in pane.selected()] == ["Alice"]
     cell = {key: pane.model.data(pane.model.index(0, i)) for i, (key, _) in enumerate(pane.model.columns)}
-    assert cell["stuck_seconds"] == "2m 05s"
-    assert cell["next_eligible_at"] == time.strftime("%H:%M:%S", time.localtime(1794023250.3))
-    assert cell["paused"] == "Yes" and cell["opted_out"] == ""
+    assert cell["count"] == "Unknown" and cell["connected"] == "No"
+    assert cell["opted_out"] == "No"
 
 
 def test_starting_bot_remembers_players_folder(qtbot, tmp_path):
@@ -133,46 +129,3 @@ def test_starting_bot_remembers_players_folder(qtbot, tmp_path):
     again = MainWindow(Host(), tmp_path / "s.json", bot_host=Host())
     qtbot.addWidget(again)
     assert again.bot.players_dir.text() == "/players"
-
-
-def test_bk_next_eligible_time_is_shown(qtbot):
-    strip = StatusStrip()
-    qtbot.addWidget(strip)
-    strip.apply(
-        p.SnapshotMsg(
-            [],
-            {},
-            "no",
-            {
-                "state": "cooldown",
-                "hints_used": 1,
-                "cap": 10,
-                "next_eligible_at": 1794023250,
-            },
-        )
-    )
-    assert time.strftime("%H:%M", time.localtime(1794023250)) in strip.text()
-
-
-def test_slot_table_shows_whether_the_bot_is_attached(qtbot):
-    pane = BotPane(Host())
-    qtbot.addWidget(pane)
-    row = {
-        "name": "Alice",
-        "count": 0,
-        "state": "armed",
-        "stuck_seconds": 0,
-        "hints_used": 0,
-        "cap": 10,
-        "next_eligible_at": None,
-        "presence": "not seen",
-        "connected": True,
-        "paused": False,
-        "opted_out": False,
-    }
-    pane.apply(p.BotSlots([row, {**row, "name": "Bob", "connected": False}]))
-    column = [key for key, _ in pane.model.columns].index("connected")
-    assert [pane.model.data(pane.model.index(i, column)) for i in range(2)] == [
-        "Yes",
-        "No",
-    ]

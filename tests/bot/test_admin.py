@@ -4,7 +4,6 @@ import shlex
 import pytest
 
 from multiverse_tracker.bot.admin import AdminAuthError, AdminSession, hint_command
-from multiverse_tracker.bot.presence import PresenceTracker
 
 
 @pytest.mark.parametrize("name", ["Riley", "Riley Smith", "O'Neil", "Zoë 🐸"])
@@ -14,21 +13,6 @@ def test_hint_quoting(name):
         name,
         "123",
     ]
-
-
-def test_presence_nonbot_counts_checks_and_reset():
-    p = PresenceTracker("MVTBot")
-    p.on_join(1, ["MVTBot"])
-    assert not p.is_present(1)
-    p.on_join(1, ["AP"])
-    assert p.is_present(1)
-    p.on_part(1)
-    p.on_part(1)
-    assert not p.is_present(1)
-    p.on_check(1)
-    assert p.is_present(1)
-    p.reset()
-    assert not p.is_present(1)
 
 
 async def test_login_reuse_rejection_and_serialization():

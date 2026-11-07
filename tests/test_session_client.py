@@ -1,6 +1,5 @@
 import asyncio
 import threading
-from typing import cast
 
 import pytest
 
@@ -67,27 +66,23 @@ async def client(ap_home):
 
 
 async def test_bot_tags_do_not_leak_into_session_clients(client):
-    from types import SimpleNamespace
+    from pathlib import Path
 
-    from multiverse_tracker.bot.client import BotSlotClient
-    from multiverse_tracker.bot.runner import BotRunner
-    from multiverse_tracker.bot.settings import BkSettings
+    from multiverse_tracker.ap.observer import SlotObserver
+    from multiverse_tracker.ap.runtime import RuntimeConfig
+    from multiverse_tracker.ap.stock import StockRuntime
 
-    ctx, engine, _ = client
-    owner = SimpleNamespace(
-        engine=engine,
-        logic=ctx.runner,
-        settings=BkSettings(),
-        client_event=lambda name, message: None,
-    )
-    bot = BotSlotClient(cast(BotRunner, owner), "Alice")
+    ctx, _engine, _ = client
+    owner = StockRuntime(RuntimeConfig("1234", "pw", Path("/players")), lambda: None, lambda *args: None)
+    bot = SlotObserver(owner, "Alice")
     try:
         assert ctx.tags == {"AP", "Tracker"}
         assert bot.tags == {"AP", "Tracker", "MVTBot"}
         bot.tags.add("extra")
         assert ctx.tags == {"AP", "Tracker"}
     finally:
-        await bot.shutdown()
+        await bot.close()
+        await owner.close()
 
 
 async def test_race_mode_and_unknown_race_mode_do_not_evaluate(client):
@@ -235,12 +230,12 @@ async def test_large_names_are_sent_once_not_on_every_snapshot(client):
     assert sum(isinstance(m, p.Names) for m in messages) == 1
 
 
-async def test_invalid_published_status_cannot_break_protocol(client):
+async def test_legacy_published_status_cannot_certify_reconstruction(client):
     ctx, _, messages = client
-    ctx.stored_data[ctx.bk_key] = "not a bot status"
+    ctx.stored_data["mvt_bk_0_1"] = {"confidence": "verified"}
     await ctx.update()
     snapshot = next(m for m in messages if isinstance(m, p.SnapshotMsg))
-    assert snapshot.bk_status is None
+    assert snapshot.confidence == "unvalidated"
     assert p.Message.from_json(snapshot.to_json()) == snapshot
 
 

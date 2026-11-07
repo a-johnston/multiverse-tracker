@@ -25,14 +25,21 @@ Use a game generated with `server_options.server_password` set.
 
 - [ ] The tracker connects with a pasted port and a remembered name.
 - [ ] The Bot tab starts, and `!admin /players` in the Console gives the result once, with no login.
-- [ ] A really stuck player gets one hint, and the chat shows one `!admin /hint` line for it.
-- [ ] A stuck player who has left the room gets one hint too, and no more until the slot makes progress.
+- [ ] Starting or reconnecting the bot sends no hints without a pass.
+- [ ] A stuck-only pass gives a stuck player one confirmed hint, with one `!admin /hint` chat line.
+- [ ] A selected-player pass with the stuck-only filter off helps a player who still has checks in logic.
+- [ ] Multiple selection, hints per player and the displayed upper bound agree; opted-out players never receive pass hints.
+- [ ] Unvalidated reconstructions require explicit experimental-logic opt-in, and race/world/mismatch safeguards still block delivery.
+- [ ] Cancel stops unsent hints, preserves any delivered hints, and shows partial results.
+- [ ] Stop/restart during a pass reconciles pending hints but never resumes sending.
+- [ ] A player who has left can receive a manually requested hint; the table makes no human-presence claim.
+- [ ] A room connection password works independently of the admin password.
 - [ ] A slot name with a space or apostrophe gets a hint.
 - [ ] Logging in as admin from a game client bumps the bot, and the bot recovers on its next command.
 - [ ] The room going to sleep shows as disconnected, the bot doesn't wake it, and it reconnects once a player wakes it.
 - [ ] The room still sleeps on schedule with the bot attached and nobody playing. The bot's keep-alive `Bounce` every 100 seconds shouldn't count as activity, so this confirms it.
 - [ ] Unplugging the network for a few minutes makes the bot notice, reconnect, and resume within about 5 minutes of the room being reachable.
-- [ ] Headless: `multiverse-tracker bot` runs on a machine with no display.
+- [ ] `multiverse-tracker bot` explains that standalone mode was removed and directs the user to the Bot tab.
 
 ## Real-seed parity with Universal Tracker
 

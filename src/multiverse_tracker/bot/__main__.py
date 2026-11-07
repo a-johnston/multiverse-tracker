@@ -1,16 +1,12 @@
-"""Headless bot or a private JSON-pipe child. Never accepts passwords in argv."""
+"""Private desktop worker. Not a standalone/headless bot entry point."""
 
 import argparse
 import asyncio
-import getpass
-import os
-import signal
-import sys
 import threading
 from collections.abc import Coroutine, Sequence
-from pathlib import Path
-from typing import Any, TextIO, cast
+from typing import Any, TextIO
 
+from multiverse_tracker.bot.policy import HintPass
 from multiverse_tracker.bot.runner import BotRunner
 from multiverse_tracker.session import protocol as p
 
@@ -41,11 +37,11 @@ async def run_ipc(reader: TextIO, writer: TextIO) -> None:
             await asyncio.to_thread(writer.write, event.to_json() + "\n")
             await asyncio.to_thread(writer.flush)
 
-    def spawn[T](coroutine: Coroutine[Any, Any, T]) -> None:
+    def spawn(coroutine: Coroutine) -> None:
         task = asyncio.create_task(coroutine)
         tasks.add(task)
 
-        def done(value: asyncio.Task[T]) -> None:
+        def done(value):
             tasks.discard(value)
             if not value.cancelled() and value.exception():
                 emit(p.BotLog("Bot action failed; check connection and slot."))
@@ -79,11 +75,9 @@ async def run_ipc(reader: TextIO, writer: TextIO) -> None:
                         msg.password,
                         msg.players_dir,
                         msg.admin_slot,
-                        set(msg.opt_out),
                         on_event=emit,
+                        room_password=msg.room_password,
                     )
-                    # Keep input responsive during generation; shutdown cancels the
-                    # startup task before closing its worker below.
                     spawn(runner.start())
                 elif isinstance(msg, p.BotStop):
                     if runner:
@@ -91,25 +85,32 @@ async def run_ipc(reader: TextIO, writer: TextIO) -> None:
                 elif runner is not None:
                     if isinstance(msg, p.BotAdmin):
                         spawn(runner.admin(msg.command))
-                    elif isinstance(msg, p.BotGrantNow):
-                        spawn(runner.grant_now(msg.slot))
-                    elif isinstance(msg, p.BotSetPaused):
-                        runner.set_paused(msg.slot, msg.value)
+                    elif isinstance(msg, p.BotRunPass):
+                        request = HintPass(
+                            tuple(msg.slots),
+                            msg.only_stuck,
+                            msg.hints_per_player,
+                            msg.allowance,
+                            msg.allow_unvalidated,
+                            msg.include_go_mode,
+                        )
+                        spawn(runner.run_pass(request))
+                    elif isinstance(msg, p.BotCancelPass):
+                        runner.cancel_pass()
                     elif isinstance(msg, p.BotSetOptedOut):
-                        runner.set_opted_out(msg.slot, msg.value)
-                    elif isinstance(msg, p.BotResetCooldown):
-                        runner.reset_cooldown(msg.slot)
+                        spawn(runner.set_opted_out(msg.slot, msg.value))
+                    elif isinstance(msg, p.BotAcknowledgePending):
+                        spawn(runner.acknowledge_pending(msg.slot))
                     else:
                         emit(p.BotLog("Unsupported bot action"))
-            except Exception:  # noqa: BLE001 — credential boundary; never log input exceptions.
-                # A malformed BotStart/BotAdmin can contain a credential.
-                emit(p.BotLog("Unable to process bot input; check fields and connection."))
+            except Exception:  # noqa: BLE001 — credential boundary; never echo input exceptions.
+                emit(p.BotLog("Unable to process bot input; check fields and pass options."))
     finally:
+        if runner:
+            await runner.stop()
         for task in list(tasks):
             task.cancel()
         await asyncio.gather(*list(tasks), return_exceptions=True)
-        if runner:
-            await runner.stop()
         outgoing.put_nowait(None)
         try:
             await output
@@ -117,101 +118,15 @@ async def run_ipc(reader: TextIO, writer: TextIO) -> None:
             pass
 
 
-async def run_headless(args: argparse.Namespace, password: str, writer: TextIO) -> int:
-    def say(text: str) -> None:
-        writer.write(text + "\n")
-        writer.flush()
-
-    def emit(event: p.Message) -> None:
-        text = (
-            event.line
-            if isinstance(event, p.BotLog)
-            else event.message
-            if isinstance(event, p.BotStatus)
-            else event.text
-            if isinstance(event, p.BotAdminOutput)
-            else None
-        )
-        if text is not None:
-            say(text)
-
-    runner = BotRunner(
-        args.address,
-        password,
-        args.players_dir,
-        args.admin_slot,
-        set(args.opt_out),
-        on_event=emit,
-        worlds_dirs=args.worlds_dir,
-    )
-
-    def interrupted() -> None:
-        if runner.finished.is_set():
-            os._exit(130)
-        say("Stopping. A world that is generating has to finish first; interrupt again to quit now.")
-        runner.finished.set()
-
-    loop = asyncio.get_running_loop()
-    signals = (signal.SIGINT, signal.SIGTERM)
-    for sig in signals:
-        try:
-            loop.add_signal_handler(sig, interrupted)
-        except (NotImplementedError, RuntimeError):
-            pass
-    # Generation can take minutes, so it runs beside the wait for a signal rather than before it.
-    start = asyncio.create_task(runner.start())
-    try:
-        await runner.finished.wait()
-    finally:
-        await runner.stop()
-        start.cancel()
-        await asyncio.gather(start, return_exceptions=True)
-        for sig in signals:
-            try:
-                loop.remove_signal_handler(sig)
-            except (NotImplementedError, RuntimeError):
-                pass
-    return 1 if runner.failed else 0
-
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Host-run BK hint bot (no Qt)")
-    parser.add_argument("address", nargs="?")
-    parser.add_argument("--players-dir", type=Path)
-    parser.add_argument("--admin-slot")
-    parser.add_argument("--opt-out", nargs="+", default=[])
-    parser.add_argument(
-        "--worlds-dir",
-        action="append",
-        metavar="DIR",
-        help="Folder of apworlds, repeatable. Replaces the folders saved in the desktop settings.",
-    )
-    parser.add_argument("--ipc", action="store_true")
-    return parser
-
-
-def main(argv: Sequence[str] | None = None) -> int | None:
-    parser = build_parser()
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Private Multiverse Tracker bot worker; use the desktop Bot tab.")
+    parser.add_argument("--ipc", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
-    password = None
     if not args.ipc:
-        if not args.address or args.players_dir is None:
-            parser.error("address and --players-dir are required")
-        from multiverse_tracker.address import normalize
-
-        try:
-            args.address = normalize(args.address)
-        except ValueError:
-            parser.error("Invalid server address; use host:port or a valid port.")
-        password = os.environ.get("MVT_ADMIN_PASSWORD")
-        if not password and sys.stdin.isatty():
-            password = getpass.getpass("Admin password: ")
-        if not password:
-            parser.error("Set MVT_ADMIN_PASSWORD or enter an admin password interactively.")
+        parser.error("Standalone bot mode was removed. Open View → Bot tab in multiverse-tracker.")
     reader, writer = p.open_pipe()
     try:
-        return asyncio.run(run_ipc(reader, writer)) if args.ipc else asyncio.run(run_headless(args, cast(str, password), writer))
-    except KeyboardInterrupt:
+        asyncio.run(run_ipc(reader, writer))
         return 0
     finally:
         writer.close()

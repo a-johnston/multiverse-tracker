@@ -13,13 +13,14 @@ from multiverse_tracker.session import protocol as p
 @pytest.mark.parametrize(
     "message",
     [
-        p.BotStart("host:1234", "secret", "/players", "Alice", ["Bob"]),
+        p.BotStart("host:1234", "secret", "/players", "Alice", "room-secret"),
         p.BotStop(),
         p.BotAdmin("/players"),
-        p.BotGrantNow("Alice"),
-        p.BotSetPaused("Alice", True),
+        p.BotRunPass(["Alice"], False, 2, 10, True),
+        p.BotCancelPass(),
         p.BotSetOptedOut("Bob", True),
-        p.BotResetCooldown("Alice"),
+        p.BotAcknowledgePending("Alice"),
+        p.BotPassStatus(False, 2, 2, 1, 0, 1, "Pass complete"),
         p.BotStatus(True, "running"),
         p.BotSlots([]),
         p.BotLog("line"),
@@ -32,7 +33,7 @@ def test_bot_messages_roundtrip(message):
 
 
 @pytest.mark.integration
-async def test_real_bot_process_ipc_start_pause_stop(ap_home, local_server, tmp_path):
+async def test_real_bot_process_ipc_start_pass_exclusion_stop(ap_home, local_server, tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     (home / AP_DIRNAME).symlink_to(ap_home / AP_DIRNAME, target_is_directory=True)
@@ -81,11 +82,11 @@ async def test_real_bot_process_ipc_start_pause_stop(ap_home, local_server, tmp_
             p.BotSlots,
             lambda m: len(m.rows) == 2 and all(r["count"] is not None for r in m.rows),
         )
-        await send(p.BotSetPaused("Alice", True))
-        await expect(
-            p.BotSlots,
-            lambda m: any(r["name"] == "Alice" and r["paused"] for r in m.rows),
-        )
+        await send(p.BotRunPass(["Alice"], only_stuck=False, allow_unvalidated=True))
+        result = await expect(p.BotPassStatus, lambda m: not m.running)
+        assert result.confirmed == 1
+        await send(p.BotSetOptedOut("Alice", True))
+        await expect(p.BotSlots, lambda m: any(r["name"] == "Alice" and r["opted_out"] for r in m.rows))
         await send(p.BotStop())
         await expect(p.BotStatus, lambda m: m.message == "Bot stopped")
         # The Bot tab's Stop then Start reuses this process, so a second run must work.

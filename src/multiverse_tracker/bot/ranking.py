@@ -19,10 +19,9 @@ class Ranked:
     item_id: int
     name: str
     unlock: int
-    necessity: int
 
     def reason(self) -> str:
-        return f"{self.name}: unlock {self.unlock}, necessity {self.necessity}"
+        return f"{self.name}: unlock {self.unlock}"
 
 
 def rank(
@@ -46,7 +45,6 @@ def rank(
     if not remaining:
         return []
     candidates = {name: code for code, name in remaining}
-    all_names = [name for _, name in remaining]
 
     def count(extra: Iterable[str] = (), without: Iterable[str] = ()) -> int:
         return engine.count_with(
@@ -58,8 +56,8 @@ def rank(
             count_excluded=count_excluded,
         )
 
-    base, all_count = count(), count(all_names)
-    results = [
-        Ranked(code, name, count([name]) - base, all_count - count(all_names, [name])) for name, code in candidates.items()
-    ]
-    return sorted(results, key=lambda item: (-item.unlock, -item.necessity, item.name))
+    base = count()
+    results = [Ranked(code, name, count([name]) - base) for name, code in candidates.items()]
+    # Zero-immediate-unlock chains still get a deterministic candidate without
+    # pretending that an all-items counterfactual measures global usefulness.
+    return sorted(results, key=lambda item: (-item.unlock, item.name))

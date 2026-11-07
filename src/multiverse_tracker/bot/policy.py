@@ -1,149 +1,90 @@
-"""Pure state machine. Clock, counts and eligibility are inputs, not services."""
+"""Small, AP-neutral policy for explicitly requested, bounded hint passes."""
 
-import math
-from dataclasses import dataclass, field, fields
-from enum import StrEnum
+from dataclasses import dataclass, field
 from typing import Any, Self
 
-from multiverse_tracker.bot.settings import DEFAULTS, BkSettings
+from multiverse_tracker.ap.runtime import SlotObservation
 
 
-class BkState(StrEnum):
-    armed = "armed"
-    stuck = "stuck"
-    grant = "grant"
-    cooldown = "cooldown"
+@dataclass(frozen=True)
+class HintPass:
+    slots: tuple[str, ...] = ()  # empty means all included players
+    only_stuck: bool = True
+    hints_per_player: int = 1
+    allowance: int = 10  # lifetime reserved attempts per seed/player; 0 means unlimited
+    allow_unvalidated: bool = False
+    include_go_mode: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.hints_per_player) is not int or not 1 <= self.hints_per_player <= 10:
+            raise ValueError("Hints per player must be between 1 and 10.")
+        if type(self.allowance) is not int or not 0 <= self.allowance <= 1000:
+            raise ValueError("Allowance must be between 0 and 1000 (0 means unlimited).")
+        if any(type(value) is not bool for value in (self.only_stuck, self.allow_unvalidated, self.include_go_mode)):
+            raise ValueError("Invalid pass options.")
+        if any(not isinstance(name, str) or not name for name in self.slots) or len(set(self.slots)) != len(self.slots):
+            raise ValueError("Invalid recipients.")
 
 
 @dataclass
 class SlotRecord:
-    state: BkState = BkState.armed
-    stuck_seconds: float = 0
     hints_used: int = 0
-    last_grant_at: float = 0
-    retry_after: float = 0
-    peak_since_grant: int = 0
-    checks_at_grant: int = 0
-    last_tick: float | None = None
+    reserved: int = 0
     opted_out: bool = False
-    paused: bool = False
-    was_eligible: bool = False
-    # Durable in-flight identity allows reconciliation after a process crash.
     pending_item: int | None = None
-    # [finding_player, location] of hints for that item that existed before sending, so they aren't mistaken for it.
     pending_seen: list[list[int]] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, raw: Any) -> Self:
-        required = {
-            "state",
-            "hints_used",
-            "stuck_seconds",
-            "last_grant_at",
-            "retry_after",
-            "peak_since_grant",
-            "checks_at_grant",
-            "last_tick",
-            "opted_out",
-            "paused",
-        }
-        if not isinstance(raw, dict) or not required <= raw.keys():
-            raise ValueError("Incomplete policy state")
-        value = cls(**{f.name: raw[f.name] for f in fields(cls) if f.name in raw})
-        value.state = BkState(value.state)
-        for name in ("stuck_seconds", "last_grant_at", "retry_after", "last_tick"):
-            number = getattr(value, name)
-            if number is not None and (type(number) not in (int, float) or not math.isfinite(number) or number < 0):
-                raise ValueError("Invalid policy time")
-        for name in ("hints_used", "peak_since_grant", "checks_at_grant"):
-            if type(getattr(value, name)) is not int or getattr(value, name) < 0:
-                raise ValueError("Invalid count")
-        for name in ("opted_out", "paused", "was_eligible"):
-            if type(getattr(value, name)) is not bool:
-                raise ValueError("Invalid flag")
-        if value.pending_item is not None and type(value.pending_item) is not int:
-            raise ValueError("Invalid item")
+        if not isinstance(raw, dict) or "hints_used" not in raw or "opted_out" not in raw:
+            raise ValueError("Incomplete hint history")
+        pending = raw.get("pending_item")
+        used = raw["hints_used"]
+        # Migrate the old autonomous-policy file without resetting limits or
+        # losing in-flight intent. A former pause remains an exclusion.
+        value = cls(
+            hints_used=used,
+            reserved=raw.get("reserved", used + (pending is not None)) if type(used) is int else -1,
+            opted_out=raw["opted_out"] or raw.get("paused", False),
+            pending_item=pending,
+            pending_seen=raw.get("pending_seen", []),
+        )
+        if any(type(n) is not int or n < 0 for n in (value.hints_used, value.reserved)) or value.reserved < value.hints_used:
+            raise ValueError("Invalid hint counts")
+        if type(raw["opted_out"]) is not bool or type(raw.get("paused", False)) is not bool:
+            raise ValueError("Invalid exclusion")
+        if pending is not None and type(pending) is not int:
+            raise ValueError("Invalid pending item")
         if not isinstance(value.pending_seen, list) or any(
             not isinstance(pair, list) or len(pair) != 2 or any(type(n) is not int for n in pair) for pair in value.pending_seen
         ):
-            raise ValueError("Invalid pending hints")
+            raise ValueError("Invalid pending hint baseline")
+        if pending is not None and value.reserved <= value.hints_used:
+            raise ValueError("Pending hint has no reserved allowance")
         return value
 
 
-@dataclass(frozen=True)
-class Observation:
-    count: int
-    checks_done: int
-    eligible: bool
-    now: float
-
-
-def step(record: SlotRecord, obs: Observation, settings: BkSettings = DEFAULTS) -> bool:
-    elapsed = max(0, obs.now - record.last_tick) if (record.last_tick is not None and record.was_eligible and obs.eligible) else 0
-    record.last_tick, record.was_eligible = obs.now, obs.eligible
-    if record.state == BkState.cooldown:
-        record.peak_since_grant = max(record.peak_since_grant, obs.count)
-        progress = (
-            record.peak_since_grant >= settings.rearm_at or obs.checks_done - record.checks_at_grant >= settings.rearm_checks
-        )
-        if obs.now - record.last_grant_at >= settings.cooldown_minutes * 60 and progress:
-            record.state = BkState.armed
-            record.stuck_seconds = 0
-            elapsed = 0
-        else:
-            return False
-    if record.state == BkState.grant:
-        return False
-    if obs.count > settings.threshold:
-        record.state = BkState.armed
-        record.stuck_seconds = 0
-        return False
-    if record.hints_used >= settings.max_hints_per_slot or not obs.eligible or record.paused or record.opted_out:
-        record.was_eligible = False
-        return False
-    if record.state == BkState.armed:
-        record.state = BkState.stuck
-        record.stuck_seconds = 0
-        elapsed = 0
-    record.stuck_seconds += elapsed
-    if obs.now >= record.retry_after and record.stuck_seconds >= settings.stuck_minutes * 60:
-        record.state = BkState.grant
-        return True
-    return False
-
-
-def confirm_grant(record: SlotRecord, obs: Observation) -> None:
-    if record.state != BkState.grant:
-        return
-    record.hints_used += 1
-    record.last_grant_at = obs.now
-    record.peak_since_grant = obs.count
-    record.checks_at_grant = obs.checks_done
-    record.stuck_seconds = 0
-    record.pending_item = None
-    record.pending_seen = []
-    record.state = BkState.cooldown
-
-
-def fail_grant(record: SlotRecord, obs: Observation, settings: BkSettings = DEFAULTS) -> None:
-    record.state = BkState.stuck
-    record.retry_after = obs.now + settings.cooldown_minutes * 60
-    record.pending_item = None
-    record.pending_seen = []
-
-
-def force_grant(record: SlotRecord, settings: BkSettings = DEFAULTS) -> bool:
-    if record.hints_used >= settings.max_hints_per_slot or record.state == BkState.grant:
-        return False
-    record.state = BkState.grant
-    return True
-
-
-def reset_cooldown(record: SlotRecord, obs: Observation) -> None:
-    if record.state == BkState.grant:
-        return
-    record.state = BkState.armed
-    record.retry_after = 0
-    record.stuck_seconds = 0
-    record.last_tick = obs.now
-    record.was_eligible = False
+def blocked(view: SlotObservation, record: SlotRecord, request: HintPass) -> str:
+    if record.opted_out:
+        return "Opted out"
+    if not view.connected or not view.ready:
+        return view.problem or "Waiting for fresh logic and server state"
+    if view.race:
+        return "Race mode"
+    if view.disabled:
+        return "World author disabled tracking"
+    if view.mismatch:
+        return "Location mismatch"
+    if not view.verified and not request.allow_unvalidated:
+        return "Unvalidated reconstruction; explicitly allow experimental logic to proceed"
+    if view.goal:
+        return "Goal already completed"
+    if view.beaten and not request.include_go_mode:
+        return "Already in go mode"
+    if record.pending_item is not None:
+        return "Uncertain previous delivery; reconcile or acknowledge it first"
+    if request.allowance and record.reserved >= request.allowance:
+        return "Per-player allowance reached"
+    if request.only_stuck and view.count != 0:
+        return "Player still has checks in logic"
+    return ""

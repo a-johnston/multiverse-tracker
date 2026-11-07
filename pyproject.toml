@@ -1,7 +1,7 @@
 [project]
 name = "multiverse-tracker"
 version = "0.1.0"
-description = "Desktop tracker and bot for Archipelago multiworlds, embedding Archipelago as a library."
+description = "Desktop tracker and interactive hint assistant with an isolated Archipelago runtime."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.12,<3.14"

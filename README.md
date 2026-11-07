@@ -1,8 +1,8 @@
 # Multiverse Tracker
 
-A desktop tracker and a BK hint bot for [Archipelago](https://archipelago.gg) multiworlds, over one logic engine. It's a full alternative to Universal Tracker: it shows what's in logic, along with the console and hint table you'd expect, in a window that resizes smoothly and whose panes you can drag and split.
+A desktop tracker and interactive hint assistant for [Archipelago](https://archipelago.gg) multiworlds. It shows what's in logic, along with the console and hint table you'd expect, in a window whose panes you can drag and split.
 
-It runs each apworld's real generation and rule code, using a pinned copy of Archipelago 0.6.8 that it downloads and verifies on first run.
+An isolated runtime wrapper runs each apworld's real generation and rule code, using a pinned copy of Archipelago 0.6.8 that it downloads and verifies on first run. Neither the UI nor hint-pass policy needs Archipelago objects. See [Runtime architecture](docs/runtime-architecture.md).
 
 ## Install
 
@@ -51,15 +51,13 @@ The standard client commands and `!` server commands work as usual, plus these:
 
 Race mode and a world's `disable_ut` setting are respected: logic stays hidden in both cases.
 
-## Run the BK hint bot
+## Use the hint assistant
 
-The bot gives a free hint to a player who has been stuck with nothing in logic. Only the host needs it, and it needs no patched server. It runs from the **Bot tab** (View → Bot tab) or headless:
+Open **View → Bot tab**. Only the host needs it, and it works on an unmodified server. Nothing sends automatically: choose selected or all included players, optionally limit the pass to players with no checks in logic, choose hints per player and an allowance, and run a bounded **hint pass**. You can also include players already in go mode. Cancel stops unsent hints, not hints already delivered.
 
-```sh
-MVT_ADMIN_PASSWORD=... multiverse-tracker bot archipelago.gg:57814 --players-dir ./players
-```
+Real-seed logic is currently unvalidated, so hint passes require explicitly enabling **Allow experimental / unvalidated reconstructed logic**. Location mismatches, race mode, world tracking restrictions and opt-outs cannot be overridden.
 
-See [Hosting the bot](docs/hosting-the-bot.md) for the setup it needs before you generate the game.
+The bot remains a background worker launched by the desktop, but the standalone/headless bot command has been removed. See [Using the Bot tab](docs/hosting-the-bot.md) for generation setup, confirmation and interrupted-pass behavior.
 
 ## Development
 
