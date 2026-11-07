@@ -1,8 +1,11 @@
 """QProcess IPC hosts; credentials travel only on stdin."""
+
 import os
 import sys
 import time
+
 from PySide6.QtCore import QIODevice, QObject, QProcess, QTimer, Signal
+
 from multiverse_tracker.paths import data_dir
 from multiverse_tracker.session import protocol as p
 
@@ -10,8 +13,8 @@ from multiverse_tracker.session import protocol as p
 class SessionHost(QObject):
     message = Signal(object)
     crashed = Signal(str)
-    module = 'multiverse_tracker.session'
-    log_name = 'session'
+    module = "multiverse_tracker.session"
+    log_name = "session"
     LOG_LIMIT_BYTES = 5_000_000
     RESTART_MIN_MS = 1000
     RESTART_MAX_MS = 60000
@@ -21,9 +24,13 @@ class SessionHost(QObject):
         super().__init__(parent)
         self.process = QProcess(self)
         self.process.setProgram(sys.executable)
-        self.process.setArguments(['-m', self.module])
-        self._buffer = b''; self._pending = []; self._stopping = False
-        self._started_at = 0.0; self._restart_delay = 0; self.log_path = None
+        self.process.setArguments(["-m", self.module])
+        self._buffer = b""
+        self._pending = []
+        self._stopping = False
+        self._started_at = 0.0
+        self._restart_delay = 0
+        self.log_path = None
         self.process.readyReadStandardOutput.connect(self._read)
         self.process.started.connect(self._flush)
         self.process.finished.connect(self._finished)
@@ -31,53 +38,73 @@ class SessionHost(QObject):
 
     def start(self):
         if self.process.state() == QProcess.ProcessState.NotRunning:
-            self._stopping = False; self._buffer = b''; self._started_at = time.monotonic()
+            self._stopping = False
+            self._buffer = b""
+            self._started_at = time.monotonic()
             self._open_log()
             self.process.start()
 
     def _open_log(self):
         """Keep the child's stderr, which is where apworld tracebacks go. Pipe messages never pass through it."""
-        self.log_path = data_dir() / 'logs' / f'{self.log_name}.log'
+        self.log_path = data_dir() / "logs" / f"{self.log_name}.log"
         try:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
-            if self.log_path.exists() and self.log_path.stat().st_size > self.LOG_LIMIT_BYTES:
-                os.replace(self.log_path, f'{self.log_path}.1')
-            self.log_path.touch(mode=0o600, exist_ok=True); self.log_path.chmod(0o600)
-            self.process.setStandardErrorFile(str(self.log_path), QIODevice.OpenModeFlag.Append)
+            if (
+                self.log_path.exists()
+                and self.log_path.stat().st_size > self.LOG_LIMIT_BYTES
+            ):
+                os.replace(self.log_path, f"{self.log_path}.1")
+            self.log_path.touch(mode=0o600, exist_ok=True)
+            self.log_path.chmod(0o600)
+            self.process.setStandardErrorFile(
+                str(self.log_path), QIODevice.OpenModeFlag.Append
+            )
         except OSError:
             self.log_path = None
-            self.process.setStandardErrorFile(QProcess.nullDevice())  # logging must never stop the tracker
+            self.process.setStandardErrorFile(
+                QProcess.nullDevice()
+            )  # logging must never stop the tracker
 
     def send(self, message):
-        data = (message.to_json() + '\n').encode('utf-8')
+        data = (message.to_json() + "\n").encode("utf-8")
         if self.process.state() != QProcess.ProcessState.Running:
-            self._pending.append(data); self.start()
+            self._pending.append(data)
+            self.start()
         else:
             self.process.write(data)
 
     def _flush(self):
-        for data in self._pending: self.process.write(data)
+        for data in self._pending:
+            self.process.write(data)
         self._pending.clear()
 
     def _read(self):
         self._buffer += bytes(self.process.readAllStandardOutput())
-        while b'\n' in self._buffer:
-            line, self._buffer = self._buffer.split(b'\n', 1)
-            try: self.message.emit(p.Message.from_json(line))
+        while b"\n" in self._buffer:
+            line, self._buffer = self._buffer.split(b"\n", 1)
+            try:
+                self.message.emit(p.Message.from_json(line))
             except p.ProtocolError:
-                self.crashed.emit('Invalid response from session process.')
+                self.crashed.emit("Invalid response from session process.")
                 self.process.kill()
 
     def _error(self, error):
         if error == QProcess.ProcessError.FailedToStart and not self._stopping:
-            self.crashed.emit('Could not start session process. Check the Python installation.')
+            self.crashed.emit(
+                "Could not start session process. Check the Python installation."
+            )
 
     def _finished(self, code, status):
         self._read()
         if not self._stopping:
-            details = f' Details are in {self.log_path}.' if self.log_path else ''
-            self.crashed.emit(f'Session process stopped. Restarting; reconnect when ready.{details}')
-            QTimer.singleShot(self._next_restart_delay(time.monotonic() - self._started_at), self._restart)
+            details = f" Details are in {self.log_path}." if self.log_path else ""
+            self.crashed.emit(
+                f"Session process stopped. Restarting; reconnect when ready.{details}"
+            )
+            QTimer.singleShot(
+                self._next_restart_delay(time.monotonic() - self._started_at),
+                self._restart,
+            )
 
     def _next_restart_delay(self, ran_seconds):
         # A process that dies at once, say offline on first run, shouldn't retry every second forever.
@@ -92,27 +119,30 @@ class SessionHost(QObject):
             self.start()
 
     def stop(self):
-        self._stopping = True; self._pending.clear()
+        self._stopping = True
+        self._pending.clear()
         if self.process.state() != QProcess.ProcessState.NotRunning:
-            self.process.write((p.Shutdown().to_json() + '\n').encode())
+            self.process.write((p.Shutdown().to_json() + "\n").encode())
             if not self.process.waitForFinished(3000):
-                self.process.kill(); self.process.waitForFinished(1000)
+                self.process.kill()
+                self.process.waitForFinished(1000)
 
 
 class BotHost(SessionHost):
-    module = 'multiverse_tracker.bot'
-    log_name = 'bot'
+    module = "multiverse_tracker.bot"
+    log_name = "bot"
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.process.setArguments(['-m', self.module, '--ipc'])
+        self.process.setArguments(["-m", self.module, "--ipc"])
         self.running = False
         self.message.connect(self._status)
 
     def _status(self, message):
-        if isinstance(message, p.BotStatus): self.running = message.running
+        if isinstance(message, p.BotStatus):
+            self.running = message.running
 
     def _finished(self, code, status):
         self.running = False
-        self.message.emit(p.BotStatus(False, 'Bot process stopped'))
+        self.message.emit(p.BotStatus(False, "Bot process stopped"))
         super()._finished(code, status)

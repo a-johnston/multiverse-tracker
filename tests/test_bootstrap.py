@@ -6,7 +6,11 @@ import zipfile
 
 import pytest
 
-from multiverse_tracker.ap.bootstrap import BootstrapError, ensure_archipelago, sync_worlds
+from multiverse_tracker.ap.bootstrap import (
+    BootstrapError,
+    ensure_archipelago,
+    sync_worlds,
+)
 
 
 def test_rejects_hash_mismatch(tmp_path):
@@ -38,15 +42,20 @@ def test_sync_copies_changed_apworlds_only(tmp_path):
 
 
 def test_imports_without_kivy(ap_home):
-    code = ("import sys, multiverse_tracker.ap.bootstrap as b, pathlib, os;"
-            "d = pathlib.Path(os.environ['MULTIVERSE_TRACKER_HOME']);"
-            "b.activate(b.ensure_archipelago(d), d);"
-            "import Generate, CommonClient, MultiServer, worlds;"
-            "from worlds.AutoWorld import AutoWorldRegister as R;"
-            "assert 'kivy' not in sys.modules;"
-            "assert 'MVT Test World' in R.world_types, worlds.failed_world_loads")
-    subprocess.run([sys.executable, "-c", code], check=True,
-                   env={**os.environ, "MULTIVERSE_TRACKER_HOME": str(ap_home)})
+    code = (
+        "import sys, multiverse_tracker.ap.bootstrap as b, pathlib, os;"
+        "d = pathlib.Path(os.environ['MULTIVERSE_TRACKER_HOME']);"
+        "b.activate(b.ensure_archipelago(d), d);"
+        "import Generate, CommonClient, MultiServer, worlds;"
+        "from worlds.AutoWorld import AutoWorldRegister as R;"
+        "assert 'kivy' not in sys.modules;"
+        "assert 'MVT Test World' in R.world_types, worlds.failed_world_loads"
+    )
+    subprocess.run(
+        [sys.executable, "-c", code],
+        check=True,
+        env={**os.environ, "MULTIVERSE_TRACKER_HOME": str(ap_home)},
+    )
 
 
 def test_sync_packs_world_folders_and_skips_unchanged(tmp_path):
@@ -93,7 +102,9 @@ def test_sync_removes_worlds_it_installed_once_their_source_is_gone(tmp_path):
     shutil.rmtree(src / "folder_world")
     sync_worlds([src], data)
 
-    assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == ["placed_by_hand.apworld"]
+    assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == [
+        "placed_by_hand.apworld"
+    ]
 
 
 def test_sync_keeps_installed_worlds_while_a_folder_is_unavailable(tmp_path):
@@ -110,7 +121,8 @@ def test_sync_keeps_installed_worlds_while_a_folder_is_unavailable(tmp_path):
 def test_sync_of_one_folder_leaves_another_folders_worlds_alone(tmp_path):
     """The desktop app and a bot started with --worlds-dir share data/worlds but may use different folders."""
     desktop, bot = tmp_path / "desktop", tmp_path / "bot"
-    desktop.mkdir(); bot.mkdir()
+    desktop.mkdir()
+    bot.mkdir()
     (desktop / "d.apworld").write_bytes(b"1")
     (bot / "b.apworld").write_bytes(b"1")
     data = tmp_path / "data"
@@ -118,7 +130,10 @@ def test_sync_of_one_folder_leaves_another_folders_worlds_alone(tmp_path):
     sync_worlds([bot], data)
     sync_worlds([], data)
     sync_worlds([desktop], data)
-    assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == ["b.apworld", "d.apworld"]
+    assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == [
+        "b.apworld",
+        "d.apworld",
+    ]
     (bot / "b.apworld").unlink()
     sync_worlds([bot], data)
     assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == ["d.apworld"]

@@ -32,6 +32,9 @@ dev = [
     "pytest",
     "pytest-qt",
     "pytest-asyncio",
+    "ruff>=0.17.4",
+    "ty>=0.0.99",
+    "prek>=0.5.10",
 ]
 
 [build-system]

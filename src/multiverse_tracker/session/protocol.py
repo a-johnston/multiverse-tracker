@@ -3,6 +3,7 @@
 Each line has a `type` discriminator and the message's dataclass fields. Lines
 are UTF-8 JSON without a trailing newline; the transport supplies the newline.
 """
+
 from __future__ import annotations
 
 import json
@@ -31,10 +32,14 @@ def _valid(value, annotation) -> bool:
     if origin is Literal:
         return value in args
     if origin is list:
-        return isinstance(value, list) and (not args or all(_valid(v, args[0]) for v in value))
+        return isinstance(value, list) and (
+            not args or all(_valid(v, args[0]) for v in value)
+        )
     if origin is dict:
-        return isinstance(value, dict) and (not args or all(
-            _valid(k, args[0]) and _valid(v, args[1]) for k, v in value.items()))
+        return isinstance(value, dict) and (
+            not args
+            or all(_valid(k, args[0]) and _valid(v, args[1]) for k, v in value.items())
+        )
     return type(value) is annotation
 
 
@@ -46,7 +51,11 @@ class Message:
         Message._types[cls.__name__] = cls
 
     def to_json(self) -> str:
-        return json.dumps({"type": type(self).__name__, **asdict(self)}, ensure_ascii=False, separators=(",", ":"))
+        return json.dumps(
+            {"type": type(self).__name__, **asdict(self)},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
 
     @classmethod
     def from_json(cls, line: str) -> Message:
@@ -59,7 +68,10 @@ class Message:
             if cls is not Message and message_type is not cls:
                 raise ValueError
             hints = _field_types(message_type)
-            if any(key not in hints or not _valid(value, hints[key]) for key, value in data.items()):
+            if any(
+                key not in hints or not _valid(value, hints[key])
+                for key, value in data.items()
+            ):
                 raise ValueError
             return message_type(**data)
         except (ValueError, TypeError, KeyError) as exc:
@@ -170,7 +182,8 @@ class BotStart(Message):
 
 
 @dataclass(frozen=True)
-class BotStop(Message): pass
+class BotStop(Message):
+    pass
 
 
 @dataclass(frozen=True)

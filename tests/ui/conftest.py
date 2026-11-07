@@ -1,7 +1,9 @@
 import os
-os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+
 from multiverse_tracker.paths import HOME_ENV
 
 

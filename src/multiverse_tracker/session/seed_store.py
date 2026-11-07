@@ -1,8 +1,8 @@
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
+
 from multiverse_tracker.storage import atomic_json, read_json
-import json
-import logging
 
 
 @dataclass
@@ -22,10 +22,14 @@ class SeedStore:
     def load(self, seed, team, slot):
         try:
             raw = read_json(self.path, {})[self.key(seed, team, slot)]
-            ignored, manual = raw['ignored'], raw['manual']
-            if not (isinstance(ignored, list) and all(type(i) is int for i in ignored)
-                    and isinstance(manual, list) and all(isinstance(i, str) for i in manual)):
-                raise ValueError('Invalid seed data')
+            ignored, manual = raw["ignored"], raw["manual"]
+            if not (
+                isinstance(ignored, list)
+                and all(type(i) is int for i in ignored)
+                and isinstance(manual, list)
+                and all(isinstance(i, str) for i in manual)
+            ):
+                raise ValueError("Invalid seed data")
             return SeedData(set(ignored), manual)
         except (KeyError, TypeError, ValueError):
             return SeedData()
@@ -34,5 +38,8 @@ class SeedStore:
         raw = read_json(self.path, {})
         if not isinstance(raw, dict):
             raw = {}
-        raw[self.key(seed, team, slot)] = {'ignored': sorted(data.ignored), 'manual': list(data.manual)}
+        raw[self.key(seed, team, slot)] = {
+            "ignored": sorted(data.ignored),
+            "manual": list(data.manual),
+        }
         atomic_json(self.path, raw)

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Compare a quiet tracker snapshot with a saved Universal Tracker --list set."""
+
 import argparse
 import asyncio
 import json
@@ -10,109 +11,173 @@ import tempfile
 from pathlib import Path
 
 
-def parse_ut_output(text, format='both'):
-    text = re.sub(r'\x1b\[[0-9;]*m', '', text).lstrip('\ufeff').strip()
-    if text.startswith('['):
+def parse_ut_output(text, format="both"):
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text).lstrip("\ufeff").strip()
+    if text.startswith("["):
         try:
             value = json.loads(text)
-            if isinstance(value, list) and all(isinstance(s, str) for s in value): return set(value)
-        except ValueError: pass
+            if isinstance(value, list) and all(isinstance(s, str) for s in value):
+                return set(value)
+        except ValueError:
+            pass
     result = set()
     for line in text.splitlines():
         line = line.strip()
-        if not line or 'In logic locations :' in line: continue
-        if format == 'both' and ' | ' not in line: continue
+        if not line or "In logic locations :" in line:
+            continue
+        if format == "both" and " | " not in line:
+            continue
         # UT logs each location at ERROR; support a conventional logger prefix.
-        line = re.sub(r'^(?:ERROR:(?:[^:|]+:)?|\[[^\]]+\]\s*\[ERROR\]\s*:?)\s*', '', line)
+        line = re.sub(
+            r"^(?:ERROR:(?:[^:|]+:)?|\[[^\]]+\]\s*\[ERROR\]\s*:?)\s*", "", line
+        )
         result.add(line)
     return result
 
 
-def our_names(entries, format='both', exclude_glitched=False):
+def our_names(entries, format="both", exclude_glitched=False):
     """Our equivalent of upstream's --list, which prints every group except unconnected."""
-    rows = [row for row in entries if row['group'] != 'unconnected'
-            and not (exclude_glitched and row['group'].endswith('glitched'))]
-    return {row['name'] if format == 'location' else row['region'] + ' | ' + row['name'] for row in rows}
+    rows = [
+        row
+        for row in entries
+        if row["group"] != "unconnected"
+        and not (exclude_glitched and row["group"].endswith("glitched"))
+    ]
+    return {
+        row["name"] if format == "location" else row["region"] + " | " + row["name"]
+        for row in rows
+    }
 
 
 def compare(ours, upstream, stream=None):
     stream = stream or sys.stdout
     only_ours, only_ut = set(ours) - set(upstream), set(upstream) - set(ours)
     if not only_ours and not only_ut:
-        print(f'Match: {len(ours)} locations', file=stream); return 0
-    print('Only ours:', file=stream)
-    for name in sorted(only_ours): print('  ' + name, file=stream)
-    print('Only UT:', file=stream)
-    for name in sorted(only_ut): print('  ' + name, file=stream)
+        print(f"Match: {len(ours)} locations", file=stream)
+        return 0
+    print("Only ours:", file=stream)
+    for name in sorted(only_ours):
+        print("  " + name, file=stream)
+    print("Only UT:", file=stream)
+    for name in sorted(only_ut):
+        print("  " + name, file=stream)
     return 1
 
 
 async def collect(args):
-    from multiverse_tracker.session.runner import LogicRunner
     from multiverse_tracker.session import protocol as p
-    queue = asyncio.Queue(); client = None
+    from multiverse_tracker.session.runner import LogicRunner
+
+    queue = asyncio.Queue()
+    client = None
+
     async def update():
-        if client: await client.update()
-    worker = LogicRunner(update, on_error=lambda error: queue.put_nowait(p.Problem('logic', str(error))))
+        if client:
+            await client.update()
+
+    worker = LogicRunner(
+        update, on_error=lambda error: queue.put_nowait(p.Problem("logic", str(error)))
+    )
     try:
+
         def bootstrap():
-            from multiverse_tracker.ap.bootstrap import ensure_archipelago, activate, sync_worlds
+            from multiverse_tracker.ap.bootstrap import (
+                activate,
+                ensure_archipelago,
+                sync_worlds,
+            )
+            from multiverse_tracker.engine.logic import LogicEngine
             from multiverse_tracker.paths import data_dir
             from multiverse_tracker.settings import load
-            from multiverse_tracker.engine.logic import LogicEngine
-            data = data_dir(); config = load(data / 'settings.json')
+
+            data = data_dir()
+            config = load(data / "settings.json")
             sync_worlds([Path(path) for path in config.worlds_dirs], data)
             activate(ensure_archipelago(data), data)
             from multiverse_tracker.session.client import SessionClient
+
             return SessionClient, LogicEngine(args.ours_yamls)
+
         cls, engine = await worker.run(bootstrap)
         client = cls(engine, queue.put_nowait, worker)
         from multiverse_tracker.session.seed_store import SeedStore
-        with tempfile.TemporaryDirectory(prefix='mvt-parity-') as directory:
-            client.seed_store = SeedStore(Path(directory) / 'empty.json')  # no manual/ignored contamination
-            await client.connect_to(args.address, args.name, os.environ.get('MVT_ROOM_PASSWORD', ''))
-            latest = None; latest_at = 0
+
+        with tempfile.TemporaryDirectory(prefix="mvt-parity-") as directory:
+            client.seed_store = SeedStore(
+                Path(directory) / "empty.json"
+            )  # no manual/ignored contamination
+            await client.connect_to(
+                args.address, args.name, os.environ.get("MVT_ROOM_PASSWORD", "")
+            )
+            latest = None
+            latest_at = 0
             async with asyncio.timeout(args.timeout):
                 while True:
-                    delay = latest_at + 0.5 - asyncio.get_running_loop().time() if latest else args.timeout
-                    if latest and delay <= 0: return latest
-                    try: message = await asyncio.wait_for(queue.get(), delay)
+                    delay = (
+                        latest_at + 0.5 - asyncio.get_running_loop().time()
+                        if latest
+                        else args.timeout
+                    )
+                    if latest and delay <= 0:
+                        return latest
+                    try:
+                        message = await asyncio.wait_for(queue.get(), delay)
                     except TimeoutError:
-                        if latest: return latest
+                        if latest:
+                            return latest
                         raise
                     if isinstance(message, p.SnapshotMsg):
                         latest, latest_at = message, asyncio.get_running_loop().time()
-                    elif isinstance(message, p.Problem): raise ValueError(message.message)
+                    elif isinstance(message, p.Problem):
+                        raise ValueError(message.message)
                     elif isinstance(message, p.PasswordRequired):
-                        raise ValueError('Set MVT_ROOM_PASSWORD for this password-protected room.')
-                    elif isinstance(message, p.Status) and message.state == 'disconnected': latest = None
+                        raise ValueError(
+                            "Set MVT_ROOM_PASSWORD for this password-protected room."
+                        )
+                    elif (
+                        isinstance(message, p.Status)
+                        and message.state == "disconnected"
+                    ):
+                        latest = None
     finally:
-        if client: await client.shutdown()
+        if client:
+            await client.shutdown()
         await worker.close()
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--ours-yamls', type=Path, required=True)
-    parser.add_argument('--ut-output', type=Path, required=True)
-    parser.add_argument('--address', required=True); parser.add_argument('--name', required=True)
-    parser.add_argument('--format', choices=['both', 'location'], default='both')
-    parser.add_argument('--exclude-glitched', action='store_true',
-                        help="use when UT's enable_glitched_logic setting was off for the saved output")
-    parser.add_argument('--timeout', type=float, default=60)
+    parser.add_argument("--ours-yamls", type=Path, required=True)
+    parser.add_argument("--ut-output", type=Path, required=True)
+    parser.add_argument("--address", required=True)
+    parser.add_argument("--name", required=True)
+    parser.add_argument("--format", choices=["both", "location"], default="both")
+    parser.add_argument(
+        "--exclude-glitched",
+        action="store_true",
+        help="use when UT's enable_glitched_logic setting was off for the saved output",
+    )
+    parser.add_argument("--timeout", type=float, default=60)
     args = parser.parse_args(argv)
     from multiverse_tracker.session.protocol import open_pipe
+
     _, output = open_pipe()  # keep generation prints out of the comparison output
     try:
-        upstream = parse_ut_output(args.ut_output.read_text(encoding='utf-8'), args.format)
+        upstream = parse_ut_output(
+            args.ut_output.read_text(encoding="utf-8"), args.format
+        )
         snapshot = asyncio.run(collect(args))
         ours = our_names(snapshot.entries, args.format, args.exclude_glitched)
-        print('Our in-logic locations:', file=output)
-        for name in sorted(ours): print(name, file=output)
+        print("Our in-logic locations:", file=output)
+        for name in sorted(ours):
+            print(name, file=output)
         return compare(ours, upstream, output)
     except Exception as error:
-        print(f'Parity check failed: {error}', file=output); return 2
-    finally: output.close()
+        print(f"Parity check failed: {error}", file=output)
+        return 2
+    finally:
+        output.close()
 
 
-if __name__ == '__main__': raise SystemExit(main())
+if __name__ == "__main__":
+    raise SystemExit(main())

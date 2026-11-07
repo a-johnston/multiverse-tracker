@@ -1,8 +1,15 @@
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QStyledItemDelegate, QComboBox
-from multiverse_tracker.ui.models import RowsModel, table, refresh
+from PySide6.QtWidgets import QComboBox, QStyledItemDelegate, QVBoxLayout, QWidget
 
-PRIORITIES = {0: 'Unspecified', 10: 'No priority', 20: 'Avoid', 30: 'Priority', 40: 'Found'}
+from multiverse_tracker.ui.models import RowsModel, refresh, table
+
+PRIORITIES = {
+    0: "Unspecified",
+    10: "No priority",
+    20: "Avoid",
+    30: "Priority",
+    40: "Found",
+}
 
 
 class HintModel(RowsModel):
@@ -10,20 +17,30 @@ class HintModel(RowsModel):
 
     def flags(self, index):
         result = super().flags(index)
-        if index.isValid() and index.column() == 5 and not self.rows[index.row()].get('found'):
+        if (
+            index.isValid()
+            and index.column() == 5
+            and not self.rows[index.row()].get("found")
+        ):
             result |= Qt.ItemFlag.ItemIsEditable
         return result
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if index.isValid() and index.column() == 5 and role == Qt.ItemDataRole.DisplayRole:
-            return PRIORITIES.get(self.rows[index.row()].get('status', 0), 'Unknown')
+        if (
+            index.isValid()
+            and index.column() == 5
+            and role == Qt.ItemDataRole.DisplayRole
+        ):
+            return PRIORITIES.get(self.rows[index.row()].get("status", 0), "Unknown")
         return super().data(index, role)
 
     def setData(self, index, value, role=Qt.ItemDataRole.EditRole):
-        if not index.isValid() or index.column() != 5 or value not in PRIORITIES: return False
+        if not index.isValid() or index.column() != 5 or value not in PRIORITIES:
+            return False
         row = self.rows[index.row()]
-        if row.get('found'): return False
-        self.priority_changed.emit(row['finding_player'], row['location'], value)
+        if row.get("found"):
+            return False
+        self.priority_changed.emit(row["finding_player"], row["location"], value)
         return True  # wait for server confirmation before changing the display
 
 
@@ -31,22 +48,43 @@ class PriorityDelegate(QStyledItemDelegate):
     def createEditor(self, parent, option, index):
         editor = QComboBox(parent)
         for code, label in PRIORITIES.items():
-            if code != 40: editor.addItem(label, code)
+            if code != 40:
+                editor.addItem(label, code)
         return editor
-    def setEditorData(self, editor, index): editor.setCurrentIndex(editor.findData(index.data(Qt.ItemDataRole.EditRole)))
-    def setModelData(self, editor, model, index): model.setData(index, editor.currentData())
+
+    def setEditorData(self, editor, index):
+        editor.setCurrentIndex(editor.findData(index.data(Qt.ItemDataRole.EditRole)))
+
+    def setModelData(self, editor, model, index):
+        model.setData(index, editor.currentData())
 
 
 class HintsPane(QWidget):
     status_changed = Signal(int, int, int)
+
     def __init__(self):
         super().__init__()
-        self.model = HintModel([('item_name', 'Item'), ('player_name', 'Recipient'), ('location_name', 'Location'),
-                                ('finder_name', 'Finder'), ('logic', 'Logic'), ('status', 'Priority')])
+        self.model = HintModel(
+            [
+                ("item_name", "Item"),
+                ("player_name", "Recipient"),
+                ("location_name", "Location"),
+                ("finder_name", "Finder"),
+                ("logic", "Logic"),
+                ("status", "Priority"),
+            ]
+        )
         self.model.priority_changed.connect(self.status_changed)
-        self.view = table(self.model); self.view.setSortingEnabled(True)
+        self.view = table(self.model)
+        self.view.setSortingEnabled(True)
         self.view.setItemDelegateForColumn(5, PriorityDelegate(self.view))
-        layout = QVBoxLayout(self); layout.addWidget(self.view)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.view)
 
     def apply(self, msg):
-        refresh(self.view, self.model, msg.rows, lambda row: (row['finding_player'], row['location']))
+        refresh(
+            self.view,
+            self.model,
+            msg.rows,
+            lambda row: (row["finding_player"], row["location"]),
+        )

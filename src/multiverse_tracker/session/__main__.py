@@ -1,4 +1,5 @@
 """Child process: private JSON-line stdout, human/world diagnostics on stderr."""
+
 from __future__ import annotations
 
 import argparse
@@ -37,6 +38,7 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
             return value
 
         from dataclasses import asdict
+
         safe = type(message)(**clean(asdict(message)))
         loop.call_soon_threadsafe(outgoing.put_nowait, safe)
 
@@ -55,9 +57,11 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
 
     async def write_lines() -> None:
         while (message := await outgoing.get()) is not None:
+
             def write():
                 writer.write(message.to_json() + "\n")
                 writer.flush()
+
             await asyncio.to_thread(write)
 
     class ClientOutput(logging.Handler):
@@ -70,7 +74,12 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
         if client is not None:
             await client.update()
 
-    runner = LogicRunner(update, on_error=lambda error: emit(p.Problem("logic_error", f"Logic update failed: {error}")))
+    runner = LogicRunner(
+        update,
+        on_error=lambda error: emit(
+            p.Problem("logic_error", f"Logic update failed: {error}")
+        ),
+    )
     client_logger = logging.getLogger("Client")
     handler = ClientOutput()
     client_logger.addHandler(handler)
@@ -85,11 +94,15 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
         emit(p.Status("disconnected", "Preparing Archipelago"))
 
         def bootstrap():
-            from multiverse_tracker.ap.bootstrap import (activate, ensure_archipelago, missing_worlds_message,
-                                                         sync_worlds)
+            from multiverse_tracker.ap.bootstrap import (
+                activate,
+                ensure_archipelago,
+                missing_worlds_message,
+                sync_worlds,
+            )
+            from multiverse_tracker.engine.logic import LogicEngine
             from multiverse_tracker.paths import data_dir
             from multiverse_tracker.settings import load
-            from multiverse_tracker.engine.logic import LogicEngine
 
             data = data_dir()
             settings = load(data / "settings.json")
@@ -98,14 +111,19 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
                 emit(p.Problem("worlds", missing_worlds_message(missing)))
             activate(ensure_archipelago(data), data)
             module = importlib.import_module("multiverse_tracker.session.client")
-            return module.SessionClient, LogicEngine(players_dir or settings.players_dir or data / "players")
+            return module.SessionClient, LogicEngine(
+                players_dir or settings.players_dir or data / "players"
+            )
 
         client_class, engine = await runner.run(bootstrap)
         client = client_class(engine, emit, runner)
         exit_task = asyncio.create_task(client.exit_event.wait())
         while not client.exit_event.is_set():
             input_task = asyncio.create_task(incoming.get())
-            done, _ = await asyncio.wait([input_task, exit_task, output_task], return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(
+                [input_task, exit_task, output_task],
+                return_when=asyncio.FIRST_COMPLETED,
+            )
             if output_task in done:
                 await output_task  # broken pipe, or other transport failure
                 break
@@ -116,17 +134,28 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
                 break
             try:
                 message = p.Message.from_json(line)
-                if isinstance(message, (p.Connect, p.SubmitPassword)) and message.password:
+                if (
+                    isinstance(message, (p.Connect, p.SubmitPassword))
+                    and message.password
+                ):
                     secrets.add(message.password)
                 elif isinstance(message, p.Input):
-                    match = re.match(r"\s*!admin\s+(?:login|/option\s+server_password)\s+(.+)",
-                                     message.text, re.I | re.S)
+                    match = re.match(
+                        r"\s*!admin\s+(?:login|/option\s+server_password)\s+(.+)",
+                        message.text,
+                        re.IGNORECASE | re.DOTALL,
+                    )
                     if match:
                         secrets.add(match[1])
                 await client.handle(message)
             except Exception:
                 # Input may contain credentials. Never echo it or its exception.
-                emit(p.Problem("input", "Unable to process session input. Check the command or connection fields."))
+                emit(
+                    p.Problem(
+                        "input",
+                        "Unable to process session input. Check the command or connection fields.",
+                    )
+                )
     except (BrokenPipeError, ConnectionResetError):
         result = 1
     except Exception as exc:

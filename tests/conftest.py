@@ -36,9 +36,18 @@ def generated_seed(ap_home, tmp_path_factory):
     """A real filled two-player seed, including embedded remote-admin password."""
     output = tmp_path_factory.mktemp("seed")
     result = subprocess.run(
-        [sys.executable, str(Path(__file__).with_name("ap_process.py")), "generate",
-         str(FIXTURES / "players"), str(output)],
-        env={**os.environ, HOME_ENV: str(ap_home)}, capture_output=True, text=True, timeout=60)
+        [
+            sys.executable,
+            str(Path(__file__).with_name("ap_process.py")),
+            "generate",
+            str(FIXTURES / "players"),
+            str(output),
+        ],
+        env={**os.environ, HOME_ENV: str(ap_home)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert result.returncode == 0, result.stdout + result.stderr
     return next(output.glob("*.archipelago"))
 
@@ -59,11 +68,25 @@ class LocalServer:
     def start(self):
         self._log = self.log_path.open("ab")
         self.process = subprocess.Popen(
-            [sys.executable, str(Path(__file__).with_name("ap_process.py")), "server", str(self.seed),
-             "--host", "127.0.0.1", "--port", str(self.port), "--use_embedded_options", "--disable_save",
-             "--password", self.password],
-            env={**os.environ, HOME_ENV: str(self.home)}, stdin=subprocess.DEVNULL,
-            stdout=self._log, stderr=subprocess.STDOUT)
+            [
+                sys.executable,
+                str(Path(__file__).with_name("ap_process.py")),
+                "server",
+                str(self.seed),
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(self.port),
+                "--use_embedded_options",
+                "--disable_save",
+                "--password",
+                self.password,
+            ],
+            env={**os.environ, HOME_ENV: str(self.home)},
+            stdin=subprocess.DEVNULL,
+            stdout=self._log,
+            stderr=subprocess.STDOUT,
+        )
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
@@ -74,7 +97,9 @@ class LocalServer:
             except OSError:
                 time.sleep(0.05)
         self.stop()
-        raise AssertionError("Local server didn't start: " + self.log_path.read_text(errors="replace"))
+        raise AssertionError(
+            "Local server didn't start: " + self.log_path.read_text(errors="replace")
+        )
 
     def stop(self):
         if self.process is not None and self.process.poll() is None:
@@ -93,7 +118,12 @@ def server_factory(ap_home, generated_seed, tmp_path):
     servers = []
 
     def make(password="", *, seed=None):
-        server = LocalServer(ap_home, seed or generated_seed, tmp_path / f"server-{len(servers)}.log", password)
+        server = LocalServer(
+            ap_home,
+            seed or generated_seed,
+            tmp_path / f"server-{len(servers)}.log",
+            password,
+        )
         servers.append(server)
         server.start()
         return server

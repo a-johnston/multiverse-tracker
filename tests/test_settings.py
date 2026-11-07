@@ -39,8 +39,10 @@ def test_corrupt_settings_load_defaults(tmp_path, caplog):
 
 def test_wrong_types_fall_back_per_field(tmp_path):
     path = tmp_path / "settings.json"
-    path.write_text('{"last_name": 5, "last_address": "x:1", "worlds_dirs": "oops", "extra": 1}',
-                    encoding="utf-8")
+    path.write_text(
+        '{"last_name": 5, "last_address": "x:1", "worlds_dirs": "oops", "extra": 1}',
+        encoding="utf-8",
+    )
     s = load(path)
     assert s.last_address == "x:1"
     assert s.last_name == ""

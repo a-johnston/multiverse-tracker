@@ -1,41 +1,74 @@
 """Shared model-based views and palette, with stable identity refreshes."""
-from PySide6.QtCore import QAbstractTableModel, Qt, QModelIndex
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QTableView, QAbstractItemView
 
-PALETTE = {'default': '#dddddd', 'hinted': '#AF99EF', 'excluded': '#999999',
-           'excluded_glitched': '#8f8fb5', 'hinted_glitched': '#c080df', 'glitched': '#6495ED',
-           'unconnected': '#FF7700', 'plum': '#AF99EF', 'red': '#EE0000', 'green': '#00FF7F',
-           'yellow': '#FAFAD2', 'blue': '#6495ED', 'cyan': '#00EEEE', 'magenta': '#EE00EE',
-           'white': '#FFFFFF', 'orange': '#FF7700', 'slateblue': '#6D8BE8', 'salmon': '#FA8072'}
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QAbstractItemView, QTableView
+
+PALETTE = {
+    "default": "#dddddd",
+    "hinted": "#AF99EF",
+    "excluded": "#999999",
+    "excluded_glitched": "#8f8fb5",
+    "hinted_glitched": "#c080df",
+    "glitched": "#6495ED",
+    "unconnected": "#FF7700",
+    "plum": "#AF99EF",
+    "red": "#EE0000",
+    "green": "#00FF7F",
+    "yellow": "#FAFAD2",
+    "blue": "#6495ED",
+    "cyan": "#00EEEE",
+    "magenta": "#EE00EE",
+    "white": "#FFFFFF",
+    "orange": "#FF7700",
+    "slateblue": "#6D8BE8",
+    "salmon": "#FA8072",
+}
 
 
 class RowsModel(QAbstractTableModel):
     def __init__(self, columns, parent=None):
-        super().__init__(parent); self.columns = columns; self.rows = []
-        self.sort_column = None; self.sort_order = Qt.SortOrder.AscendingOrder
+        super().__init__(parent)
+        self.columns = columns
+        self.rows = []
+        self.sort_column = None
+        self.sort_order = Qt.SortOrder.AscendingOrder
 
-    def rowCount(self, parent=QModelIndex()): return 0 if parent.isValid() else len(self.rows)
-    def columnCount(self, parent=QModelIndex()): return len(self.columns)
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.rows)
+
+    def columnCount(self, parent=QModelIndex()):
+        return len(self.columns)
+
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
-        if role == Qt.ItemDataRole.DisplayRole and orientation == Qt.Orientation.Horizontal:
+        if (
+            role == Qt.ItemDataRole.DisplayRole
+            and orientation == Qt.Orientation.Horizontal
+        ):
             return self.columns[section][1]
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if not index.isValid(): return None
+        if not index.isValid():
+            return None
         row = self.rows[index.row()]
         if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.EditRole):
-            return row.get(self.columns[index.column()][0], '')
-        if role == Qt.ItemDataRole.ForegroundRole and row.get('group') in PALETTE:
-            return QColor(PALETTE[row['group']])
+            return row.get(self.columns[index.column()][0], "")
+        if role == Qt.ItemDataRole.ForegroundRole and row.get("group") in PALETTE:
+            return QColor(PALETTE[row["group"]])
 
     def replace(self, rows):
         rows = list(rows)
         if self.sort_column is not None:
             key = self.columns[self.sort_column][0]
-            rows.sort(key=lambda row: row.get(key, ''), reverse=self.sort_order == Qt.SortOrder.DescendingOrder)
-        if rows == self.rows: return
-        self.beginResetModel(); self.rows = rows; self.endResetModel()
+            rows.sort(
+                key=lambda row: row.get(key, ""),
+                reverse=self.sort_order == Qt.SortOrder.DescendingOrder,
+            )
+        if rows == self.rows:
+            return
+        self.beginResetModel()
+        self.rows = rows
+        self.endResetModel()
 
     def sort(self, column, order=Qt.SortOrder.AscendingOrder):
         self.sort_column, self.sort_order = column, order
@@ -43,7 +76,8 @@ class RowsModel(QAbstractTableModel):
 
 
 def table(model):
-    view = QTableView(); view.setModel(model)
+    view = QTableView()
+    view.setModel(model)
     view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
@@ -58,5 +92,7 @@ def refresh(view, model, rows, identity):
     model.replace(rows)
     if key is not None:
         for i, row in enumerate(model.rows):
-            if identity(row) == key: view.selectRow(i); break
+            if identity(row) == key:
+                view.selectRow(i)
+                break
     view.verticalScrollBar().setValue(scroll)

@@ -106,17 +106,25 @@ Progression items: `Cave Key`, `Left Half`, `Right Half`, `Lamp`. Remaining pool
 
 ```python
 def test_rejects_hash_mismatch(tmp_path):
-    def fake_fetch(url, dest): dest.write_bytes(b"not the release")
+    def fake_fetch(url, dest):
+        dest.write_bytes(b"not the release")
+
     with pytest.raises(BootstrapError, match="sha256"):
         ensure_archipelago(tmp_path, fetch=fake_fetch)
     assert not list(tmp_path.glob("archipelago-*"))
 
+
 def test_second_call_does_not_fetch(ap_home):
-    def fail(url, dest): raise AssertionError("fetched twice")
+    def fail(url, dest):
+        raise AssertionError("fetched twice")
+
     assert ensure_archipelago(ap_home, fetch=fail).is_dir()
 
+
 def test_sync_copies_changed_apworlds_only(tmp_path):
-    src = tmp_path / "src"; src.mkdir(); (src / "a.apworld").write_bytes(b"1")
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "a.apworld").write_bytes(b"1")
     data = tmp_path / "data"
     sync_worlds([src], data)
     assert (data / "worlds" / "a.apworld").read_bytes() == b"1"
@@ -124,16 +132,22 @@ def test_sync_copies_changed_apworlds_only(tmp_path):
     sync_worlds([src], data)
     assert (data / "worlds" / "a.apworld").read_bytes() == b"22"
 
+
 def test_imports_without_kivy(ap_home):
-    code = ("import sys, multiverse_tracker.ap.bootstrap as b, pathlib, os;"
-            "d = pathlib.Path(os.environ['MULTIVERSE_TRACKER_HOME']);"
-            "b.activate(b.ensure_archipelago(d), d);"
-            "import Generate, CommonClient, MultiServer, worlds;"
-            "from worlds.AutoWorld import AutoWorldRegister as R;"
-            "assert 'kivy' not in sys.modules;"
-            "assert 'MVT Test World' in R.world_types, worlds.failed_world_loads")
-    subprocess.run([sys.executable, "-c", code], check=True,
-                   env={**os.environ, "MULTIVERSE_TRACKER_HOME": str(ap_home)})
+    code = (
+        "import sys, multiverse_tracker.ap.bootstrap as b, pathlib, os;"
+        "d = pathlib.Path(os.environ['MULTIVERSE_TRACKER_HOME']);"
+        "b.activate(b.ensure_archipelago(d), d);"
+        "import Generate, CommonClient, MultiServer, worlds;"
+        "from worlds.AutoWorld import AutoWorldRegister as R;"
+        "assert 'kivy' not in sys.modules;"
+        "assert 'MVT Test World' in R.world_types, worlds.failed_world_loads"
+    )
+    subprocess.run(
+        [sys.executable, "-c", code],
+        check=True,
+        env={**os.environ, "MULTIVERSE_TRACKER_HOME": str(ap_home)},
+    )
 ```
 
 - [ ] **Step 2: Run tests to verify they fail**
@@ -165,23 +179,30 @@ Run: `uv run pytest tests/test_bootstrap.py -v`. Expected: PASS. Confirm `_speed
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-@pytest.mark.parametrize("raw,want", [
-    ("57814", "archipelago.gg:57814"),
-    ("57814'", "archipelago.gg:57814"),
-    (":57814", "archipelago.gg:57814"),
-    ("  57814\n", "archipelago.gg:57814"),
-    ("archipelago.gg:57814", "archipelago.gg:57814"),
-    ("archipelago.gg:archipelago.gg:57814", "archipelago.gg:57814"),
-    ("/connect archipelago.gg:57814", "archipelago.gg:57814"),
-    ("archipelago://Adam:pw@archipelago.gg:57814", "archipelago.gg:57814"),
-    ("localhost:38281", "localhost:38281"),
-    ("[::1]:38281", "[::1]:38281"),
-])
-def test_normalize(raw, want): assert normalize(raw) == want
+@pytest.mark.parametrize(
+    "raw,want",
+    [
+        ("57814", "archipelago.gg:57814"),
+        ("57814'", "archipelago.gg:57814"),
+        (":57814", "archipelago.gg:57814"),
+        ("  57814\n", "archipelago.gg:57814"),
+        ("archipelago.gg:57814", "archipelago.gg:57814"),
+        ("archipelago.gg:archipelago.gg:57814", "archipelago.gg:57814"),
+        ("/connect archipelago.gg:57814", "archipelago.gg:57814"),
+        ("archipelago://Adam:pw@archipelago.gg:57814", "archipelago.gg:57814"),
+        ("localhost:38281", "localhost:38281"),
+        ("[::1]:38281", "[::1]:38281"),
+    ],
+)
+def test_normalize(raw, want):
+    assert normalize(raw) == want
+
 
 @pytest.mark.parametrize("raw", ["abc", "", "99999", "0", "archipelago.gg:"])
 def test_invalid(raw):
-    with pytest.raises(InvalidAddress): normalize(raw)
+    with pytest.raises(InvalidAddress):
+        normalize(raw)
+
 
 def test_settings_round_trip(tmp_path): ...  # name and address survive separately
 def test_corrupt_settings_load_defaults(tmp_path): ...
@@ -207,22 +228,42 @@ def test_corrupt_settings_load_defaults(tmp_path): ...
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-NAMES = ["Golden Scale", "Greg the Green Rupee", "Big Red Rug", "Bag of Gregarious Eggs"]
+NAMES = [
+    "Golden Scale",
+    "Greg the Green Rupee",
+    "Big Red Rug",
+    "Bag of Gregarious Eggs",
+]
+
 
 def test_greg_without_trailing_space():
     assert match("greg", NAMES)[0].text == "Greg the Green Rupee"
 
-def test_case_insensitive(): assert match("GREG", NAMES)[0].text == "Greg the Green Rupee"
-def test_subsequence_required(): assert match("zzz", NAMES) == []
+
+def test_case_insensitive():
+    assert match("GREG", NAMES)[0].text == "Greg the Green Rupee"
+
+
+def test_subsequence_required():
+    assert match("zzz", NAMES) == []
+
+
 def test_word_boundary_beats_mid_word():
     assert match("gr", ["Bigram", "Green"])[0].text == "Green"
+
+
 def test_consecutive_beats_scattered():
     assert match("lamp", ["Lamp Oil", "Large Amphora Map"])[0].text == "Lamp Oil"
+
+
 def test_positions_mark_matched_characters():
     assert match("gtg", ["Greg the Green"])[0].positions == (0, 5, 9)
+
+
 def test_twenty_thousand_candidates_are_fast():
     names = [f"Location {i} of Region {i % 97}" for i in range(20_000)]
-    start = time.perf_counter(); match("reg 42", names)
+    start = time.perf_counter()
+    match("reg 42", names)
     assert time.perf_counter() - start < 0.1
 ```
 
@@ -341,7 +382,8 @@ Port `on_package` from upstream, minus map handling. Evaluation runs on `LogicRu
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-def test_message_round_trip(): ...   # every message type
+def test_message_round_trip(): ...  # every message type
+
 
 @pytest.mark.integration
 async def test_connect_gets_snapshot_and_names(session, local_server):
@@ -353,10 +395,12 @@ async def test_connect_gets_snapshot_and_names(session, local_server):
     names = await session.expect(Names)
     assert "Cave Key" in names.items
 
+
 @pytest.mark.integration
 async def test_world_print_does_not_corrupt_pipe(session, local_server, printing_world):
     await session.send(Connect(local_server.address, "Alice", ""))
     await session.expect(SnapshotMsg)  # a parse error would fail here
+
 
 @pytest.mark.integration
 async def test_server_loss_reports_and_reconnects(session, local_server):
@@ -367,6 +411,7 @@ async def test_server_loss_reports_and_reconnects(session, local_server):
     local_server.start()
     await session.expect(Connected, timeout=30)
 
+
 @pytest.mark.integration
 async def test_missing_yaml_keeps_console_working(session_no_yaml, local_server):
     await session_no_yaml.send(Connect(local_server.address, "Alice", ""))
@@ -374,6 +419,7 @@ async def test_missing_yaml_keeps_console_working(session_no_yaml, local_server)
     assert "yaml" in problem.message.lower() and "players" in problem.message.lower()
     await session_no_yaml.send(Input("!players"))
     await session_no_yaml.expect(Printed)
+
 
 @pytest.mark.integration
 async def test_password_prompt(session, passworded_server): ...
@@ -467,8 +513,8 @@ def test_password_required_prompts(...): ...
 
 ```python
 # tests/test_boundaries.py, run in subprocesses
-def test_ui_does_not_import_archipelago(): ...   # import multiverse_tracker.ui.app; "BaseClasses" not in sys.modules
-def test_bot_does_not_import_qt(): ...           # added in Task 13 once bot exists
+def test_ui_does_not_import_archipelago(): ...  # import multiverse_tracker.ui.app; "BaseClasses" not in sys.modules
+def test_bot_does_not_import_qt(): ...  # added in Task 13 once bot exists
 ```
 
 - [ ] **Step 2: Run to verify failure.** Expected: FAIL.
@@ -496,20 +542,27 @@ Use `QAbstractItemModel`-based views, not list widgets. Colors come from one pal
 ```python
 def test_checks_groups_in_priority_order(qtbot): ...
 def test_refresh_keeps_scroll_and_selection(qtbot):
-    pane = ChecksPane(); pane.apply(snapshot_of(500))
-    pane.view.verticalScrollBar().setValue(200); select(pane, "Location 250")
+    pane = ChecksPane()
+    pane.apply(snapshot_of(500))
+    pane.view.verticalScrollBar().setValue(200)
+    select(pane, "Location 250")
     pane.apply(snapshot_of(499))
     assert pane.view.verticalScrollBar().value() == pytest.approx(200, abs=2)
     assert selected_name(pane) == "Location 250"
 
+
 def test_right_click_ignore_emits_id(qtbot): ...
 def test_explain_action_emits_name(qtbot): ...
-def test_hints_show_logic_state(qtbot): ...       # Found / In logic / Not in logic from real ids
+def test_hints_show_logic_state(
+    qtbot,
+): ...  # Found / In logic / Not in logic from real ids
 def test_hint_priority_edit_emits(qtbot): ...
 def test_console_renders_json_parts_as_colored_text(qtbot): ...
 def test_console_escapes_html_in_chat(qtbot):
     pane.append(printed("<b>x</b>"))
     assert "<b>x</b>" in pane.view.toPlainText()
+
+
 def test_console_caps_history_and_keeps_position(qtbot): ...
 def test_status_strip_counts_and_bk_status(qtbot): ...
 ```
@@ -601,7 +654,11 @@ Rules from the spec, for transitions the tests don't determine: eligibility fals
 
 ```python
 S = BkSettings()
-def obs(count, checks=0, eligible=True, at=0.0): return Observation(count, checks, eligible, at * 60)
+
+
+def obs(count, checks=0, eligible=True, at=0.0):
+    return Observation(count, checks, eligible, at * 60)
+
 
 def test_grant_after_stuck_time():
     r = SlotRecord()
@@ -609,14 +666,20 @@ def test_grant_after_stuck_time():
     assert step(r, obs(0, at=9), S) is False
     assert step(r, obs(0, at=10), S) is True and r.state is BkState.grant
 
+
 def test_new_check_before_timer_returns_to_armed():
-    r = SlotRecord(); step(r, obs(0, at=0), S); step(r, obs(1, at=5), S)
+    r = SlotRecord()
+    step(r, obs(0, at=0), S)
+    step(r, obs(1, at=5), S)
     assert r.state is BkState.armed and r.stuck_seconds == 0
 
+
 def test_timer_only_runs_while_eligible():
-    r = SlotRecord(); step(r, obs(0, at=0), S)
+    r = SlotRecord()
+    step(r, obs(0, at=0), S)
     step(r, obs(0, eligible=False, at=60), S)
     assert step(r, obs(0, at=61), S) is False
+
 
 def test_zero_one_zero_cycle_earns_nothing():
     r = granted_at(10)
@@ -624,21 +687,27 @@ def test_zero_one_zero_cycle_earns_nothing():
         assert step(r, obs(1 if minute % 20 else 0, at=minute), S) is False
     assert r.state is BkState.cooldown and r.hints_used == 1
 
+
 def test_rearm_needs_cooldown_and_progress():
-    r = granted_at(10); step(r, obs(5, at=15), S)
-    assert r.state is BkState.cooldown          # progress, cooldown not elapsed
+    r = granted_at(10)
+    step(r, obs(5, at=15), S)
+    assert r.state is BkState.cooldown  # progress, cooldown not elapsed
     step(r, obs(0, at=41), S)
     assert r.state in (BkState.armed, BkState.stuck)
 
-def test_rearm_by_checks(): ...                 # rearm_checks new checks, count never reached rearm_at
+
+def test_rearm_by_checks(): ...  # rearm_checks new checks, count never reached rearm_at
 def test_cap_stops_grants(): ...
 def test_failed_grant_retries_after_cooldown_without_spending(): ...
 def test_force_grant_counts_against_cap(): ...
 def test_record_round_trip(): ...
-def test_restart_preserves_limits(tmp_path): ...    # save, new store, same hints_used and state
+def test_restart_preserves_limits(
+    tmp_path,
+): ...  # save, new store, same hints_used and state
 def test_second_instance_refused(tmp_path): ...
 def test_stale_lock_is_taken(tmp_path): ...
-def test_settings_are_one_editable_place(): assert DEFAULTS.threshold == 0 and DEFAULTS.cooldown_minutes == 30
+def test_settings_are_one_editable_place():
+    assert DEFAULTS.threshold == 0 and DEFAULTS.cooldown_minutes == 30
 ```
 
 - [ ] **Step 2: Run to verify failure.** Expected: FAIL.
@@ -666,16 +735,25 @@ Sort key: `(-unlock, -necessity, name)`. Unlock is `count_with(extra=[name]) - c
 
 ```python
 def test_prefers_biggest_unlock(engine):
-    assert [r.name for r in rank(engine, "Alice", [], ALL, set())][:2] == ["Cave Key", "Lamp"]
+    assert [r.name for r in rank(engine, "Alice", [], ALL, set())][:2] == [
+        "Cave Key",
+        "Lamp",
+    ]
+
 
 def test_chain_uses_necessity(engine):
     r = rank(engine, "Alice", [received("Cave Key"), received("Lamp")], ALL, set())
-    assert [x.name for x in r] == ["Left Half", "Right Half"]   # both zero unlock, tie by name
+    assert [x.name for x in r] == [
+        "Left Half",
+        "Right Half",
+    ]  # both zero unlock, tie by name
     assert r[0].unlock == 0 and r[0].necessity == 4
+
 
 def test_half_collected_chain_now_unlocks(engine):
     r = rank(engine, "Alice", [received("Left Half")], ALL, set())
     assert next(x for x in r if x.name == "Right Half").unlock == 4
+
 
 def test_received_items_excluded(engine): ...
 def test_open_hints_excluded(engine): ...
@@ -711,12 +789,19 @@ Recognize server replies: `Login successful`, `Password incorrect`, `You must fi
 ```python
 def test_presence_counts_nonbot_joins():
     p = PresenceTracker("MVTBot")
-    p.on_join(1, ["AP", "Tracker", "MVTBot"]); assert not p.is_present(1)
-    p.on_join(1, ["AP"]); assert p.is_present(1)
-    p.on_part(1); assert not p.is_present(1)
-    p.on_part(1); p.on_join(1, ["AP"]); assert p.is_present(1)   # never below zero
+    p.on_join(1, ["AP", "Tracker", "MVTBot"])
+    assert not p.is_present(1)
+    p.on_join(1, ["AP"])
+    assert p.is_present(1)
+    p.on_part(1)
+    assert not p.is_present(1)
+    p.on_part(1)
+    p.on_join(1, ["AP"])
+    assert p.is_present(1)  # never below zero
+
 
 def test_check_marks_present(): ...
+
 
 @pytest.mark.parametrize("name", ["Riley", "Riley Smith", "O'Neil", "Zoë 🐸"])
 def test_hint_command_round_trips_through_shlex(name):
@@ -724,8 +809,9 @@ def test_hint_command_round_trips_through_shlex(name):
     assert cmd.startswith("!admin /hint ")
     assert shlex.split(cmd.removeprefix("!admin ")) == ["/hint", name, "123"]
 
+
 async def test_logs_in_once_then_reuses(): ...
-async def test_relogin_after_rejection(): ...       # another client took admin
+async def test_relogin_after_rejection(): ...  # another client took admin
 async def test_wrong_password_raises_without_leaking(): ...
 async def test_commands_run_in_order(): ...
 ```
@@ -863,7 +949,9 @@ def test_pane_has_no_candidate_preview(...): ...    # BotSlots rows have no item
 - [ ] **Step 1: Write the failing test**
 
 ```python
-def test_parity_reports_differences(tmp_path): ...   # comparison function: equal sets return 0; differences list both sides
+def test_parity_reports_differences(
+    tmp_path,
+): ...  # comparison function: equal sets return 0; differences list both sides
 ```
 
 - [ ] **Step 2: Run to verify failure.** Expected: FAIL.

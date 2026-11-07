@@ -4,7 +4,13 @@ import threading
 import pytest
 
 from multiverse_tracker.ap.bootstrap import activate, ensure_archipelago
-from multiverse_tracker.engine.snapshot import Entry, GoMode, LocationGroup, ReceivedItem, Snapshot
+from multiverse_tracker.engine.snapshot import (
+    Entry,
+    GoMode,
+    LocationGroup,
+    ReceivedItem,
+    Snapshot,
+)
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.runner import LogicRunner
 
@@ -23,8 +29,14 @@ class FakeEngine:
         assert self.release.wait(5)
         if self.error:
             raise self.error
-        return Snapshot((Entry(123, "Free", "Menu", LocationGroup.default),), frozenset({123}),
-                        frozenset(), 1, GoMode.no, 1)
+        return Snapshot(
+            (Entry(123, "Free", "Menu", LocationGroup.default),),
+            frozenset({123}),
+            frozenset(),
+            1,
+            GoMode.no,
+            1,
+        )
 
     def apply_found_entrances(self, name, key, value):
         self.calls.append(("entrance", name, key, value))
@@ -109,27 +121,56 @@ async def test_snapshot_inputs_and_hints_use_real_location_ids(client):
     ctx.ignored = {999}
     ctx.manual = ["Lamp"]
     ctx.stored_data[ctx.hint_key] = [
-        {"location": 123, "finding_player": 1, "receiving_player": 1, "item": 7770000,
-         "found": False, "status": 30, "entrance": ""},
-        {"location": 124, "finding_player": 1, "receiving_player": 1, "item": 7770001,
-         "found": True, "status": 40, "entrance": ""},
-        {"location": 125, "finding_player": 2, "receiving_player": 1, "item": 7770000,
-         "found": False, "status": 30, "entrance": ""},
+        {
+            "location": 123,
+            "finding_player": 1,
+            "receiving_player": 1,
+            "item": 7770000,
+            "found": False,
+            "status": 30,
+            "entrance": "",
+        },
+        {
+            "location": 124,
+            "finding_player": 1,
+            "receiving_player": 1,
+            "item": 7770001,
+            "found": True,
+            "status": 40,
+            "entrance": "",
+        },
+        {
+            "location": 125,
+            "finding_player": 2,
+            "receiving_player": 1,
+            "item": 7770000,
+            "found": False,
+            "status": 30,
+            "entrance": "",
+        },
     ]
     from NetUtils import NetworkSlot, SlotType
+
     ctx.slot_info[1] = NetworkSlot("Alice", ctx.game, SlotType.player)
     ctx.slot_info[2] = NetworkSlot("Bob", ctx.game, SlotType.player)
     await ctx.update()
     name, items, missing, ignored, manual, hinted = engine.calls[-1]
     assert name == "Alice" and items == [ReceivedItem(7770000, 123, 1, 1)]
-    assert missing == {123} and ignored == {999} and manual == ["Lamp"] and hinted == {123}
+    assert (
+        missing == {123} and ignored == {999} and manual == ["Lamp"] and hinted == {123}
+    )
     rows = next(m.rows for m in messages if isinstance(m, p.Hints))
-    assert [(r["location"], r["logic"]) for r in rows] == [(123, "In logic"), (124, "Found"), (125, "Other world")]
+    assert [(r["location"], r["logic"]) for r in rows] == [
+        (123, "In logic"),
+        (124, "Found"),
+        (125, "Other world"),
+    ]
 
 
 async def test_logic_failure_becomes_problem_and_does_not_drop_network(client):
     ctx, engine, messages = client
     from multiverse_tracker.engine.logic import EngineError
+
     engine.error = EngineError("unknown item id 999")
     runner = LogicRunner(ctx.update, on_error=ctx.logic_error)
     try:
@@ -137,7 +178,9 @@ async def test_logic_failure_becomes_problem_and_does_not_drop_network(client):
         # scheduler just as the real session does.
         runner.request_update()
         await runner.wait_idle()
-        assert any(isinstance(m, p.Problem) and "unknown item" in m.message for m in messages)
+        assert any(
+            isinstance(m, p.Problem) and "unknown item" in m.message for m in messages
+        )
         assert ctx.slot == 1
     finally:
         await runner.close()
@@ -146,17 +189,24 @@ async def test_logic_failure_becomes_problem_and_does_not_drop_network(client):
 async def test_print_json_resolves_ids_preserves_color_without_mutating_packet(client):
     ctx, _, messages = client
     from NetUtils import NetworkSlot, SlotType
+
     ctx.slot_info[1] = NetworkSlot("Alice", ctx.game, SlotType.player)
-    packet = {"data": [{"type": "item_id", "text": "7770000", "player": 1, "flags": 1}], "type": "Hint"}
+    packet = {
+        "data": [{"type": "item_id", "text": "7770000", "player": 1, "flags": 1}],
+        "type": "Hint",
+    }
     ctx.on_print_json(packet)
-    assert messages[-1].parts == [{"type": "text", "text": "Cave Key", "player": 1,
-                                   "flags": 1, "color": "plum"}]
+    assert messages[-1].parts == [
+        {"type": "text", "text": "Cave Key", "player": 1, "flags": 1, "color": "plum"}
+    ]
     assert packet["data"][0]["text"] == "7770000"
 
 
 async def test_large_names_are_sent_once_not_on_every_snapshot(client):
     ctx, _, messages = client
-    ctx.item_names.update_game(ctx.game, {f"Item {i}": 9000000 + i for i in range(20000)})
+    ctx.item_names.update_game(
+        ctx.game, {f"Item {i}": 9000000 + i for i in range(20000)}
+    )
     ctx._send_names()
     names = next(m for m in messages if isinstance(m, p.Names))
     assert len(names.items) >= 20000
@@ -178,12 +228,12 @@ async def test_invalid_published_status_cannot_break_protocol(client):
 
 async def test_explain_commands_blocked_in_race_mode(client):
     ctx, engine, messages = client
-    ctx.stored_data['_read_race_mode'] = True
-    for command in ['/explain Free', '/explain_more Free', '/get_logical_path Free']:
+    ctx.stored_data["_read_race_mode"] = True
+    for command in ["/explain Free", "/explain_more Free", "/get_logical_path Free"]:
         ctx.processor(command)
     await asyncio.sleep(0)
     assert not engine.calls
-    assert all('Race Mode' in str(m.parts) for m in messages)
+    assert all("Race Mode" in str(m.parts) for m in messages)
 
 
 async def test_hint_priority_sends_real_ids(client):
@@ -210,19 +260,33 @@ async def test_reconnect_delay_doubles_up_to_five_minutes(client):
     assert ctx.current_reconnect_delay == 5
     delays = []
     for _ in range(12):
-        ctx.current_reconnect_delay *= 2  # what CommonClient's server_loop does after each failure
+        ctx.current_reconnect_delay *= (
+            2  # what CommonClient's server_loop does after each failure
+        )
         delays.append(ctx.current_reconnect_delay)
     assert delays[:3] == [10, 20, 40] and delays[-1] == 300
-    ctx.current_reconnect_delay = ctx.starting_reconnect_delay  # what a successful connection does
+    ctx.current_reconnect_delay = (
+        ctx.starting_reconnect_delay
+    )  # what a successful connection does
     assert ctx.current_reconnect_delay == 5
 
 
 async def test_own_hint_shows_unknown_until_logic_is_known(client):
     ctx, _, messages = client
     from NetUtils import NetworkSlot, SlotType
+
     ctx.slot_info[1] = NetworkSlot("Alice", ctx.game, SlotType.player)
-    ctx.stored_data[ctx.hint_key] = [{"location": 123, "finding_player": 1, "receiving_player": 1, "item": 7770000,
-                                      "found": False, "status": 30, "entrance": ""}]
+    ctx.stored_data[ctx.hint_key] = [
+        {
+            "location": 123,
+            "finding_player": 1,
+            "receiving_player": 1,
+            "item": 7770000,
+            "found": False,
+            "status": 30,
+            "entrance": "",
+        }
+    ]
     ctx._send_hints()
     assert [r["logic"] for r in messages[-1].rows] == ["Unknown"]
     ctx._snapshot = Snapshot((), frozenset(), frozenset(), 0, GoMode.no, 0)

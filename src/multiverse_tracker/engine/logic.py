@@ -7,6 +7,7 @@ class-level multiworld caches; here each LogicEngine owns its multiworlds and re
 Archipelago is imported lazily, so this module imports anywhere, but constructing a LogicEngine
 before multiverse_tracker.ap.bootstrap.activate() raises EngineError.
 """
+
 from __future__ import annotations
 
 import inspect
@@ -24,7 +25,13 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from multiverse_tracker.engine.snapshot import Entry, GoMode, LocationGroup, ReceivedItem, Snapshot
+from multiverse_tracker.engine.snapshot import (
+    Entry,
+    GoMode,
+    LocationGroup,
+    ReceivedItem,
+    Snapshot,
+)
 
 if TYPE_CHECKING:
     from argparse import Namespace
@@ -38,7 +45,14 @@ logger = logging.getLogger(__name__)
 _ENFORCE_DEFERRED_CONNECTIONS = "default"
 _ALLOW_PARTIAL_ENTRANCES = True
 
-_GEN_STEPS = ("generate_early", "create_regions", "create_items", "set_rules", "connect_entrances", "generate_basic")
+_GEN_STEPS = (
+    "generate_early",
+    "create_regions",
+    "create_items",
+    "set_rules",
+    "connect_entrances",
+    "generate_basic",
+)
 
 
 class EngineError(Exception):
@@ -83,7 +97,8 @@ def _require_activated() -> None:
     if not hasattr(getattr(utils, "user_path", None), "cached_path"):
         raise EngineError(
             "Archipelago isn't active: call multiverse_tracker.ap.bootstrap.activate(...) "
-            "before creating a LogicEngine.")
+            "before creating a LogicEngine."
+        )
 
 
 class LogicEngine:
@@ -124,7 +139,11 @@ class LogicEngine:
             self._yaml_files = files
             return
         except Exception as joint_error:
-            logger.warning("Generating all YAMLs in %s failed; trying each alone", self._players_dir, exc_info=True)
+            logger.warning(
+                "Generating all YAMLs in %s failed; trying each alone",
+                self._players_dir,
+                exc_info=True,
+            )
             joint_problem = _describe(joint_error)
 
         good = []
@@ -135,7 +154,9 @@ class LogicEngine:
             except Exception as e:
                 logger.warning("YAML %s can't be generated", file, exc_info=True)
                 self._yaml_problems.append(f"{file.name}: {_describe(e)}")
-        if len(good) == len(files):  # each is fine alone, such as two files sharing a player name
+        if len(good) == len(
+            files
+        ):  # each is fine alone, such as two files sharing a player name
             self._yaml_problems.append(joint_problem)
             return
         if good:
@@ -158,17 +179,26 @@ class LogicEngine:
             return []
         support = self._support_file_names()
         return sorted(
-            (p for p in self._players_dir.iterdir()
-             if p.is_file() and not p.name.startswith(".") and not p.name.lower().endswith(".ini")
-             and p.name not in support),
-            key=lambda p: p.name.casefold())
+            (
+                p
+                for p in self._players_dir.iterdir()
+                if p.is_file()
+                and not p.name.startswith(".")
+                and not p.name.lower().endswith(".ini")
+                and p.name not in support
+            ),
+            key=lambda p: p.name.casefold(),
+        )
 
     @staticmethod
     def _support_file_names() -> set[str]:
         from settings import get_settings
 
         defaults = get_settings().generator
-        return {Path(defaults.weights_file_path).name, Path(defaults.meta_file_path).name}
+        return {
+            Path(defaults.weights_file_path).name,
+            Path(defaults.meta_file_path).name,
+        }
 
     @contextmanager
     def _staged_yamls(self, files: Iterable[Path]) -> Iterator[Path]:
@@ -185,7 +215,10 @@ class LogicEngine:
         with self._staged_yamls(files) as yaml_dir:
             args, seed = _roll(yaml_dir)
         # Worlds that regenerate from slot data on connect don't need generating now.
-        args.game = {slot: "Archipelago" if _can_gen_without_yaml(game) else game for slot, game in args.game.items()}
+        args.game = {
+            slot: "Archipelago" if _can_gen_without_yaml(game) else game
+            for slot, game in args.game.items()
+        }
         self._stash_generic_options(args)
         return _build_multiworld(args, seed)
 
@@ -193,15 +226,28 @@ class LogicEngine:
         """Keep the common options of slots swapped to the generic world, for their regeneration later."""
         from Options import PerGameCommonOptions
 
-        swapped = {slot: args.name[slot] for slot, game in args.game.items() if game == "Archipelago"}
+        swapped = {
+            slot: args.name[slot]
+            for slot, game in args.game.items()
+            if game == "Archipelago"
+        }
         for slot, slot_name in swapped.items():
             self._common_options[slot_name] = {
-                option_name: getattr(args, option_name)[slot] for option_name in PerGameCommonOptions.type_hints}
+                option_name: getattr(args, option_name)[slot]
+                for option_name in PerGameCommonOptions.type_hints
+            }
             for option_name, option_class in PerGameCommonOptions.type_hints.items():
-                getattr(args, option_name)[slot] = option_class.from_any(option_class.default)
+                getattr(args, option_name)[slot] = option_class.from_any(
+                    option_class.default
+                )
 
     def _generate_single(
-        self, yaml_dir: Path, player: int, slot_name: str, game: str, passthrough: dict[str, Any]
+        self,
+        yaml_dir: Path,
+        player: int,
+        slot_name: str,
+        game: str,
+        passthrough: dict[str, Any],
     ) -> MultiWorld:
         """Generate one slot alone as player 1, passing slot data through to the world.
 
@@ -242,10 +288,15 @@ class LogicEngine:
                 raise _LoadFailure(LoadProblem.no_world, _missing_world_message(game))
             if getattr(world_class, "disable_ut", False):
                 raise _LoadFailure(
-                    LoadProblem.disabled, f"The author of {game} has asked trackers not to compute its logic.")
+                    LoadProblem.disabled,
+                    f"The author of {game} has asked trackers not to compute its logic.",
+                )
             self.prepare()
             if getattr(world_class, "ut_can_gen_without_yaml", False):
-                multiworld, player = self._load_without_yaml(world_class, slot_name, game, slot_data), 1
+                multiworld, player = (
+                    self._load_without_yaml(world_class, slot_name, game, slot_data),
+                    1,
+                )
             else:
                 multiworld, player = self._load_from_yaml(slot_name, game, slot_data)
         except _LoadFailure as e:
@@ -253,36 +304,56 @@ class LogicEngine:
         except Exception as e:
             logger.exception("Generating %s (%s) failed", slot_name, game)
             return LoadResult(
-                LoadProblem.generation_failed, f"Generating {slot_name} ({game}) failed: {_describe(e)}", False)
+                LoadProblem.generation_failed,
+                f"Generating {slot_name} ({game}) failed: {_describe(e)}",
+                False,
+            )
 
         self._slots[slot_name] = _Slot(multiworld, player, slot_number)
         local_locations = {
-            location.address for location in multiworld.get_locations(player) if isinstance(location.address, int)}
+            location.address
+            for location in multiworld.get_locations(player)
+            if isinstance(location.address, int)
+        }
         mismatch = local_locations != set(server_locations)
         message = ""
         if mismatch:
-            message = (f"The generated world for {slot_name} ({game}) has {len(local_locations)} locations but the "
-                       f"server has {len(server_locations)}. Logic may be wrong; check for random options in the YAML.")
+            message = (
+                f"The generated world for {slot_name} ({game}) has {len(local_locations)} locations but the "
+                f"server has {len(server_locations)}. Logic may be wrong; check for random options in the YAML."
+            )
             logger.warning(message)
         return LoadResult(None, message, mismatch)
 
-    def _load_without_yaml(self, world_class: type[World], slot_name: str, game: str, slot_data: Any) -> MultiWorld:
+    def _load_without_yaml(
+        self, world_class: type[World], slot_name: str, game: str, slot_data: Any
+    ) -> MultiWorld:
         with tempfile.TemporaryDirectory(prefix="mvt-yamlless-") as tmp:
             yaml_dir = Path(tmp)
             (yaml_dir / "yamlless_yaml.yaml").write_text(
-                json.dumps({"name": slot_name, "game": game, game: {}}), encoding="utf-8")
+                json.dumps({"name": slot_name, "game": game, game: {}}),
+                encoding="utf-8",
+            )
             hook = inspect.getattr_static(world_class, "interpret_slot_data", None)
             if isinstance(hook, (staticmethod, classmethod)):
                 # No instance needed. Upstream fails here when this returns nothing; slot data still works.
                 interpreted = world_class.interpret_slot_data(slot_data)
-                return self._generate_single(yaml_dir, 1, slot_name, game, {game: interpreted or slot_data})
-            multiworld = self._generate_single(yaml_dir, 1, slot_name, game, {game: slot_data})
+                return self._generate_single(
+                    yaml_dir, 1, slot_name, game, {game: interpreted or slot_data}
+                )
+            multiworld = self._generate_single(
+                yaml_dir, 1, slot_name, game, {game: slot_data}
+            )
             interpreted = _interpret_slot_data(multiworld.worlds[1], slot_data)
             if interpreted:
-                return self._generate_single(yaml_dir, 1, slot_name, game, {game: interpreted})
+                return self._generate_single(
+                    yaml_dir, 1, slot_name, game, {game: interpreted}
+                )
             return multiworld
 
-    def _load_from_yaml(self, slot_name: str, game: str, slot_data: Any) -> tuple[MultiWorld, int]:
+    def _load_from_yaml(
+        self, slot_name: str, game: str, slot_data: Any
+    ) -> tuple[MultiWorld, int]:
         launch = self._launch
         player = launch.world_name_lookup.get(slot_name) if launch else None
         if player is None:
@@ -291,11 +362,14 @@ class LogicEngine:
         if local_game != game:
             raise _LoadFailure(
                 LoadProblem.game_mismatch,
-                f"The server says {slot_name} plays {game}, but their YAML in {self._players_dir} is for {local_game}.")
+                f"The server says {slot_name} plays {game}, but their YAML in {self._players_dir} is for {local_game}.",
+            )
         interpreted = _interpret_slot_data(launch.worlds[player], slot_data)
         if interpreted:
             with self._staged_yamls(self._yaml_files) as yaml_dir:
-                return self._generate_single(yaml_dir, player, slot_name, game, {game: interpreted}), 1
+                return self._generate_single(
+                    yaml_dir, player, slot_name, game, {game: interpreted}
+                ), 1
         return launch, player
 
     def _no_slot_failure(self, slot_name: str) -> _LoadFailure:
@@ -303,10 +377,13 @@ class LogicEngine:
             problems = "\n".join(self._yaml_problems)
             return _LoadFailure(
                 LoadProblem.generation_failed,
-                f"No generated world for {slot_name}, and some YAMLs in {self._players_dir} failed:\n{problems}")
+                f"No generated world for {slot_name}, and some YAMLs in {self._players_dir} failed:\n{problems}",
+            )
         known = ", ".join(self.slot_names()) or "none"
         return _LoadFailure(
-            LoadProblem.no_yaml, f"No YAML for {slot_name} in {self._players_dir}. Known players: {known}.")
+            LoadProblem.no_yaml,
+            f"No YAML for {slot_name} in {self._players_dir}. Known players: {known}.",
+        )
 
     # Evaluation
 
@@ -332,7 +409,10 @@ class LogicEngine:
         aliases = getattr(slot.world, "location_id_to_alias", {})
 
         def entries_from(
-            reached: list[Location], excluded: LocationGroup, hint: LocationGroup, plain: LocationGroup
+            reached: list[Location],
+            excluded: LocationGroup,
+            hint: LocationGroup,
+            plain: LocationGroup,
         ) -> Iterator[Entry]:
             for location in reached:
                 if location.progress_type == LocationProgressType.EXCLUDED:
@@ -351,19 +431,39 @@ class LogicEngine:
         in_logic_ids = frozenset(location.address for location in in_logic)
         glitched = []
         if glitches_state is not None:
-            glitched = _reachable_missing(slot, glitches_state, missing, skip=in_logic_ids.union(ignored))
+            glitched = _reachable_missing(
+                slot, glitches_state, missing, skip=in_logic_ids.union(ignored)
+            )
 
         entries = [
-            *entries_from(in_logic, LocationGroup.excluded, LocationGroup.hinted, LocationGroup.default),
             *entries_from(
-                glitched, LocationGroup.excluded_glitched, LocationGroup.hinted_glitched, LocationGroup.glitched),
-            *(Entry(None, entrance.name, entrance.parent_region.name, LocationGroup.unconnected)
-              for entrance in _unconnected_entrances(slot, state)),
+                in_logic,
+                LocationGroup.excluded,
+                LocationGroup.hinted,
+                LocationGroup.default,
+            ),
+            *entries_from(
+                glitched,
+                LocationGroup.excluded_glitched,
+                LocationGroup.hinted_glitched,
+                LocationGroup.glitched,
+            ),
+            *(
+                Entry(
+                    None,
+                    entrance.name,
+                    entrance.parent_region.name,
+                    LocationGroup.unconnected,
+                )
+                for entrance in _unconnected_entrances(slot, state)
+            ),
         ]
 
         if slot.multiworld.has_beaten_game(state, slot.player):
             go_mode = GoMode.yes
-        elif glitches_state is not None and slot.multiworld.has_beaten_game(glitches_state, slot.player):
+        elif glitches_state is not None and slot.multiworld.has_beaten_game(
+            glitches_state, slot.player
+        ):
             go_mode = GoMode.glitched
         else:
             go_mode = GoMode.no
@@ -372,7 +472,9 @@ class LogicEngine:
             entries=_sorted_entries(slot.world, entries),
             in_logic_ids=in_logic_ids,
             glitched_ids=frozenset(location.address for location in glitched),
-            hinted_in_logic=sum(entry.group is LocationGroup.hinted for entry in entries),
+            hinted_in_logic=sum(
+                entry.group is LocationGroup.hinted for entry in entries
+            ),
             go_mode=go_mode,
             stuck_count=_stuck_count(slot, base_state, missing, count_excluded),
         )
@@ -380,8 +482,11 @@ class LogicEngine:
     def progression_pool(self, slot_name: str) -> list[tuple[int, str]]:
         """Id and name of every progression item copy in this slot's pool."""
         slot = self._slot(slot_name)
-        return [(item.code, item.name) for item in slot.multiworld.itempool
-                if item.player == slot.player and item.advancement and item.code is not None]
+        return [
+            (item.code, item.name)
+            for item in slot.multiworld.itempool
+            if item.player == slot.player and item.advancement and item.code is not None
+        ]
 
     def count_with(
         self,
@@ -399,7 +504,9 @@ class LogicEngine:
         id_to_name = slot.world.item_id_to_name
         kept = [item for item in items if id_to_name.get(item.item) not in without]
         extras = [name for name in extra_names if name not in without]
-        return _stuck_count(slot, self._state(slot, kept, extras), missing, count_excluded)
+        return _stuck_count(
+            slot, self._state(slot, kept, extras), missing, count_excluded
+        )
 
     def apply_found_entrances(self, slot_name: str, key: str, value: Any) -> None:
         """Pass a data storage update for one of the world's found_entrances_datastorage_key to the world."""
@@ -410,17 +517,26 @@ class LogicEngine:
     def world(self, slot_name: str) -> World:
         return self._slot(slot_name).world
 
-    def collection_state(self, slot_name: str, items: Iterable[ReceivedItem]) -> CollectionState:
+    def collection_state(
+        self, slot_name: str, items: Iterable[ReceivedItem]
+    ) -> CollectionState:
         slot = self._slot(slot_name)
         return self._state(slot, list(items))
 
     def _slot(self, slot_name: str) -> _Slot:
         slot = self._slots.get(slot_name)
         if slot is None:
-            raise EngineError(f"Slot {slot_name} isn't loaded. Call load_slot first and check its result.")
+            raise EngineError(
+                f"Slot {slot_name} isn't loaded. Call load_slot first and check its result."
+            )
         return slot
 
-    def _state(self, slot: _Slot, items: Iterable[ReceivedItem], extra_names: Iterable[str] = ()) -> CollectionState:
+    def _state(
+        self,
+        slot: _Slot,
+        items: Iterable[ReceivedItem],
+        extra_names: Iterable[str] = (),
+    ) -> CollectionState:
         """A fresh state holding these items, with the slot's events swept in."""
         from BaseClasses import CollectionState, ItemClassification
 
@@ -431,11 +547,18 @@ class LogicEngine:
         if unknown:
             raise EngineError(
                 f"The installed {world.game} world doesn't know item ids {unknown} that the server sent. "
-                "It's probably a different version from the one that generated this game.")
+                "It's probably a different version from the one that generated this game."
+            )
 
         state = CollectionState(slot.multiworld, _ALLOW_PARTIAL_ENTRANCES)
         for item in items:
-            _collect(slot, state, id_to_name[item.item], item.flags, _source_location(slot, item))
+            _collect(
+                slot,
+                state,
+                id_to_name[item.item],
+                item.flags,
+                _source_location(slot, item),
+            )
         for name in extra_names:
             _collect(slot, state, name, ItemClassification.progression, None)
         _sweep_events(slot, state)
@@ -465,10 +588,16 @@ def _roll(yaml_dir: Path) -> tuple[Namespace, int]:
 def _can_gen_without_yaml(game: str) -> bool:
     from worlds.AutoWorld import AutoWorldRegister
 
-    return bool(getattr(AutoWorldRegister.world_types.get(game), "ut_can_gen_without_yaml", False))
+    return bool(
+        getattr(
+            AutoWorldRegister.world_types.get(game), "ut_can_gen_without_yaml", False
+        )
+    )
 
 
-def _move_to_player_one(args: Namespace, player: int, common_options: dict[str, Any]) -> None:
+def _move_to_player_one(
+    args: Namespace, player: int, common_options: dict[str, Any]
+) -> None:
     """Copy one player's rolled options into slot 1, then restore any stashed common options."""
     if player != 1:
         for option_name, value in list(vars(args).items()):
@@ -478,7 +607,9 @@ def _move_to_player_one(args: Namespace, player: int, common_options: dict[str, 
         setattr(args, option_name, {1: value})
 
 
-def _build_multiworld(args: Namespace, seed: int, re_gen_passthrough: dict[str, Any] | None = None) -> MultiWorld:
+def _build_multiworld(
+    args: Namespace, seed: int, re_gen_passthrough: dict[str, Any] | None = None
+) -> MultiWorld:
     """Upstream's TMain: Main.main's world steps, without fill or output."""
     from BaseClasses import CollectionState, MultiWorld
     from worlds import AutoWorld
@@ -490,7 +621,9 @@ def _build_multiworld(args: Namespace, seed: int, re_gen_passthrough: dict[str, 
         multiworld.re_gen_passthrough = re_gen_passthrough
     multiworld.enforce_deferred_connections = _ENFORCE_DEFERRED_CONNECTIONS
 
-    multiworld.set_seed(seed, args.race, str(args.outputname) if args.outputname else None)
+    multiworld.set_seed(
+        seed, args.race, str(args.outputname) if args.outputname else None
+    )
     multiworld.plando_options = args.plando
     multiworld.game = args.game.copy()
     multiworld.player_name = args.name.copy()
@@ -501,7 +634,11 @@ def _build_multiworld(args: Namespace, seed: int, re_gen_passthrough: dict[str, 
         AutoWorld.call_all(multiworld, step)
         if step == "set_rules":
             for player in multiworld.player_ids:
-                exclusion_rules(multiworld, player, multiworld.worlds[player].options.exclude_locations.value)
+                exclusion_rules(
+                    multiworld,
+                    player,
+                    multiworld.worlds[player].options.exclude_locations.value,
+                )
 
     # The server sends start inventory as received items; keep only events, or it would count twice.
     multiworld.precollected_items = {
@@ -524,7 +661,13 @@ def _source_location(slot: _Slot, item: ReceivedItem) -> Location | None:
     return slot.multiworld.regions.location_cache[slot.player].get(name)
 
 
-def _collect(slot: _Slot, state: CollectionState, name: str, flags: int, location: Location | None) -> bool:
+def _collect(
+    slot: _Slot,
+    state: CollectionState,
+    name: str,
+    flags: int,
+    location: Location | None,
+) -> bool:
     """Collect one item into state. A world that can't create it loses that item, not the whole evaluation."""
     try:
         item = slot.multiworld.create_item(name, slot.player)
@@ -539,32 +682,48 @@ def _collect(slot: _Slot, state: CollectionState, name: str, flags: int, locatio
 
 def _sweep_events(slot: _Slot, state: CollectionState) -> None:
     state.sweep_for_advancements(
-        locations=[location for location in slot.multiworld.get_locations(slot.player) if not location.address])
+        locations=[
+            location
+            for location in slot.multiworld.get_locations(slot.player)
+            if not location.address
+        ]
+    )
 
 
 def _reachable_missing(
-    slot: _Slot, state: CollectionState, missing: Set[int], skip: Collection[int] = frozenset()
+    slot: _Slot,
+    state: CollectionState,
+    missing: Set[int],
+    skip: Collection[int] = frozenset(),
 ) -> list[Location]:
     return [
-        location for location in slot.multiworld.get_reachable_locations(state, slot.player)
-        if isinstance(location.address, int) and location.address in missing and location.address not in skip
+        location
+        for location in slot.multiworld.get_reachable_locations(state, slot.player)
+        if isinstance(location.address, int)
+        and location.address in missing
+        and location.address not in skip
     ]
 
 
 def _unconnected_entrances(slot: _Slot, state: CollectionState) -> list[Entrance]:
     state.update_reachable_regions(slot.player)
     return [
-        entrance for region in state.reachable_regions[slot.player] for entrance in region.exits
+        entrance
+        for region in state.reachable_regions[slot.player]
+        for entrance in region.exits
         if entrance.connected_region is None and entrance.can_reach(state)
     ]
 
 
-def _stuck_count(slot: _Slot, state: CollectionState, missing: Set[int], count_excluded: bool) -> int:
+def _stuck_count(
+    slot: _Slot, state: CollectionState, missing: Set[int], count_excluded: bool
+) -> int:
     from BaseClasses import LocationProgressType
 
     locations = sum(
         count_excluded or location.progress_type != LocationProgressType.EXCLUDED
-        for location in _reachable_missing(slot, state, missing))
+        for location in _reachable_missing(slot, state, missing)
+    )
     return locations + len(_unconnected_entrances(slot, state))
 
 
@@ -575,14 +734,20 @@ def _sorted_entries(world: World, entries: list[Entry]) -> tuple[Entry, ...]:
     def in_group_sorted(group_entries: list[Entry]) -> list[Entry]:
         if callable(custom):
             try:
-                return sorted(group_entries, key=lambda entry: custom(entry.region, entry.name))
+                return sorted(
+                    group_entries, key=lambda entry: custom(entry.region, entry.name)
+                )
             except Exception:
-                logger.exception("%s's custom_ut_sort failed; sorting by region and name", world.game)
+                logger.exception(
+                    "%s's custom_ut_sort failed; sorting by region and name", world.game
+                )
         return sorted(group_entries, key=lambda entry: (entry.region, entry.name))
 
     return tuple(
-        entry for group in LocationGroup
-        for entry in in_group_sorted([e for e in entries if e.group is group]))
+        entry
+        for group in LocationGroup
+        for entry in in_group_sorted([e for e in entries if e.group is group])
+    )
 
 
 def _describe(error: BaseException) -> str:
@@ -608,8 +773,10 @@ def _failure_summary(reason: str) -> str:
     missing = re.search(r"No module named '([^']+)'", last)
     if missing and not missing[1].startswith("worlds."):
         package = missing[1].split(".")[0]
-        return (f"it needs the Python package '{package}', which is missing. "
-                f"To add it, run: uv tool install --force --with {package} <path to multiverse-tracker>")
+        return (
+            f"it needs the Python package '{package}', which is missing. "
+            f"To add it, run: uv tool install --force --with {package} <path to multiverse-tracker>"
+        )
     return last
 
 
@@ -665,7 +832,11 @@ def _declared_game(key: str) -> str | None:
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         pass
     try:
-        found = re.search(r"""^\s+game\s*(?::[^=\n]+)?=\s*["']([^"'\n]+)["']""", read("__init__.py"), re.MULTILINE)
+        found = re.search(
+            r"""^\s+game\s*(?::[^=\n]+)?=\s*["']([^"'\n]+)["']""",
+            read("__init__.py"),
+            re.MULTILINE,
+        )
     except (OSError, KeyError, ValueError, zipfile.BadZipFile):
         return None
     return found[1] if found else None

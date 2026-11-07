@@ -1,4 +1,5 @@
 """Download, verify and activate the pinned Archipelago source so it imports as a library."""
+
 import hashlib
 import io
 import os
@@ -26,7 +27,10 @@ class BootstrapError(Exception):
 
 def download(url: str, dest: Path) -> None:
     try:
-        with urllib.request.urlopen(url, timeout=60) as response, dest.open("wb") as out:
+        with (
+            urllib.request.urlopen(url, timeout=60) as response,
+            dest.open("wb") as out,
+        ):
             shutil.copyfileobj(response, out)
     except OSError as e:
         raise BootstrapError(f"Could not download {url}: {e}") from e
@@ -52,7 +56,9 @@ def _extract_stripped(archive: Path, dest: Path) -> None:
         tar.extractall(dest, members=members, filter="data")
 
 
-def ensure_archipelago(data: Path, fetch: Callable[[str, Path], None] = download) -> Path:
+def ensure_archipelago(
+    data: Path, fetch: Callable[[str, Path], None] = download
+) -> Path:
     """Return the Archipelago source dir under data, downloading and verifying it if missing."""
     target = data / AP_DIRNAME
     if target.is_dir():
@@ -65,7 +71,8 @@ def ensure_archipelago(data: Path, fetch: Callable[[str, Path], None] = download
         actual = _sha256(archive)
         if actual != AP_SHA256:
             raise BootstrapError(
-                f"sha256 mismatch for {AP_URL}: expected {AP_SHA256}, got {actual}")
+                f"sha256 mismatch for {AP_URL}: expected {AP_SHA256}, got {actual}"
+            )
         staging = tmp / AP_DIRNAME
         try:
             _extract_stripped(archive, staging)
@@ -88,7 +95,10 @@ def _pack_world_folder(folder: Path) -> bytes:
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in sorted(folder.rglob("*")):
             if path.is_file() and "__pycache__" not in path.parts:
-                info = zipfile.ZipInfo(f"{folder.name}/{path.relative_to(folder).as_posix()}", (1980, 1, 1, 0, 0, 0))
+                info = zipfile.ZipInfo(
+                    f"{folder.name}/{path.relative_to(folder).as_posix()}",
+                    (1980, 1, 1, 0, 0, 0),
+                )
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.external_attr = 0o644 << 16
                 zf.writestr(info, path.read_bytes())
