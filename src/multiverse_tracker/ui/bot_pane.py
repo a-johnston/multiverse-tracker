@@ -1,4 +1,5 @@
 import time
+from typing import Any
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -16,10 +17,11 @@ from PySide6.QtWidgets import (
 from multiverse_tracker.address import InvalidAddress, normalize
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.ui.command_line import CommandLine
-from multiverse_tracker.ui.models import RowsModel, refresh, table
+from multiverse_tracker.ui.models import ModelIndex, Row, RowsModel, refresh, table
+from multiverse_tracker.ui.session_host import ProcessHost
 
 
-def _display(key, value):
+def _display(key: str, value: Any) -> Any:
     if key == "stuck_seconds":
         return f"{int(value) // 60}m {int(value) % 60:02d}s"
     if key == "next_eligible_at":
@@ -32,7 +34,7 @@ def _display(key, value):
 
 
 class SlotsModel(RowsModel):
-    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+    def data(self, index: ModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         value = super().data(index, role)
         if role == Qt.ItemDataRole.DisplayRole and index.isValid():
             return _display(self.columns[index.column()][0], value)
@@ -42,7 +44,7 @@ class SlotsModel(RowsModel):
 class BotPane(QWidget):
     start_requested = Signal(str)
 
-    def __init__(self, host):
+    def __init__(self, host: ProcessHost) -> None:
         super().__init__()
         self.host = host
         self.running = False
@@ -127,12 +129,12 @@ class BotPane(QWidget):
         self.log.setMaximumBlockCount(5000)
         layout.addWidget(self.log)
 
-    def browse(self):
+    def browse(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Players YAML folder", self.players_dir.text())
         if path:
             self.players_dir.setText(path)
 
-    def toggle(self):
+    def toggle(self) -> None:
         if self.running:
             self.host.send(p.BotStop())
             self.pending_start = False
@@ -159,28 +161,28 @@ class BotPane(QWidget):
         self.running = True
         self.button.setText("Stop bot")
 
-    def selected(self):
+    def selected(self) -> Row | None:
         index = self.view.currentIndex()
         row = self.model.rows[index.row()] if index.isValid() else None
         return row
 
-    def pause(self):
+    def pause(self) -> None:
         if row := self.selected():
             self.host.send(p.BotSetPaused(row["name"], not row["paused"]))
 
-    def opt_out(self):
+    def opt_out(self) -> None:
         if row := self.selected():
             self.host.send(p.BotSetOptedOut(row["name"], not row["opted_out"]))
 
-    def grant_now(self):
+    def grant_now(self) -> None:
         if row := self.selected():
             self.host.send(p.BotGrantNow(row["name"]))
 
-    def reset_cooldown(self):
+    def reset_cooldown(self) -> None:
         if row := self.selected():
             self.host.send(p.BotResetCooldown(row["name"]))
 
-    def apply(self, message):
+    def apply(self, message: p.Message) -> None:
         if isinstance(message, p.BotStatus):
             if message.message == "Bot ready" and self.pending_start:
                 return

@@ -2,6 +2,7 @@
 
 import asyncio
 import shlex
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 
@@ -15,12 +16,12 @@ class AdminResult:
     message: str
 
 
-def hint_command(player, item_id):
+def hint_command(player: str, item_id: int) -> str:
     return f"!admin /hint {shlex.quote(player)} {int(item_id)}"
 
 
 class AdminSession:
-    def __init__(self, send, password, reply_seconds=3):
+    def __init__(self, send: Callable[[str], Awaitable[None]], password: str, reply_seconds: float = 3) -> None:
         if not password:
             raise AdminAuthError("An admin password is required.")
         self._send = send
@@ -28,18 +29,18 @@ class AdminSession:
         self.reply_seconds = reply_seconds
         self._lock = asyncio.Lock()
         self._logged_in = False
-        self._output = None
+        self._output: asyncio.Queue[str] | None = None
 
-    def on_output(self, text):
+    def on_output(self, text: str) -> None:
         if self._output is not None:
             self._output.put_nowait(text.replace(self._password, "[redacted]"))
 
-    def invalidate(self):
+    def invalidate(self) -> None:
         self._logged_in = False
         self.on_output("Connection lost")
 
-    async def _exchange(self, command, *, login=False):
-        queue = self._output = asyncio.Queue()
+    async def _exchange(self, command: str, *, login: bool = False) -> AdminResult:
+        queue = self._output = asyncio.Queue[str]()
         lines = []
         try:
             await self._send(command)
@@ -84,7 +85,7 @@ class AdminSession:
         finally:
             self._output = None
 
-    async def run(self, command):
+    async def run(self, command: str) -> AdminResult:
         command = command.strip()
         command = command.removeprefix("!admin ")
         try:

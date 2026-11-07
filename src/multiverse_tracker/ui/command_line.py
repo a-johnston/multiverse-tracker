@@ -3,16 +3,18 @@
 import html
 import re
 import shlex
+from typing import Literal
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QPoint, QSize, Qt
-from PySide6.QtGui import QAbstractTextDocumentLayout, QPalette, QTextDocument
-from PySide6.QtWidgets import QLineEdit, QListView, QStyle, QStyledItemDelegate
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QPoint, QSize, Qt
+from PySide6.QtGui import QAbstractTextDocumentLayout, QFocusEvent, QKeyEvent, QPainter, QPalette, QTextDocument
+from PySide6.QtWidgets import QLineEdit, QListView, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QWidget
 
-from multiverse_tracker.fuzzy import match
+from multiverse_tracker.fuzzy import Match, match
 from multiverse_tracker.session.protocol import Names
+from multiverse_tracker.ui.models import ModelIndex
 
 
-def sensitive_command(text):
+def sensitive_command(text: str) -> bool:
     try:
         tokens = shlex.split(text)
     except ValueError:
@@ -28,7 +30,7 @@ def sensitive_command(text):
     )
 
 
-def completion_context(text):
+def completion_context(text: str) -> tuple[Literal["none", "command", "item", "location"], str, int]:
     stripped = text.lstrip()
     start = len(text) - len(stripped)
     if not stripped.startswith(("!", "/")):
@@ -51,14 +53,14 @@ def completion_context(text):
 
 
 class CompletionModel(QAbstractListModel):
-    def __init__(self, parent=None):
+    def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self.matches = []
+        self.matches: list[Match] = []
 
-    def rowCount(self, parent=None):
+    def rowCount(self, parent: ModelIndex | None = None) -> int:
         return 0 if parent is not None and parent.isValid() else len(self.matches)
 
-    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+    def data(self, index: ModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> str | tuple[int, ...] | None:
         if not index.isValid():
             return None
         value = self.matches[index.row()]
@@ -67,14 +69,14 @@ class CompletionModel(QAbstractListModel):
         if role == Qt.ItemDataRole.UserRole:
             return value.positions
 
-    def replace(self, values):
+    def replace(self, values: list[Match]) -> None:
         self.beginResetModel()
         self.matches = values
         self.endResetModel()
 
 
 class HighlightDelegate(QStyledItemDelegate):
-    def paint(self, painter, option, index):
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: ModelIndex) -> None:
         painter.save()
         if option.state & QStyle.StateFlag.State_Selected:
             painter.fillRect(option.rect, option.palette.highlight())
@@ -90,7 +92,7 @@ class HighlightDelegate(QStyledItemDelegate):
         document.documentLayout().draw(painter, context)
         painter.restore()
 
-    def sizeHint(self, option, index):
+    def sizeHint(self, option: QStyleOptionViewItem, index: ModelIndex) -> QSize:
         return QSize(350, option.fontMetrics.height() + 10)
 
 
@@ -99,10 +101,10 @@ class CommandLine(QLineEdit):
 
     submitted = Signal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.names = Names([], [], [], [])
-        self.history = []
+        self.history: list[str] = []
         self._history_index = 0
         self._draft = ""
         self.popup = QListView(self)
@@ -115,14 +117,14 @@ class CommandLine(QLineEdit):
         self.popup.clicked.connect(lambda index: self._accept(False))
         self.textEdited.connect(self.refresh)
 
-    def set_names(self, names):
+    def set_names(self, names: Names) -> None:
         self.names = names
         self.refresh()
 
-    def popup_items(self):
+    def popup_items(self) -> list[str]:
         return [value.text for value in self.model.matches]
 
-    def refresh(self, *_):
+    def refresh(self, *_: str) -> None:
         kind, query, self._offset = completion_context(self.text())
         candidates = {
             "command": self.names.commands,
@@ -146,7 +148,7 @@ class CommandLine(QLineEdit):
         self.popup.show()
         self.popup.setCurrentIndex(self.model.index(0, 0) if query else QModelIndex())
 
-    def _accept(self, submit=True):
+    def _accept(self, submit: bool = True) -> None:
         value = self.text()
         if self.popup.isVisible() and self.popup.currentIndex().isValid():
             value = value[: self._offset] + self.popup.currentIndex().data()
@@ -165,7 +167,7 @@ class CommandLine(QLineEdit):
         self._history_index = len(self.history)
         self._draft = ""
 
-    def keyPressEvent(self, event):
+    def keyPressEvent(self, event: QKeyEvent) -> None:
         key = event.key()
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self._accept()
@@ -195,6 +197,6 @@ class CommandLine(QLineEdit):
             return
         super().keyPressEvent(event)
 
-    def focusOutEvent(self, event):
+    def focusOutEvent(self, event: QFocusEvent) -> None:
         self.popup.hide()
         super().focusOutEvent(event)

@@ -3,8 +3,9 @@
 import math
 from dataclasses import dataclass, field, fields
 from enum import StrEnum
+from typing import Any, Self
 
-from multiverse_tracker.bot.settings import DEFAULTS
+from multiverse_tracker.bot.settings import DEFAULTS, BkSettings
 
 
 class BkState(StrEnum):
@@ -30,10 +31,10 @@ class SlotRecord:
     # Durable in-flight identity allows reconciliation after a process crash.
     pending_item: int | None = None
     # [finding_player, location] of hints for that item that existed before sending, so they aren't mistaken for it.
-    pending_seen: list = field(default_factory=list)
+    pending_seen: list[list[int]] = field(default_factory=list)
 
     @classmethod
-    def from_dict(cls, raw):
+    def from_dict(cls, raw: Any) -> Self:
         required = {
             "state",
             "hints_used",
@@ -77,7 +78,7 @@ class Observation:
     now: float
 
 
-def step(record, obs, settings=DEFAULTS):
+def step(record: SlotRecord, obs: Observation, settings: BkSettings = DEFAULTS) -> bool:
     elapsed = max(0, obs.now - record.last_tick) if (record.last_tick is not None and record.was_eligible and obs.eligible) else 0
     record.last_tick, record.was_eligible = obs.now, obs.eligible
     if record.state == BkState.cooldown:
@@ -111,7 +112,7 @@ def step(record, obs, settings=DEFAULTS):
     return False
 
 
-def confirm_grant(record, obs):
+def confirm_grant(record: SlotRecord, obs: Observation) -> None:
     if record.state != BkState.grant:
         return
     record.hints_used += 1
@@ -124,21 +125,21 @@ def confirm_grant(record, obs):
     record.state = BkState.cooldown
 
 
-def fail_grant(record, obs, settings=DEFAULTS):
+def fail_grant(record: SlotRecord, obs: Observation, settings: BkSettings = DEFAULTS) -> None:
     record.state = BkState.stuck
     record.retry_after = obs.now + settings.cooldown_minutes * 60
     record.pending_item = None
     record.pending_seen = []
 
 
-def force_grant(record, settings=DEFAULTS):
+def force_grant(record: SlotRecord, settings: BkSettings = DEFAULTS) -> bool:
     if record.hints_used >= settings.max_hints_per_slot or record.state == BkState.grant:
         return False
     record.state = BkState.grant
     return True
 
 
-def reset_cooldown(record, obs):
+def reset_cooldown(record: SlotRecord, obs: Observation) -> None:
     if record.state == BkState.grant:
         return
     record.state = BkState.armed

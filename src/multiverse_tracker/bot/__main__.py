@@ -7,23 +7,25 @@ import os
 import signal
 import sys
 import threading
+from collections.abc import Coroutine, Sequence
 from pathlib import Path
+from typing import Any, TextIO, cast
 
 from multiverse_tracker.bot.runner import BotRunner
 from multiverse_tracker.session import protocol as p
 
 
-async def run_ipc(reader, writer):
+async def run_ipc(reader: TextIO, writer: TextIO) -> None:
     loop = asyncio.get_running_loop()
-    incoming = asyncio.Queue()
-    outgoing = asyncio.Queue()
-    runner = None
-    tasks = set()
+    incoming: asyncio.Queue[str | None] = asyncio.Queue()
+    outgoing: asyncio.Queue[p.Message | None] = asyncio.Queue()
+    runner: BotRunner | None = None
+    tasks: set[asyncio.Task[Any]] = set()
 
-    def emit(event):
+    def emit(event: p.Message) -> None:
         outgoing.put_nowait(event)
 
-    def read():
+    def read() -> None:
         try:
             for line in reader:
                 loop.call_soon_threadsafe(incoming.put_nowait, line)
@@ -34,16 +36,16 @@ async def run_ipc(reader, writer):
             if not loop.is_closed():
                 loop.call_soon_threadsafe(incoming.put_nowait, None)
 
-    async def write():
+    async def write() -> None:
         while (event := await outgoing.get()) is not None:
             await asyncio.to_thread(writer.write, event.to_json() + "\n")
             await asyncio.to_thread(writer.flush)
 
-    def spawn(coroutine):
+    def spawn[T](coroutine: Coroutine[Any, Any, T]) -> None:
         task = asyncio.create_task(coroutine)
         tasks.add(task)
 
-        def done(value):
+        def done(value: asyncio.Task[T]) -> None:
             tasks.discard(value)
             if not value.cancelled() and value.exception():
                 emit(p.BotLog("Bot action failed; check connection and slot."))
@@ -115,12 +117,12 @@ async def run_ipc(reader, writer):
             pass
 
 
-async def run_headless(args, password, writer):
-    def say(text):
+async def run_headless(args: argparse.Namespace, password: str, writer: TextIO) -> int:
+    def say(text: str) -> None:
         writer.write(text + "\n")
         writer.flush()
 
-    def emit(event):
+    def emit(event: p.Message) -> None:
         text = (
             event.line
             if isinstance(event, p.BotLog)
@@ -143,7 +145,7 @@ async def run_headless(args, password, writer):
         worlds_dirs=args.worlds_dir,
     )
 
-    def interrupted():
+    def interrupted() -> None:
         if runner.finished.is_set():
             os._exit(130)
         say("Stopping. A world that is generating has to finish first; interrupt again to quit now.")
@@ -172,7 +174,7 @@ async def run_headless(args, password, writer):
     return 1 if runner.failed else 0
 
 
-def build_parser():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Host-run BK hint bot (no Qt)")
     parser.add_argument("address", nargs="?")
     parser.add_argument("--players-dir", type=Path)
@@ -188,7 +190,7 @@ def build_parser():
     return parser
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int | None:
     parser = build_parser()
     args = parser.parse_args(argv)
     password = None
@@ -208,7 +210,7 @@ def main(argv=None):
             parser.error("Set MVT_ADMIN_PASSWORD or enter an admin password interactively.")
     reader, writer = p.open_pipe()
     try:
-        return asyncio.run(run_ipc(reader, writer)) if args.ipc else asyncio.run(run_headless(args, password, writer))
+        return asyncio.run(run_ipc(reader, writer)) if args.ipc else asyncio.run(run_headless(args, cast(str, password), writer))
     except KeyboardInterrupt:
         return 0
     finally:

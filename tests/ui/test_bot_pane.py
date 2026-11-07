@@ -27,6 +27,7 @@ def test_routing(text, running, target):
     result = route_console_input(text, running)
     assert result.target == target
     if target == "drop":
+        assert result.notice is not None
         assert "secret" not in repr(result) and "secret" not in result.notice
 
 

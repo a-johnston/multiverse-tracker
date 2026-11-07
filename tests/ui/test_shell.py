@@ -19,10 +19,13 @@ class Host(QObject):
         self.sent = []
         self.stopped = False
 
-    def send(self, msg):
+    def send(self, msg: p.Message) -> None:
         self.sent.append(msg)
 
-    def stop(self):
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
         self.stopped = True
 
 

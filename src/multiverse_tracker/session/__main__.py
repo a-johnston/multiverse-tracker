@@ -9,12 +9,17 @@ import logging
 import re
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, TextIO
 
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.runner import LogicRunner
 
+if TYPE_CHECKING:
+    from multiverse_tracker.engine.logic import LogicEngine
+    from multiverse_tracker.session.client import SessionClient
 
-async def serve(reader, writer, players_dir: Path | None) -> int:
+
+async def serve(reader: TextIO, writer: TextIO, players_dir: Path | None) -> int:
     loop = asyncio.get_running_loop()
     incoming: asyncio.Queue[str | None] = asyncio.Queue()
     outgoing: asyncio.Queue[p.Message | None] = asyncio.Queue()
@@ -28,7 +33,7 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
     def emit(message: p.Message) -> None:
         # Also redacts secrets from unexpected server output. Apply before JSON
         # encoding so quoting/non-ASCII passwords cannot evade the replacement.
-        def clean(value):
+        def clean(value: Any) -> Any:
             if isinstance(value, str):
                 return redact(value)
             if isinstance(value, list):
@@ -58,17 +63,17 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
     async def write_lines() -> None:
         while (message := await outgoing.get()) is not None:
 
-            def write():
+            def write() -> None:
                 writer.write(message.to_json() + "\n")
                 writer.flush()
 
             await asyncio.to_thread(write)
 
     class ClientOutput(logging.Handler):
-        def emit(self, record):
+        def emit(self, record: logging.LogRecord) -> None:
             emit(p.Printed([{"text": record.getMessage()}], "client"))
 
-    client = None
+    client: SessionClient | None = None
 
     async def update() -> None:
         if client is not None:
@@ -91,7 +96,7 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
     try:
         emit(p.Status("disconnected", "Preparing Archipelago"))
 
-        def bootstrap():
+        def bootstrap() -> tuple[type[SessionClient], LogicEngine]:
             from multiverse_tracker.ap.bootstrap import (
                 activate,
                 ensure_archipelago,

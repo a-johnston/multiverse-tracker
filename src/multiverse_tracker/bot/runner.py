@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from websockets.exceptions import ConnectionClosed
 
@@ -30,14 +31,17 @@ from multiverse_tracker.bot.policy import (
 )
 from multiverse_tracker.bot.presence import PresenceTracker
 from multiverse_tracker.bot.ranking import rank
-from multiverse_tracker.bot.settings import DEFAULTS
+from multiverse_tracker.bot.settings import DEFAULTS, BkSettings
 from multiverse_tracker.bot.store import BotStateStore, StateError
 from multiverse_tracker.engine.snapshot import ReceivedItem
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.runner import LogicRunner
 
 if TYPE_CHECKING:
+    from NetUtils import NetworkItem
+
     from multiverse_tracker.bot.client import BotSlotClient
+    from multiverse_tracker.engine.logic import LogicEngine
 
 
 @dataclass(frozen=True)
@@ -51,7 +55,7 @@ class SlotView:
     safety_ok: bool
 
 
-def is_eligible(view):
+def is_eligible(view: SlotView) -> bool:
     # Whether the player is connected doesn't matter: a hint helps others fetch what a stuck player needs.
     return (
         not any(
@@ -80,19 +84,21 @@ class Slot:
     team: int | None = None
     number: int | None = None
     logic_failed: bool = False  # the last logic update raised; clears on the next success
-    pending_flags: dict = field(default_factory=dict)  # host choices made before the slot's record could load
+    pending_flags: dict[str, bool] = field(default_factory=dict)  # host choices made before the slot's record could load
 
 
-_grant_context: ContextVar[tuple[Slot, int, tuple, frozenset[int]] | None] = ContextVar("mvt_grant_context", default=None)
+_grant_context: ContextVar[tuple[Slot, int, tuple[NetworkItem, ...], frozenset[int]] | None] = ContextVar(
+    "mvt_grant_context", default=None
+)
 
 
-def _receivers(client):
+def _receivers(client: BotSlotClient) -> set[int | None]:
     """The slot plus its item-link groups. A linked item's hint names the group as its receiver."""
     groups = {number for number, info in client.slot_info.items() if client.slot in info.group_members}
     return {client.slot} | groups
 
 
-def _is_new_hint(client, hint, item, seen):
+def _is_new_hint(client: BotSlotClient, hint: dict[str, Any], item: int | None, seen: list[list[int]]) -> bool:
     return (
         hint["item"] == item
         and hint["receiving_player"] in _receivers(client)
@@ -103,23 +109,23 @@ def _is_new_hint(client, hint, item, seen):
 class BotRunner:
     def __init__(
         self,
-        address,
-        password,
-        players_dir,
-        admin_slot=None,
-        opt_out=frozenset(),
-        store_dir=None,
-        on_event=lambda event: None,
-        settings=DEFAULTS,
-        worlds_dirs=None,
-    ):
+        address: str,
+        password: str,
+        players_dir: Path | str,
+        admin_slot: str | None = None,
+        opt_out: Iterable[str] = frozenset(),
+        store_dir: Path | str | None = None,
+        on_event: Callable[[p.Message], None] = lambda event: None,
+        settings: BkSettings = DEFAULTS,
+        worlds_dirs: Iterable[Path | str] | None = None,
+    ) -> None:
         if not password:
             raise AdminAuthError("An admin password is required.")
         self.address = normalize(address)
         self._password = password
         self.players_dir = Path(players_dir)
         self._admin_explicit = admin_slot is not None
-        self._skipped = set()
+        self._skipped: set[str] = set()
         self._announced = False
         self._slot_total = 0
         self._admin_lines = 0
@@ -131,25 +137,25 @@ class BotRunner:
 
         self.store_dir = Path(store_dir) if store_dir is not None else data_dir() / "bot"
         self.on_event = on_event
-        self.slots = {}
-        self.engine = None
-        self.store = None
-        self.seed = None
+        self.slots: dict[str, Slot] = {}
+        self.engine: LogicEngine | None = None
+        self.store: BotStateStore | None = None
+        self.seed: str | None = None
         self.presence = PresenceTracker("MVTBot")
         self.logic = LogicRunner(self._update_all, on_error=self.fail)
         self.admin_session = AdminSession(self._send_admin, password)
         self.failed = False
         self.running = False
         self.finished = asyncio.Event()
-        self._start_task = None
-        self._tick_task = None
-        self._grants = {}
-        self._published = {}
-        self._next_eligible = {}
-        self._stop_task = None
+        self._start_task: asyncio.Task[Any] | None = None
+        self._tick_task: asyncio.Task[None] | None = None
+        self._grants: dict[str, asyncio.Task[None]] = {}
+        self._published: dict[str, tuple[BkState, int]] = {}
+        self._next_eligible: dict[str, float | None] = {}
+        self._stop_task: asyncio.Task[None] | None = None
 
-    def emit(self, event):
-        def clean(value):
+    def emit(self, event: p.Message) -> None:
+        def clean(value: Any) -> Any:
             if isinstance(value, str):
                 return value.replace(self._password, "[redacted]")
             if isinstance(value, list):
@@ -160,10 +166,10 @@ class BotRunner:
 
         self.on_event(type(event)(**clean(asdict(event))))
 
-    def log(self, text):
+    def log(self, text: object) -> None:
         self.emit(p.BotLog(str(text)))
 
-    def fail(self, error):
+    def fail(self, error: BaseException | str) -> None:
         if self.failed:
             return
         self.failed = True
@@ -177,20 +183,20 @@ class BotRunner:
             return
         self._begin_stop()
 
-    def _slot_failed(self, slot, error):
+    def _slot_failed(self, slot: Slot, error: BaseException) -> None:
         """One world's failure costs that slot its hints, not the whole room's."""
         if not slot.logic_failed and self._stop_task is None:
             self.log(f"{slot.name}: no hints until its logic works again: {error}")
         slot.logic_failed = True
         slot.snapshot = None
 
-    async def start(self):
+    async def start(self) -> None:
         if self.running:
             return
         self._start_task = asyncio.current_task()
         try:
 
-            def bootstrap():
+            def bootstrap() -> tuple[LogicEngine, list[str], type[BotSlotClient], str]:
                 from multiverse_tracker.ap.bootstrap import (
                     activate,
                     ensure_archipelago,
@@ -239,7 +245,7 @@ class BotRunner:
             self.fail(error)
             await self.stop()
 
-    def client_event(self, name, event):
+    def client_event(self, name: str, event: p.Message) -> None:
         slot = self.slots[name]
         if isinstance(event, p.Connected):
             try:
@@ -300,10 +306,10 @@ class BotRunner:
         elif isinstance(event, p.PasswordRequired):
             self.fail("The room requires a connection password; the admin password is not a room password.")
 
-    def server_output(self, name, text, args):
+    def server_output(self, name: str, text: str, args: dict[str, Any]) -> None:
         if name != self.admin_slot:
             return
-        client = self.slots[name].client
+        client = cast("BotSlotClient", self.slots[name].client)
         kind = args.get("type")
         if kind == "Join" and args.get("team") == client.team:
             self.presence.on_join(args["slot"], args.get("tags", []))
@@ -327,9 +333,10 @@ class BotRunner:
             self.admin_session.on_output(text)
             self.emit(p.BotLog(text))
 
-    async def _send_admin(self, text):
+    async def _send_admin(self, text: str) -> None:
         slot = self.slots.get(self.admin_slot)
-        if not slot or not slot.connected or not slot.client.server:
+        admin_client = cast("BotSlotClient", slot.client) if slot else None
+        if not slot or not slot.connected or not admin_client or not admin_client.server:
             raise ConnectionError("Admin slot is disconnected")
         guard = _grant_context.get()
         if guard is not None and text.startswith("!admin /hint "):
@@ -343,9 +350,9 @@ class BotRunner:
                 or not self._observation(target).eligible
             ):
                 raise ConnectionError("Grant cancelled because eligibility or logic inputs changed")
-        await slot.client.send_msgs([{"cmd": "Say", "text": text}])
+        await admin_client.send_msgs([{"cmd": "Say", "text": text}])
 
-    async def admin(self, command):
+    async def admin(self, command: str) -> AdminResult:
         if self.failed:
             return AdminResult(False, "Bot is disabled")
         heard = self._admin_lines
@@ -361,18 +368,18 @@ class BotRunner:
             self.emit(p.BotAdminOutput(result.message))
         return result
 
-    async def _update_all(self):
+    async def _update_all(self) -> None:
         for slot in list(self.slots.values()):
             try:
-                await slot.client.update()
+                await cast("BotSlotClient", slot.client).update()
             except Exception as error:  # noqa: BLE001 — isolate arbitrary world failures to this slot.
                 self._slot_failed(slot, error)
             else:
                 slot.logic_failed = False
 
-    def _view(self, slot):
-        client, record = slot.client, slot.record
-        race = any(s.client.stored_data.get("_read_race_mode") for s in self.slots.values())
+    def _view(self, slot: Slot) -> SlotView:
+        client, record = cast("BotSlotClient", slot.client), slot.record
+        race = any(cast("BotSlotClient", s.client).stored_data.get("_read_race_mode") for s in self.slots.values())
         status_key = f"_read_client_status_{client.team}_{client.slot}"
         ready = (
             slot.connected
@@ -393,32 +400,33 @@ class BotRunner:
             bool(ready and slot.safety_ok and not slot.logic_failed),
         )
 
-    def _observation(self, slot):
+    def _observation(self, slot: Slot) -> Observation:
         return Observation(
             slot.snapshot.counts["stuck"] if slot.snapshot else 0,
-            len(slot.client.checked_locations),
+            len(cast("BotSlotClient", slot.client).checked_locations),
             is_eligible(self._view(slot)),
             time.time(),
         )
 
-    def _save(self, slot):
+    def _save(self, slot: Slot) -> None:
         if self.store and self.store._lock is not None and slot.number is not None:
             try:
-                self.store.save(slot.team, slot.number, slot.record)
+                self.store.save(cast(int, slot.team), slot.number, slot.record)
             except OSError as error:
                 raise StateError("Bot state could not be saved.") from error
 
-    async def _ticks(self):
+    async def _ticks(self) -> None:
         try:
             while self.running and not self.failed:
                 for slot in list(self.slots.values()):
                     obs = self._observation(slot)
                     if slot.record.state == BkState.grant and slot.name not in self._grants and slot.connected:
-                        hints = slot.client.stored_data.get(slot.client.hint_key)
+                        client = cast("BotSlotClient", slot.client)
+                        hints = client.stored_data.get(client.hint_key)
                         if hints is not None:
                             if any(
                                 _is_new_hint(
-                                    slot.client,
+                                    client,
                                     h,
                                     slot.record.pending_item,
                                     slot.record.pending_seen,
@@ -440,13 +448,13 @@ class BotRunner:
         except Exception as error:  # noqa: BLE001 — background policy failures must disable grants safely.
             self.fail(error)
 
-    def _schedule(self, slot, force):
+    def _schedule(self, slot: Slot, force: bool) -> asyncio.Task[None]:
         if slot.name in self._grants:
             return self._grants[slot.name]
         task = asyncio.create_task(self._grant(slot, force), name="BK grant")
         self._grants[slot.name] = task
 
-        def done(finished):
+        def done(finished: asyncio.Task[None]) -> None:
             self._grants.pop(slot.name, None)
             error = None if finished.cancelled() else finished.exception()
             if isinstance(error, StateError):
@@ -457,7 +465,7 @@ class BotRunner:
         task.add_done_callback(done)
         return task
 
-    async def grant_now(self, name):
+    async def grant_now(self, name: str) -> None:
         slot = self.slots[name]
         if self._observation(slot).eligible and force_grant(slot.record, self.settings):
             try:
@@ -470,8 +478,8 @@ class BotRunner:
         else:
             self.log(f"{name}: grant now blocked by safety, policy cap, or an active grant.")
 
-    async def _grant(self, slot, force):
-        client, record = slot.client, slot.record
+    async def _grant(self, slot: Slot, force: bool) -> None:
+        client, record = cast("BotSlotClient", slot.client), slot.record
         try:
             await client.update()
             obs = self._observation(slot)
@@ -487,7 +495,7 @@ class BotRunner:
             missing = set(client.missing_locations)
             candidates = await self.logic.run(
                 rank,
-                self.engine,
+                cast("LogicEngine", self.engine),
                 slot.name,
                 items,
                 missing,
@@ -546,7 +554,7 @@ class BotRunner:
         finally:
             self._save(slot)
 
-    async def _publish(self, slot, obs):
+    async def _publish(self, slot: Slot, obs: Observation) -> None:
         if not slot.connected or not self.store or self.failed:
             return
         r = slot.record
@@ -571,11 +579,12 @@ class BotRunner:
             "cap": self.settings.max_hints_per_slot,
             "next_eligible_at": next_at,
         }
-        await slot.client.send_msgs(
+        client = cast("BotSlotClient", slot.client)
+        await client.send_msgs(
             [
                 {
                     "cmd": "Set",
-                    "key": slot.client.bk_key,
+                    "key": client.bk_key,
                     "default": None,
                     "want_reply": False,
                     "operations": [{"operation": "replace", "value": value}],
@@ -584,7 +593,7 @@ class BotRunner:
         )
         self._published[slot.name] = (state, r.hints_used)
 
-    def rows(self):
+    def rows(self) -> list[dict[str, Any]]:
         return [
             {
                 "name": slot.name,
@@ -594,7 +603,7 @@ class BotRunner:
                 "hints_used": slot.record.hints_used,
                 "cap": self.settings.max_hints_per_slot,
                 "next_eligible_at": self._next_eligible.get(slot.name),
-                "presence": "connected" if self.presence.is_present(slot.client.slot) else "not seen",
+                "presence": "connected" if self.presence.is_present(cast("BotSlotClient", slot.client).slot) else "not seen",
                 "connected": slot.connected,
                 "paused": slot.record.paused,
                 "opted_out": slot.record.opted_out or slot.name in self.opt_out,
@@ -602,7 +611,7 @@ class BotRunner:
             for slot in self.slots.values()
         ]
 
-    def _set_flag(self, name, flag, value):
+    def _set_flag(self, name: str, flag: Literal["paused", "opted_out"], value: bool) -> None:
         slot = self.slots[name]
         setattr(slot.record, flag, value)
         slot.record.was_eligible = False
@@ -611,27 +620,27 @@ class BotRunner:
         self._save(slot)
         self.emit(p.BotSlots(self.rows()))
 
-    def set_paused(self, name, value):
+    def set_paused(self, name: str, value: bool) -> None:
         self._set_flag(name, "paused", value)
 
-    def set_opted_out(self, name, value):
+    def set_opted_out(self, name: str, value: bool) -> None:
         self._set_flag(name, "opted_out", value)
 
-    def reset_cooldown(self, name):
+    def reset_cooldown(self, name: str) -> None:
         slot = self.slots[name]
         reset_cooldown(slot.record, self._observation(slot))
         self._save(slot)
         self.emit(p.BotSlots(self.rows()))
 
-    def _begin_stop(self):
+    def _begin_stop(self) -> asyncio.Task[None]:
         if self._stop_task is None:
             self._stop_task = asyncio.create_task(self._shutdown(), name="BK stop")
         return self._stop_task
 
-    async def stop(self):
+    async def stop(self) -> None:
         await asyncio.shield(self._begin_stop())
 
-    async def _shutdown(self):
+    async def _shutdown(self) -> None:
         self.running = False
         if self._start_task and self._start_task is not asyncio.current_task() and not self._start_task.done():
             self._start_task.cancel()
@@ -648,7 +657,7 @@ class BotRunner:
                 self._save(slot)
             except StateError as error:
                 self.log(f"{slot.name}: {error}")
-            await slot.client.shutdown()
+            await cast("BotSlotClient", slot.client).shutdown()
         await self.logic.close()
         if self.store:
             self.store.release()

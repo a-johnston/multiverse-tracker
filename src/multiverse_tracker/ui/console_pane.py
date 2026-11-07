@@ -2,6 +2,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QTextEdit, QVBoxLayout, QWidget
 
+from multiverse_tracker.session.protocol import Printed
 from multiverse_tracker.ui.command_line import CommandLine
 from multiverse_tracker.ui.models import PALETTE
 
@@ -9,7 +10,7 @@ from multiverse_tracker.ui.models import PALETTE
 class ConsolePane(QWidget):
     submitted = Signal(str)
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         layout = QVBoxLayout(self)
         self.view = QTextEdit()
@@ -20,7 +21,7 @@ class ConsolePane(QWidget):
         layout.addWidget(self.view)
         layout.addWidget(self.line)
 
-    def append(self, msg):
+    def append(self, msg: Printed) -> None:
         bar = self.view.verticalScrollBar()
         old = bar.value()
         bottom = old >= bar.maximum() - 2

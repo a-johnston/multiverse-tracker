@@ -2,12 +2,13 @@
 
 import argparse
 import sys
+from collections.abc import Sequence
 from urllib.parse import unquote, urlsplit
 
 from multiverse_tracker.address import normalize
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int | None:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "bot":
         from multiverse_tracker.bot.__main__ import main as bot_main

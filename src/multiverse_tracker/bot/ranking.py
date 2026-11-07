@@ -1,7 +1,17 @@
 """Hint ranking is independent of networking and policy; revise it here."""
 
+from __future__ import annotations
+
 from collections import Counter
+from collections.abc import Iterable
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from multiverse_tracker.engine.snapshot import ReceivedItem
+
+if TYPE_CHECKING:
+    from multiverse_tracker.engine.logic import LogicEngine
 
 
 @dataclass(frozen=True)
@@ -11,11 +21,19 @@ class Ranked:
     unlock: int
     necessity: int
 
-    def reason(self):
+    def reason(self) -> str:
         return f"{self.name}: unlock {self.unlock}, necessity {self.necessity}"
 
 
-def rank(engine, slot_name, items, missing, open_hint_item_ids, *, count_excluded=False):
+def rank(
+    engine: LogicEngine,
+    slot_name: str,
+    items: Iterable[ReceivedItem],
+    missing: AbstractSet[int],
+    open_hint_item_ids: AbstractSet[int],
+    *,
+    count_excluded: bool = False,
+) -> list[Ranked]:
     items = list(items)
     received = Counter(item.item for item in items)
     pool = engine.progression_pool(slot_name)
@@ -30,7 +48,7 @@ def rank(engine, slot_name, items, missing, open_hint_item_ids, *, count_exclude
     candidates = {name: code for code, name in remaining}
     all_names = [name for _, name in remaining]
 
-    def count(extra=(), without=()):
+    def count(extra: Iterable[str] = (), without: Iterable[str] = ()) -> int:
         return engine.count_with(
             slot_name,
             items,

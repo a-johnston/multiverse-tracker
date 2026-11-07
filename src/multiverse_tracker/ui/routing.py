@@ -13,7 +13,7 @@ class Route:
     notice: str | None = None
 
 
-def route_console_input(text, bot_running):
+def route_console_input(text: str, bot_running: bool) -> Route:
     match = re.match(r"^\s*!admin\b\s*(.*)", text, re.IGNORECASE | re.DOTALL)
     if not bot_running or not match:
         return Route("session", text)

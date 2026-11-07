@@ -1,7 +1,10 @@
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QComboBox, QStyledItemDelegate, QVBoxLayout, QWidget
+from typing import Any, cast
 
-from multiverse_tracker.ui.models import RowsModel, refresh, table
+from PySide6.QtCore import QAbstractItemModel, Qt, Signal
+from PySide6.QtWidgets import QComboBox, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget
+
+from multiverse_tracker.session.protocol import Hints
+from multiverse_tracker.ui.models import ModelIndex, RowsModel, refresh, table
 
 PRIORITIES = {
     0: "Unspecified",
@@ -15,18 +18,18 @@ PRIORITIES = {
 class HintModel(RowsModel):
     priority_changed = Signal(int, int, int)
 
-    def flags(self, index):
+    def flags(self, index: ModelIndex) -> Qt.ItemFlag:
         result = super().flags(index)
         if index.isValid() and index.column() == 5 and not self.rows[index.row()].get("found"):
             result |= Qt.ItemFlag.ItemIsEditable
         return result
 
-    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+    def data(self, index: ModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if index.isValid() and index.column() == 5 and role == Qt.ItemDataRole.DisplayRole:
             return PRIORITIES.get(self.rows[index.row()].get("status", 0), "Unknown")
         return super().data(index, role)
 
-    def setData(self, index, value, role=Qt.ItemDataRole.EditRole):
+    def setData(self, index: ModelIndex, value: Any, role: int = Qt.ItemDataRole.EditRole) -> bool:
         if not index.isValid() or index.column() != 5 or value not in PRIORITIES:
             return False
         row = self.rows[index.row()]
@@ -37,24 +40,25 @@ class HintModel(RowsModel):
 
 
 class PriorityDelegate(QStyledItemDelegate):
-    def createEditor(self, parent, option, index):
+    def createEditor(self, parent: QWidget, option: QStyleOptionViewItem, index: ModelIndex) -> QComboBox:
         editor = QComboBox(parent)
         for code, label in PRIORITIES.items():
             if code != 40:
                 editor.addItem(label, code)
         return editor
 
-    def setEditorData(self, editor, index):
-        editor.setCurrentIndex(editor.findData(index.data(Qt.ItemDataRole.EditRole)))
+    def setEditorData(self, editor: QWidget, index: ModelIndex) -> None:
+        combo = cast(QComboBox, editor)
+        combo.setCurrentIndex(combo.findData(index.data(Qt.ItemDataRole.EditRole)))
 
-    def setModelData(self, editor, model, index):
-        model.setData(index, editor.currentData())
+    def setModelData(self, editor: QWidget, model: QAbstractItemModel, index: ModelIndex) -> None:
+        model.setData(index, cast(QComboBox, editor).currentData())
 
 
 class HintsPane(QWidget):
     status_changed = Signal(int, int, int)
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.model = HintModel(
             [
@@ -73,7 +77,7 @@ class HintsPane(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.view)
 
-    def apply(self, msg):
+    def apply(self, msg: Hints) -> None:
         refresh(
             self.view,
             self.model,

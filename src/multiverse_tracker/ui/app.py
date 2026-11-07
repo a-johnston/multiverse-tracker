@@ -1,4 +1,5 @@
 import sys
+from typing import cast
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor, QPalette
@@ -9,7 +10,7 @@ from multiverse_tracker.ui.main_window import MainWindow
 from multiverse_tracker.ui.session_host import SessionHost
 
 
-def apply_theme(app):
+def apply_theme(app: QApplication) -> None:
     """One dark look everywhere, because the tracker's group colors are only readable on dark."""
     app.setStyle("Fusion")
     palette = QPalette()
@@ -32,8 +33,8 @@ def apply_theme(app):
     app.setPalette(palette)
 
 
-def run(address=None, name=None, password=None):
-    app = QApplication.instance() or QApplication(sys.argv)
+def run(address: str | None = None, name: str | None = None, password: str | None = None) -> int:
+    app = cast(QApplication, QApplication.instance() or QApplication(sys.argv))
     apply_theme(app)
     host = SessionHost()
     window = MainWindow(host, data_dir() / "settings.json")

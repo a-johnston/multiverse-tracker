@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Compare a quiet tracker snapshot with a saved Universal Tracker --list set."""
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import json
@@ -8,10 +10,17 @@ import os
 import re
 import sys
 import tempfile
+from collections.abc import Collection, Iterable, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, TextIO
+
+if TYPE_CHECKING:
+    from multiverse_tracker.engine.logic import LogicEngine
+    from multiverse_tracker.session.client import SessionClient
+    from multiverse_tracker.session.protocol import SnapshotMsg
 
 
-def parse_ut_output(text, format="both"):
+def parse_ut_output(text: str, format: str = "both") -> set[str]:
     text = re.sub(r"\x1b\[[0-9;]*m", "", text).lstrip("\ufeff").strip()
     if text.startswith("["):
         try:
@@ -33,7 +42,7 @@ def parse_ut_output(text, format="both"):
     return result
 
 
-def our_names(entries, format="both", exclude_glitched=False):
+def our_names(entries: Iterable[dict[str, Any]], format: str = "both", exclude_glitched: bool = False) -> set[str]:
     """Our equivalent of upstream's --list, which prints every group except unconnected."""
     rows = [
         row for row in entries if row["group"] != "unconnected" and not (exclude_glitched and row["group"].endswith("glitched"))
@@ -41,7 +50,7 @@ def our_names(entries, format="both", exclude_glitched=False):
     return {row["name"] if format == "location" else row["region"] + " | " + row["name"] for row in rows}
 
 
-def compare(ours, upstream, stream=None):
+def compare(ours: Collection[str], upstream: Collection[str], stream: TextIO | None = None) -> int:
     stream = stream or sys.stdout
     only_ours, only_ut = set(ours) - set(upstream), set(upstream) - set(ours)
     if not only_ours and not only_ut:
@@ -56,21 +65,21 @@ def compare(ours, upstream, stream=None):
     return 1
 
 
-async def collect(args):
+async def collect(args: argparse.Namespace) -> SnapshotMsg:
     from multiverse_tracker.session import protocol as p
     from multiverse_tracker.session.runner import LogicRunner
 
-    queue = asyncio.Queue()
-    client = None
+    queue: asyncio.Queue[p.Message] = asyncio.Queue()
+    client: SessionClient | None = None
 
-    async def update():
+    async def update() -> None:
         if client:
             await client.update()
 
     worker = LogicRunner(update, on_error=lambda error: queue.put_nowait(p.Problem("logic", str(error))))
     try:
 
-        def bootstrap():
+        def bootstrap() -> tuple[type[SessionClient], LogicEngine]:
             from multiverse_tracker.ap.bootstrap import (
                 activate,
                 ensure_archipelago,
@@ -126,7 +135,7 @@ async def collect(args):
         await worker.close()
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ours-yamls", type=Path, required=True)
     parser.add_argument("--ut-output", type=Path, required=True)

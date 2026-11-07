@@ -5,7 +5,7 @@ import signal
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar, cast
 from unittest.mock import Mock
 
 import pytest
@@ -20,6 +20,9 @@ from multiverse_tracker.bot.runner import BotRunner, Slot, SlotView, is_eligible
 from multiverse_tracker.bot.settings import BkSettings
 from multiverse_tracker.paths import HOME_ENV
 from multiverse_tracker.session import protocol as p
+
+if TYPE_CHECKING:
+    from multiverse_tracker.bot.client import BotSlotClient
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 
@@ -304,8 +307,8 @@ async def test_unicode_name_with_spaces_gets_real_admin_hint(ap_home, tmp_path, 
 def _admin_output_runner(events):
     runner = BotRunner("127.0.0.1:1", "hunter2", "/players", "Alice", set(), "/state", events.append)
     client = SimpleNamespace(team=0, slot=1)
-    runner.slots["Alice"] = SimpleNamespace(client=client)
-    runner.slots["Bob"] = SimpleNamespace(client=SimpleNamespace(team=0, slot=2))
+    runner.slots["Alice"] = Slot("Alice", client=cast("BotSlotClient", client))
+    runner.slots["Bob"] = Slot("Bob", client=cast("BotSlotClient", SimpleNamespace(team=0, slot=2)))
     return runner
 
 

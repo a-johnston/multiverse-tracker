@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from CommonClient import ClientCommandProcessor
@@ -13,6 +14,7 @@ from multiverse_tracker.engine.snapshot import ReceivedItem
 from multiverse_tracker.session.protocol import Printed
 
 if TYPE_CHECKING:
+    from multiverse_tracker.engine.logic import LogicEngine
     from multiverse_tracker.session.client import SessionClient
 
 
@@ -22,10 +24,15 @@ class TrackerCommands(ClientCommandProcessor):
     def __init__(self, ctx: SessionClient) -> None:
         super().__init__(ctx)
 
-    def output(self, text):
+    def output(self, text: object) -> None:
         self.ctx.emit(Printed([{"text": str(text)}], "client"))
 
-    def _run(self, operation, *, race_guard=True):
+    def _run(
+        self,
+        operation: Callable[[LogicEngine, str, list[ReceivedItem]], explain.Messages],
+        *,
+        race_guard: bool = True,
+    ) -> None:
         ctx, epoch = self.ctx, self.ctx._epoch
         if not ctx._loaded:
             self.output("Game not yet loaded. Check world/YAML diagnostics.")
@@ -36,7 +43,7 @@ class TrackerCommands(ClientCommandProcessor):
         items = [ReceivedItem(*item) for item in ctx.items_received]
         name, manual = ctx._slot_name, tuple(ctx.manual)
 
-        def work():
+        def work() -> explain.Messages:
             world = ctx.engine.world(name)
             extras = [
                 ReceivedItem(world.item_name_to_id[n], -1, -1, 1)
@@ -45,7 +52,7 @@ class TrackerCommands(ClientCommandProcessor):
             ]
             return operation(ctx.engine, name, items + extras)
 
-        async def run():
+        async def run() -> None:
             result = await ctx.runner.run(work)
             if epoch != ctx._epoch or (race_guard and ctx.stored_data.get("_read_race_mode")):
                 return
@@ -55,10 +62,10 @@ class TrackerCommands(ClientCommandProcessor):
         ctx.spawn(run())
 
     @mark_raw
-    def _cmd_inventory(self, filter_text=""):
+    def _cmd_inventory(self, filter_text: str = "") -> None:
         """List received items (optionally filtered)."""
 
-        def inventory(engine, slot, items):
+        def inventory(engine: LogicEngine, slot: str, items: list[ReceivedItem]) -> explain.Messages:
             world = engine.world(slot)
             counts = Counter(world.item_id_to_name[i.item] for i in items if i.item > 0)
             return explain.text("Inventory:") + [
@@ -68,10 +75,10 @@ class TrackerCommands(ClientCommandProcessor):
         self._run(inventory)
 
     @mark_raw
-    def _cmd_prog_inventory(self, filter_text=""):
+    def _cmd_prog_inventory(self, filter_text: str = "") -> None:
         """List progression items."""
 
-        def inventory(engine, slot, items):
+        def inventory(engine: LogicEngine, slot: str, items: list[ReceivedItem]) -> explain.Messages:
             state = engine.collection_state(slot, items)
             world = engine.world(slot)
             return explain.text(
@@ -84,17 +91,17 @@ class TrackerCommands(ClientCommandProcessor):
         self._run(inventory)
 
     @mark_raw
-    def _cmd_event_inventory(self, filter_text=""):
+    def _cmd_event_inventory(self, filter_text: str = "") -> None:
         """List collected event items."""
         self._events(filter_text, False)
 
     @mark_raw
-    def _cmd_event_locations(self, filter_text=""):
+    def _cmd_event_locations(self, filter_text: str = "") -> None:
         """List reached event locations."""
         self._events(filter_text, True)
 
-    def _events(self, filter_text, locations):
-        def events(engine, slot, items):
+    def _events(self, filter_text: str, locations: bool) -> None:
+        def events(engine: LogicEngine, slot: str, items: list[ReceivedItem]) -> explain.Messages:
             world = engine.world(slot)
             state = engine.collection_state(slot, items)
             names = [
@@ -107,7 +114,7 @@ class TrackerCommands(ClientCommandProcessor):
         self._run(events)
 
     @mark_raw
-    def _cmd_manually_collect(self, item_name=""):
+    def _cmd_manually_collect(self, item_name: str = "") -> None:
         """Add a manual item without altering received items."""
         ctx = self.ctx
         if ctx.game is None:
@@ -120,23 +127,23 @@ class TrackerCommands(ClientCommandProcessor):
         ctx.persist_seed_data()
         ctx.runner.request_update()
 
-    def _cmd_reset_manually_collect(self):
+    def _cmd_reset_manually_collect(self) -> None:
         """Clear manual items."""
         self.ctx.manual.clear()
         self.ctx.persist_seed_data()
         self.ctx.runner.request_update()
 
     @mark_raw
-    def _cmd_ignore(self, location_name=""):
+    def _cmd_ignore(self, location_name: str = "") -> None:
         """Hide a location from Checks."""
         self._ignore(location_name, True)
 
     @mark_raw
-    def _cmd_unignore(self, location_name=""):
+    def _cmd_unignore(self, location_name: str = "") -> None:
         """Restore a hidden location."""
         self._ignore(location_name, False)
 
-    def _ignore(self, name, value):
+    def _ignore(self, name: str, value: bool) -> None:
         ctx = self.ctx
         if ctx.game is None:
             self.output("Game not yet loaded. Check world/YAML diagnostics.")
@@ -152,47 +159,47 @@ class TrackerCommands(ClientCommandProcessor):
         ctx.persist_seed_data()
         ctx.runner.request_update()
 
-    def _cmd_ignore_all(self):
+    def _cmd_ignore_all(self) -> None:
         """Hide every currently in-logic location."""
         if self.ctx._snapshot:
             self.ctx.ignored.update(self.ctx._snapshot.in_logic_ids)
             self.ctx.persist_seed_data()
             self.ctx.runner.request_update()
 
-    def _cmd_list_ignored(self):
+    def _cmd_list_ignored(self) -> None:
         """List hidden locations."""
         self.output(
             "\n".join(self.ctx.location_names.lookup_in_game(i) for i in sorted(self.ctx.ignored)) or "No ignored locations"
         )
 
-    def _cmd_reset_ignored(self):
+    def _cmd_reset_ignored(self) -> None:
         """Restore all hidden locations."""
         self.ctx.ignored.clear()
         self.ctx.persist_seed_data()
         self.ctx.runner.request_update()
 
     @mark_raw
-    def _cmd_explain(self, name=""):
+    def _cmd_explain(self, name: str = "") -> None:
         """Explain a location or region rule."""
         self._run(lambda e, s, i: explain.explain(e, s, name, i))
 
     @mark_raw
-    def _cmd_explain_more(self, name=""):
+    def _cmd_explain_more(self, name: str = "") -> None:
         """Expand an explanation supported by the world."""
         self._run(lambda e, s, i: explain.explain_more(e, s, name, i))
 
     @mark_raw
-    def _cmd_get_logical_path(self, name=""):
+    def _cmd_get_logical_path(self, name: str = "") -> None:
         """Print the logical route to a location, entrance or region."""
         self._run(lambda e, s, i: explain.logical_path(e, s, name, i))
 
-    def _cmd_debug_info(self):
+    def _cmd_debug_info(self) -> None:
         """Print world/version/checksum and generation errors, even when loading failed."""
         ctx = self.ctx
         name, loaded = ctx._slot_name, ctx._loaded
         problem = ctx.load_problem
 
-        def debug():
+        def debug() -> str:
             import worlds
 
             lines = [
@@ -212,7 +219,7 @@ class TrackerCommands(ClientCommandProcessor):
         if problem and problem.message:
             self.output(problem.message)
 
-        async def run():
+        async def run() -> None:
             self.output(await ctx.runner.run(debug))
 
         ctx.spawn(run())

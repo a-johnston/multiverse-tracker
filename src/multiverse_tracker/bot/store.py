@@ -5,6 +5,7 @@ import json
 import os
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any, BinaryIO
 
 from multiverse_tracker.bot.policy import SlotRecord
 from multiverse_tracker.storage import atomic_json
@@ -19,14 +20,14 @@ class StateError(Exception):
 
 
 class BotStateStore:
-    def __init__(self, dir: Path, seed: str):
+    def __init__(self, dir: Path, seed: str) -> None:
         self.dir = Path(dir)
         key = hashlib.sha256(seed.encode()).hexdigest()
         self.path = self.dir / (key + ".json")
         self.lock_path = self.dir / (key + ".lock")
-        self._lock = None
+        self._lock: BinaryIO | None = None
 
-    def acquire(self):
+    def acquire(self) -> None:
         if self._lock is not None:
             raise AlreadyRunning("This bot already owns the room lock.")
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -53,7 +54,7 @@ class BotStateStore:
         stream.flush()
         self._lock = stream
 
-    def release(self):
+    def release(self) -> None:
         if self._lock:
             if os.name == "nt":
                 import msvcrt
@@ -65,7 +66,7 @@ class BotStateStore:
         # Keep the inode: unlinking would let two processes lock different files.
         # A dead process releases its kernel lock, so a stale PID never blocks.
 
-    def _read(self):
+    def _read(self) -> dict[str, Any]:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
@@ -76,7 +77,7 @@ class BotStateStore:
         except (OSError, TypeError, ValueError) as exc:
             raise StateError("Bot state is unreadable; refusing to reset hint limits. Restore the state file.") from exc
 
-    def load(self, team, slot):
+    def load(self, team: int, slot: int) -> SlotRecord:
         raw = self._read().get(f"{team}:{slot}")
         if raw is None:
             return SlotRecord()
@@ -88,7 +89,7 @@ class BotStateStore:
         record.was_eligible = False  # no credit for downtime
         return record
 
-    def save(self, team, slot, record):
+    def save(self, team: int, slot: int, record: SlotRecord) -> None:
         raw = self._read()
         raw[f"{team}:{slot}"] = asdict(record)
         atomic_json(self.path, raw)

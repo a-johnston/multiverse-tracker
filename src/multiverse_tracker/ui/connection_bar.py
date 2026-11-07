@@ -8,7 +8,7 @@ class ConnectionBar(QWidget):
     connect_requested = Signal(str, str)
     disconnect_requested = Signal()
 
-    def __init__(self, parent=None):
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.address = QLineEdit()
         self.address.setPlaceholderText("archipelago.gg:port")
@@ -28,13 +28,13 @@ class ConnectionBar(QWidget):
         self.button.clicked.connect(self.connect_clicked)
         self._before_edit = ""
 
-    def _remember(self, value):
+    def _remember(self, value: str) -> None:
         self._previous, self._before_edit = (
             self._before_edit if hasattr(self, "_before_edit") else "",
             value,
         )
 
-    def _edited(self, value):
+    def _edited(self, value: str) -> None:
         # textChanged precedes textEdited, and _previous is the pre-edit text.
         before, after = self._previous, value
         while before and after and before[0] == after[0]:
@@ -47,12 +47,12 @@ class ConnectionBar(QWidget):
             except InvalidAddress:
                 pass
 
-    def _enter(self):
+    def _enter(self) -> None:
         # Enter connects. Only the button may disconnect.
         if not self.connected:
             self.connect_clicked()
 
-    def connect_clicked(self):
+    def connect_clicked(self) -> None:
         if self.connected:
             self.disconnect_requested.emit()
             return
@@ -67,6 +67,6 @@ class ConnectionBar(QWidget):
         self.address.setText(address)
         self.connect_requested.emit(address, self.name.text())
 
-    def set_connected(self, value):
+    def set_connected(self, value: bool) -> None:
         self.connected = value
         self.button.setText("Disconnect" if value else "Connect")

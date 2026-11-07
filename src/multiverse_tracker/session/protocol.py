@@ -13,7 +13,7 @@ import types
 from dataclasses import asdict, dataclass, field
 from functools import cache
 from io import TextIOWrapper
-from typing import ClassVar, Literal, TextIO, get_args, get_origin, get_type_hints
+from typing import Any, ClassVar, Literal, TextIO, get_args, get_origin, get_type_hints
 
 
 class ProtocolError(ValueError):
@@ -21,11 +21,11 @@ class ProtocolError(ValueError):
 
 
 @cache
-def _field_types(message_type: type) -> dict:
+def _field_types(message_type: type[Message]) -> dict[str, Any]:
     return get_type_hints(message_type)
 
 
-def _valid(value, annotation) -> bool:
+def _valid(value: object, annotation: Any) -> bool:
     origin = get_origin(annotation)
     args = get_args(annotation)
     if origin is types.UnionType:

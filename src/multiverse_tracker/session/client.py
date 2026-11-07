@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import asdict
-from typing import ClassVar
+from typing import Any, ClassVar, cast
 
 from CommonClient import CommonContext, server_loop
 from NetUtils import HintStatus
@@ -69,8 +69,8 @@ class SessionClient(CommonContext):
         self._entrance_keys: tuple[str, ...] = ()
         # Captured per generation and accessed only by the logic worker. Some
         # entrance hooks append edges and must not run again for every item.
-        self._applied_entrances: dict = {}
-        self._tasks: set[asyncio.Task] = set()
+        self._applied_entrances: dict[str, Any] = {}
+        self._tasks: set[asyncio.Task[Any]] = set()
         self._last_names: p.Names | None = None
         self._snapshot: Snapshot | None = None
         self.load_problem: LoadResult | None = None
@@ -92,11 +92,11 @@ class SessionClient(CommonContext):
     def current_reconnect_delay(self, value: int) -> None:
         self._reconnect_delay = min(value, MAX_RECONNECT_SECONDS)
 
-    def spawn(self, coroutine) -> asyncio.Task:
+    def spawn[T](self, coroutine: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
         task = asyncio.create_task(coroutine)
         self._tasks.add(task)
 
-        def done(finished):
+        def done(finished: asyncio.Task[T]) -> None:
             self._tasks.discard(finished)
             if not finished.cancelled() and (error := finished.exception()) is not None:
                 self.logic_error(error)
@@ -104,7 +104,7 @@ class SessionClient(CommonContext):
         task.add_done_callback(done)
         return task
 
-    def logic_error(self, error: Exception) -> None:
+    def logic_error(self, error: BaseException) -> None:
         self.emit(p.Problem("logic_error", f"Logic update failed: {error}"))
 
     async def connect_to(self, address: str, name: str, password: str) -> None:
@@ -193,10 +193,10 @@ class SessionClient(CommonContext):
         self.emit(p.Problem("invalid_game", "The room rejected the requested game."))
         self.spawn(self.disconnect())
 
-    def on_print(self, args: dict) -> None:
+    def on_print(self, args: dict[str, Any]) -> None:
         self.emit(p.Printed([{"text": args["text"]}], "server"))
 
-    def on_print_json(self, args: dict) -> None:
+    def on_print_json(self, args: dict[str, Any]) -> None:
         # Resolve ids here: the UI must not import AP or the full data package.
         parts = copy.deepcopy(args["data"])
         for part in parts:
@@ -204,7 +204,7 @@ class SessionClient(CommonContext):
             part["type"] = "text"
         self.emit(p.Printed(parts, args.get("type", "server")))
 
-    def on_package(self, cmd: str, args: dict) -> None:
+    def on_package(self, cmd: str, args: dict[str, Any]) -> None:
         if cmd == "Connected":
             # CommonClient sets the full identity before dispatching this package.
             assert self.slot is not None and self.team is not None
@@ -266,7 +266,7 @@ class SessionClient(CommonContext):
         return f"mvt_bk_{self.team}_{self.slot}"
 
     @property
-    def bk_status(self) -> dict | None:
+    def bk_status(self) -> dict[str, Any] | None:
         # This key is display-only, writable by any client, not trusted state.
         value = self.stored_data.get(self.bk_key) if self.watch_bk else None
         return value if isinstance(value, dict) else None
@@ -275,8 +275,17 @@ class SessionClient(CommonContext):
     def hint_key(self) -> str:
         return f"_read_hints_{self.team}_{self.slot}"
 
-    async def _load(self, epoch, name, game, slot_data, locations, slot, team) -> None:
-        def load():
+    async def _load(
+        self,
+        epoch: int,
+        name: str,
+        game: str,
+        slot_data: dict[str, Any],
+        locations: set[int],
+        slot: int,
+        team: int,
+    ) -> None:
+        def load() -> tuple[LoadResult, tuple[str, ...]]:
             result = self.engine.load_slot(name, game, slot_data, locations, slot_number=slot)
             keys = ()
             if result.problem is None:
@@ -329,7 +338,7 @@ class SessionClient(CommonContext):
         counts = self._counts()
         applied = self._applied_entrances
 
-        def evaluate():
+        def evaluate() -> Snapshot:
             for key, value in entrances:
                 if key not in applied or applied[key] != value:
                     original = copy.deepcopy(value)
@@ -412,7 +421,7 @@ class SessionClient(CommonContext):
         if self.slot is not None and self.server_seed_name:
             self.seed_store.save(
                 self.server_seed_name,
-                self.team,
+                cast(int, self.team),
                 self.slot,
                 SeedData(self.ignored, self.manual),
             )

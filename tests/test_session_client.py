@@ -1,5 +1,6 @@
 import asyncio
 import threading
+from typing import cast
 
 import pytest
 
@@ -69,6 +70,7 @@ async def test_bot_tags_do_not_leak_into_session_clients(client):
     from types import SimpleNamespace
 
     from multiverse_tracker.bot.client import BotSlotClient
+    from multiverse_tracker.bot.runner import BotRunner
     from multiverse_tracker.bot.settings import BkSettings
 
     ctx, engine, _ = client
@@ -78,7 +80,7 @@ async def test_bot_tags_do_not_leak_into_session_clients(client):
         settings=BkSettings(),
         client_event=lambda name, message: None,
     )
-    bot = BotSlotClient(owner, "Alice")
+    bot = BotSlotClient(cast(BotRunner, owner), "Alice")
     try:
         assert ctx.tags == {"AP", "Tracker"}
         assert bot.tags == {"AP", "Tracker", "MVTBot"}

@@ -3,20 +3,41 @@
 All entry points run on the logic worker and return lists of JSON-part messages.
 """
 
+from __future__ import annotations
+
+from collections.abc import Iterable
 from itertools import zip_longest
+from typing import TYPE_CHECKING, Any, Protocol, cast
+
+from multiverse_tracker.engine.snapshot import ReceivedItem
+
+if TYPE_CHECKING:
+    from BaseClasses import CollectionState, Entrance, Location, Region
+    from worlds.AutoWorld import World
+
+    from multiverse_tracker.engine.logic import LogicEngine
+
+# World hooks return AP's extensible JSON-part dictionaries.
+type Messages = list[list[dict[str, Any]]]
 
 
-def text(value):
+class _ExplainRule(Protocol):
+    def explain_json(self, state: CollectionState) -> list[dict[str, Any]]: ...
+
+
+def text(value: object) -> Messages:
     return [[{"text": str(value)}]]
 
 
-def messages(value):
+def messages(value: Any) -> Messages:
     if not value:
         return []
     return [value] if isinstance(value[0], dict) else value
 
 
-def _states(engine, slot, items):
+def _states(
+    engine: LogicEngine, slot: str, items: Iterable[ReceivedItem]
+) -> tuple[World, CollectionState, CollectionState | None]:
     world = engine.world(slot)
     state = engine.collection_state(slot, items)
     glitched = None
@@ -27,7 +48,7 @@ def _states(engine, slot, items):
     return world, state, glitched
 
 
-def _spot(world, name):
+def _spot(world: World, name: str) -> tuple[Location | Region | Entrance | None, str]:
     from Utils import get_intended_text
 
     mw, player = world.multiworld, world.player
@@ -43,7 +64,7 @@ def _spot(world, name):
     return spots.get(resolved) if usable else None, response
 
 
-def explain_more(engine, slot, name, items):
+def explain_more(engine: LogicEngine, slot: str, name: str, items: Iterable[ReceivedItem]) -> Messages:
     world, state, _ = _states(engine, slot, items)
     hook = getattr(world, "explain_more", None)
     return (
@@ -53,7 +74,7 @@ def explain_more(engine, slot, name, items):
     )
 
 
-def explain(engine, slot, name, items):
+def explain(engine: LogicEngine, slot: str, name: str, items: Iterable[ReceivedItem]) -> Messages:
     from BaseClasses import Region
 
     world, state, glitched = _states(engine, slot, items)
@@ -69,7 +90,7 @@ def explain(engine, slot, name, items):
     if not isinstance(spot, Region):
         rule = spot.access_rule
         result += (
-            messages(rule.explain_json(state))
+            messages(cast(_ExplainRule, rule).explain_json(state))
             if hasattr(rule, "explain_json")
             else text("This access rule does not support explanation.")
         )
@@ -77,13 +98,21 @@ def explain(engine, slot, name, items):
     if region:
         result += text(f"Parent region ({region.name})")
         for entrance in region.entrances:
-            prefix = [{"text": f"{entrance.parent_region.name} ({entrance.parent_region.can_reach(state)}): {entrance.name}: "}]
+            parent = cast("Region", entrance.parent_region)
+            prefix = [{"text": f"{parent.name} ({parent.can_reach(state)}): {entrance.name}: "}]
             rule = entrance.access_rule
-            result.append(prefix + (rule.explain_json(state) if hasattr(rule, "explain_json") else [{"text": str(rule(state))}]))
+            result.append(
+                prefix
+                + (
+                    cast(_ExplainRule, rule).explain_json(state)
+                    if hasattr(rule, "explain_json")
+                    else [{"text": str(rule(state))}]
+                )
+            )
     return result
 
 
-def logical_path(engine, slot, name, items):
+def logical_path(engine: LogicEngine, slot: str, name: str, items: Iterable[ReceivedItem]) -> Messages:
     from BaseClasses import Location, Region
 
     world, state, glitched = _states(engine, slot, items)
@@ -101,7 +130,7 @@ def logical_path(engine, slot, name, items):
             return text(f"{spot.name} not in logic")
         state = glitched
         result += text("Using glitches:")
-    region = spot if isinstance(spot, Region) else spot.parent_region
+    region = spot if isinstance(spot, Region) else cast("Region", spot.parent_region)
     path, node = [], state.path.get(region)
     while node:
         part, node = node
@@ -121,7 +150,7 @@ def logical_path(engine, slot, name, items):
                 continue
         parts = [{"text": exit_name, "color": "blue"}]
         if hasattr(entrance.access_rule, "explain_json"):
-            parts += [{"text": ": "}] + entrance.access_rule.explain_json(state)
+            parts += [{"text": ": "}] + cast(_ExplainRule, entrance.access_rule).explain_json(state)
         result.append(parts)
     if not isinstance(spot, Region):
         hook = getattr(
@@ -133,7 +162,7 @@ def logical_path(engine, slot, name, items):
         result += value or [
             [
                 {"text": "-> " + spot.name, "color": "green"},
-                *(spot.access_rule.explain_json(state) if hasattr(spot.access_rule, "explain_json") else []),
+                *(cast(_ExplainRule, spot.access_rule).explain_json(state) if hasattr(spot.access_rule, "explain_json") else []),
             ]
         ]
     return result or text(region.name)

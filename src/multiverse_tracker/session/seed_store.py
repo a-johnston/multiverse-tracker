@@ -12,14 +12,14 @@ class SeedData:
 
 
 class SeedStore:
-    def __init__(self, path):
+    def __init__(self, path: Path | str) -> None:
         self.path = Path(path)
 
     @staticmethod
-    def key(seed, team, slot):
+    def key(seed: str, team: int, slot: int) -> str:
         return json.dumps([seed, team, slot], ensure_ascii=False)
 
-    def load(self, seed, team, slot):
+    def load(self, seed: str, team: int, slot: int) -> SeedData:
         try:
             raw = read_json(self.path, {})[self.key(seed, team, slot)]
             ignored, manual = raw["ignored"], raw["manual"]
@@ -34,7 +34,7 @@ class SeedStore:
         except (KeyError, TypeError, ValueError):
             return SeedData()
 
-    def save(self, seed, team, slot, data):
+    def save(self, seed: str, team: int, slot: int, data: SeedData) -> None:
         raw = read_json(self.path, {})
         if not isinstance(raw, dict):
             raw = {}
