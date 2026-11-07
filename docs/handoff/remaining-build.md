@@ -20,4 +20,8 @@ Added model-based Checks/Hints, real-id ignore/explain/priority actions, shared 
 
 Added custom fuzzy popup above the console line, character highlighting, command/item/group/location contexts, exact-name acceptance, escape and history. Admin login/password-change commands are excluded from history. RED: missing command_line module. GREEN/full: **193 passed, 1 skipped**. `uv tool install --force .` succeeded in isolated /tmp UV_TOOL_DIR/UV_TOOL_BIN_DIR (avoiding replacement of the owner's tools), and the installed command's --help printed without UI/network startup. This verifies packaging on this machine, not clean-machine/Wayland acceptance.
 
-Next: Task 10.
+## Task 10
+
+Added pure BK policy with eligibility-held timers, cooldown+hysteresis, caps, failed retries and force/reset controls; one frozen settings module; atomic, validated per-seed records with a crash-safe kernel lock and PID marker. Corrupt policy state fails closed rather than resetting limits. Restart resets only elapsed-time sampling, not limits/cooldown. Added pending_item for durable grant reconciliation in Task 13. Ruling: kernel-held locks replace racy PID-check/unlink locking; stale PIDs are reclaimable after the owner exits, without inode-replacement races. RED: missing bot modules. GREEN/full: **200 passed, 1 skipped**; timer/rearm/zero-one-zero/restart/lock/corruption tests pass.
+
+Next: Task 11.
