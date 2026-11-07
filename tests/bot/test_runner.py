@@ -5,8 +5,12 @@ import signal
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
+from unittest.mock import Mock
 
 import pytest
+from session_fixtures import recv_text
+from websockets.exceptions import ConnectionClosed
 
 from multiverse_tracker import settings
 from multiverse_tracker.bot import __main__ as bot_main
@@ -28,6 +32,13 @@ def test_each_blocker(field):
     view = SlotView(False, False, False, False, False, False, True)
     assert is_eligible(view) and not is_eligible(replace(view, **{field: True}))
     assert not is_eligible(replace(view, safety_ok=False))
+
+
+def test_default_slot_records_are_independent():
+    first, second = Slot("Alice"), Slot("Bob")
+    first.record.paused = True
+    assert first.record is not second.record
+    assert not second.record.paused
 
 
 async def until(fn, timeout=15):
@@ -93,7 +104,7 @@ async def test_grants_one_hint_and_does_not_repeat(bot, local_server):
                 ]
             )
         )
-        while not any(m["cmd"] == "Connected" for m in decode(await socket.recv())):
+        while not any(m["cmd"] == "Connected" for m in decode(await recv_text(socket))):
             pass
         await socket.send(
             encode([{"cmd": "LocationChecks", "locations": [7770000, 7770001]}])
@@ -129,7 +140,7 @@ async def test_grants_one_hint_and_does_not_repeat(bot, local_server):
 
         async def logged_in():
             while True:
-                for packet in decode(await socket.recv()):
+                for packet in decode(await recv_text(socket)):
                     if "Login successful" in str(packet):
                         return
 
@@ -150,7 +161,7 @@ async def test_grants_one_hint_and_does_not_repeat(bot, local_server):
 async def test_slot_with_checks_left_gets_no_hint_and_second_bot_refused(
     bot, local_server, tmp_path
 ):
-    runner, events = bot
+    runner, _events = bot
     await asyncio.sleep(0.3)
     assert all(slot.record.hints_used == 0 for slot in runner.slots.values())
     assert all(
@@ -366,7 +377,11 @@ async def test_only_admin_results_reach_the_shared_console():
     assert events == [p.BotLog("Login successful"), p.BotLog("Alice: !admin /players")]
 
 
-async def test_admin_result_is_not_emitted_twice_and_failures_are_visible():
+@pytest.mark.parametrize(
+    "error",
+    [ConnectionError("Disconnected"), TimeoutError(), ConnectionClosed(None, None)],
+)
+async def test_admin_result_is_not_emitted_twice_and_failures_are_visible(error):
     events = []
     runner = _admin_output_runner(events)
 
@@ -377,7 +392,7 @@ async def test_admin_result_is_not_emitted_twice_and_failures_are_visible():
     assert (await runner.admin("/players")).ok and not events
 
     async def down(command):
-        raise ConnectionError("Admin slot is disconnected")
+        raise error
 
     runner.admin_session.run = down
     assert not (await runner.admin("/players")).ok
@@ -432,7 +447,7 @@ def _offline_runner(tmp_path, events=None, opt_out=frozenset(), **kwargs):
         **kwargs,
     )
     for number, name in enumerate(["Alice", "Bob"], 1):
-        client = SimpleNamespace(
+        client = Mock(
             team=0,
             slot=number,
             stored_data={},
@@ -489,7 +504,7 @@ async def test_losing_a_bot_link_does_not_make_a_stuck_player_absent(bot, local_
                 ]
             )
         )
-        while not any(m["cmd"] == "Connected" for m in decode(await socket.recv())):
+        while not any(m["cmd"] == "Connected" for m in decode(await recv_text(socket))):
             pass
         await until(lambda: runner.presence.is_present(bob.number))
         await bob.client.disconnect()
@@ -770,7 +785,7 @@ async def test_missing_worlds_folder_is_named_and_the_bot_still_runs(
 
 
 class _FakeRunner:
-    made = []
+    made: ClassVar[list] = []
 
     def __init__(self, *args, **kwargs):
         self.args, self.kwargs = args, kwargs
@@ -848,7 +863,7 @@ async def test_stuck_player_who_has_left_still_gets_a_hint(bot, local_server):
                 ]
             )
         )
-        while not any(m["cmd"] == "Connected" for m in decode(await socket.recv())):
+        while not any(m["cmd"] == "Connected" for m in decode(await recv_text(socket))):
             pass
         await socket.send(
             encode([{"cmd": "LocationChecks", "locations": [7770000, 7770001]}])
@@ -892,7 +907,7 @@ async def test_retrying_with_nothing_to_hint_never_touches_the_server(
                 ]
             )
         )
-        while not any(m["cmd"] == "Connected" for m in decode(await socket.recv())):
+        while not any(m["cmd"] == "Connected" for m in decode(await recv_text(socket))):
             pass
         await socket.send(
             encode([{"cmd": "LocationChecks", "locations": [7770000, 7770001]}])

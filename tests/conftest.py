@@ -7,8 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from multiverse_tracker.ap.bootstrap import ensure_archipelago, sync_worlds
+from multiverse_tracker.ap.bootstrap import activate, ensure_archipelago, sync_worlds
+from multiverse_tracker.engine.logic import LogicEngine
 from multiverse_tracker.paths import HOME_ENV
+
+pytest_plugins = ["session_fixtures"]
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -32,6 +35,31 @@ def ap_home(request):
 
 
 @pytest.fixture(scope="session")
+def activated(ap_home):
+    activate(ensure_archipelago(ap_home), ap_home)
+    return ap_home
+
+
+@pytest.fixture
+def world_cls(activated):
+    from worlds.AutoWorld import AutoWorldRegister
+
+    return AutoWorldRegister.world_types["MVT Test World"]
+
+
+@pytest.fixture
+def engine(activated, world_cls):
+    """Prepared engine, Alice loaded, nothing received; shared by engine and bot tests."""
+    engine = LogicEngine(FIXTURES / "players")
+    engine.prepare()
+    locations = {
+        code for code in world_cls.location_name_to_id.values() if code is not None
+    }
+    assert engine.load_slot("Alice", world_cls.game, {}, locations).problem is None
+    return engine
+
+
+@pytest.fixture(scope="session")
 def generated_seed(ap_home, tmp_path_factory):
     """A real filled two-player seed, including embedded remote-admin password."""
     output = tmp_path_factory.mktemp("seed")
@@ -47,6 +75,7 @@ def generated_seed(ap_home, tmp_path_factory):
         capture_output=True,
         text=True,
         timeout=60,
+        check=False,  # Include both output streams in the assertion below.
     )
     assert result.returncode == 0, result.stdout + result.stderr
     return next(output.glob("*.archipelago"))

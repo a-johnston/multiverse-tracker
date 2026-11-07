@@ -27,8 +27,9 @@ async def run_ipc(reader, writer):
         try:
             for line in reader:
                 loop.call_soon_threadsafe(incoming.put_nowait, line)
-        except Exception:
-            loop.call_soon_threadsafe(incoming.put_nowait, "")
+        except (OSError, UnicodeError, ValueError):
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(incoming.put_nowait, "")
         finally:
             if not loop.is_closed():
                 loop.call_soon_threadsafe(incoming.put_nowait, None)
@@ -100,7 +101,7 @@ async def run_ipc(reader, writer):
                         runner.reset_cooldown(msg.slot)
                     else:
                         emit(p.BotLog("Unsupported bot action"))
-            except Exception:
+            except Exception:  # noqa: BLE001 — credential boundary; never log input exceptions.
                 # A malformed BotStart/BotAdmin can contain a credential.
                 emit(
                     p.BotLog(

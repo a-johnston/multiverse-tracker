@@ -64,9 +64,15 @@ See [Hosting the bot](docs/hosting-the-bot.md) for the setup it needs before you
 ## Development
 
 ```sh
+uv run prek run --all-files   # Ruff lint/format and ty (same checks as the commit hooks)
+uv run python tools/typecheck.py  # ty only; downloads verified AP source on first run
 uv run pytest                 # everything
 uv run pytest -m integration  # only the tests that start a real server or generate real worlds
 ```
+
+The type-check command caches the pinned Archipelago source under `.cache/` without
+importing or running worlds. After its first run, `uv run ty check .` and editor type
+checking resolve those imports too. The initial download requires network access.
 
 `tools/parity.py` compares our in-logic set with saved Universal Tracker `--list` output for the same seed. [docs/manual-verification.md](docs/manual-verification.md) lists the checks that can't be automated.
 

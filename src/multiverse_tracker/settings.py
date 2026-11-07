@@ -37,7 +37,7 @@ def load(path: str | os.PathLike[str]) -> AppSettings:
         return AppSettings()
 
     defaults = AppSettings()
-    values: dict[str, object] = {}
+    values = AppSettings()
     for f in fields(AppSettings):
         v = raw.get(f.name)
         if f.name == "worlds_dirs":
@@ -45,11 +45,11 @@ def load(path: str | os.PathLike[str]) -> AppSettings:
         else:
             ok = isinstance(v, str)
         if ok:
-            values[f.name] = list(v) if isinstance(v, list) else v
+            setattr(values, f.name, list(v) if isinstance(v, list) else v)
         elif f.name in raw:
             log.warning("Ignoring invalid %r in settings file %s", f.name, p)
-            values[f.name] = getattr(defaults, f.name)
-    return AppSettings(**values)
+            setattr(values, f.name, getattr(defaults, f.name))
+    return values
 
 
 def save(path: str | os.PathLike[str], value: AppSettings) -> None:

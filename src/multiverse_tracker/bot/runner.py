@@ -7,6 +7,9 @@ import time
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from websockets.exceptions import ConnectionClosed
 
 from multiverse_tracker.address import normalize
 from multiverse_tracker.bot.admin import (
@@ -33,7 +36,8 @@ from multiverse_tracker.engine.snapshot import ReceivedItem
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.runner import LogicRunner
 
-_grant_context = ContextVar("mvt_grant_context", default=None)
+if TYPE_CHECKING:
+    from multiverse_tracker.bot.client import BotSlotClient
 
 
 @dataclass(frozen=True)
@@ -67,8 +71,8 @@ def is_eligible(view):
 @dataclass
 class Slot:
     name: str
-    client: object = None
-    record: SlotRecord = None
+    client: BotSlotClient | None = None
+    record: SlotRecord = field(default_factory=SlotRecord)
     snapshot: p.SnapshotMsg | None = None
     safety_ok: bool = True
     ut_disabled: bool = False
@@ -81,6 +85,11 @@ class Slot:
     pending_flags: dict = field(
         default_factory=dict
     )  # host choices made before the slot's record could load
+
+
+_grant_context: ContextVar[tuple[Slot, int, tuple, frozenset[int]] | None] = ContextVar(
+    "mvt_grant_context", default=None
+)
 
 
 def _receivers(client):
@@ -245,7 +254,7 @@ class BotRunner:
                 await slot.client.connect_to(self.address, name, "")
             self._tick_task = asyncio.create_task(self._ticks(), name="BK ticks")
             self._start_task = None  # startup is over; a later stop must not cancel whoever called this
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 — world startup failures disable the bot via redacted reporting.
             self._start_task = None
             self.fail(error)
             await self.stop()
@@ -285,7 +294,7 @@ class BotRunner:
                 ):
                     self._announced = True
                     self.emit(p.BotStatus(True, "Bot running"))
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 — any connection/state failure must disable grants safely.
                 self.fail(error)
         elif isinstance(event, p.Status) and event.state == "disconnected":
             if slot.connected:
@@ -327,10 +336,13 @@ class BotRunner:
         kind = args.get("type")
         if kind == "Join" and args.get("team") == client.team:
             self.presence.on_join(args["slot"], args.get("tags", []))
-        elif kind == "Part" and args.get("team") == client.team:
-            # The server lists the departing client's tags at the end of the text. A player's alias comes first.
-            if self.presence.bot_tag not in text.rpartition("Client(")[2]:
-                self.presence.on_part(args["slot"])
+        # The server lists the departing client's tags at the end of the text. A player's alias comes first.
+        elif (
+            kind == "Part"
+            and args.get("team") == client.team
+            and self.presence.bot_tag not in text.rpartition("Client(")[2]
+        ):
+            self.presence.on_part(args["slot"])
         # Everything else this connection hears also reaches the host's own session.
         own_admin_echo = (
             kind == "Chat"
@@ -357,7 +369,8 @@ class BotRunner:
             target, epoch, items, missing = guard
             client = target.client
             if (
-                client._epoch != epoch
+                client is None
+                or client._epoch != epoch
                 or tuple(client.items_received) != items
                 or frozenset(client.missing_locations) != missing
                 or not self._observation(target).eligible
@@ -378,7 +391,7 @@ class BotRunner:
             return AdminResult(
                 False, "Admin authentication failed; no grants will be attempted."
             )
-        except Exception:
+        except (OSError, ConnectionClosed):
             result = AdminResult(False, "Admin connection unavailable")
         # Lines the server sent were emitted as they arrived, so only a silent failure needs reporting.
         if not result.ok and heard == self._admin_lines:
@@ -389,7 +402,7 @@ class BotRunner:
         for slot in list(self.slots.values()):
             try:
                 await slot.client.update()
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 — isolate arbitrary world failures to this slot.
                 self._slot_failed(slot, error)
             else:
                 slot.logic_failed = False
@@ -469,7 +482,7 @@ class BotRunner:
                 await asyncio.sleep(self.settings.tick_seconds)
         except asyncio.CancelledError:
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 — background policy failures must disable grants safely.
             self.fail(error)
 
     def _schedule(self, slot, force):
@@ -640,21 +653,21 @@ class BotRunner:
 
     def rows(self):
         return [
-            dict(
-                name=slot.name,
-                count=slot.snapshot.counts["stuck"] if slot.snapshot else None,
-                state=slot.record.state.value,
-                stuck_seconds=slot.record.stuck_seconds,
-                hints_used=slot.record.hints_used,
-                cap=self.settings.max_hints_per_slot,
-                next_eligible_at=self._next_eligible.get(slot.name),
-                presence="connected"
+            {
+                "name": slot.name,
+                "count": slot.snapshot.counts["stuck"] if slot.snapshot else None,
+                "state": slot.record.state.value,
+                "stuck_seconds": slot.record.stuck_seconds,
+                "hints_used": slot.record.hints_used,
+                "cap": self.settings.max_hints_per_slot,
+                "next_eligible_at": self._next_eligible.get(slot.name),
+                "presence": "connected"
                 if self.presence.is_present(slot.client.slot)
                 else "not seen",
-                connected=slot.connected,
-                paused=slot.record.paused,
-                opted_out=slot.record.opted_out or slot.name in self.opt_out,
-            )
+                "connected": slot.connected,
+                "paused": slot.record.paused,
+                "opted_out": slot.record.opted_out or slot.name in self.opt_out,
+            }
             for slot in self.slots.values()
         ]
 

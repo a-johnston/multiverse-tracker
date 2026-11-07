@@ -11,6 +11,7 @@ import urllib.request
 import zipfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import Protocol, cast
 
 from multiverse_tracker.storage import atomic_json, read_json
 
@@ -19,6 +20,12 @@ AP_URL = f"https://github.com/ArchipelagoMW/Archipelago/archive/refs/tags/{AP_VE
 AP_SHA256 = "2e957e6cd466d311a3db05f71d4a7525c71858ddfe0eebb7465380a1fa80c3ff"
 AP_DIRNAME = f"archipelago-{AP_VERSION}"
 _MANIFEST = ".mvt-synced.json"
+
+
+class _CachedPath(Protocol):
+    """The cache_argsless function attribute omitted from AP's annotations."""
+
+    cached_path: str
 
 
 class BootstrapError(Exception):
@@ -163,7 +170,9 @@ def activate(ap: Path, data: Path) -> None:
     os.environ["SKIP_REQUIREMENTS_UPDATE"] = "1"
     if str(ap) not in sys.path:
         sys.path.insert(0, str(ap))
-    import Utils  # type: ignore[import-not-found]
+    import Utils
 
-    Utils.local_path.cached_path = str(ap)
-    Utils.user_path.cached_path = Utils.home_path.cached_path = str(data)
+    # AP's cache_argsless decorator adds cached_path to these functions at runtime.
+    cast(_CachedPath, Utils.local_path).cached_path = str(ap)
+    cast(_CachedPath, Utils.user_path).cached_path = str(data)
+    cast(_CachedPath, Utils.home_path).cached_path = str(data)

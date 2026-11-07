@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from multiverse_tracker.ap.bootstrap import activate, ensure_archipelago
 from multiverse_tracker.engine.logic import EngineError, LoadProblem, LogicEngine
 from multiverse_tracker.engine.snapshot import (
     Entry,
@@ -37,28 +36,6 @@ def names(snap, group: LocationGroup | None = None) -> set[str]:
 
 def loc_id(engine, name: str) -> int:
     return engine.world("Alice").location_name_to_id[name]
-
-
-@pytest.fixture(scope="session")
-def activated(ap_home):
-    activate(ensure_archipelago(ap_home), ap_home)
-    return ap_home
-
-
-@pytest.fixture
-def world_cls(activated):
-    from worlds.AutoWorld import AutoWorldRegister
-
-    return AutoWorldRegister.world_types[GAME]
-
-
-@pytest.fixture
-def engine(activated):
-    """Prepared engine, Alice loaded, nothing received."""
-    engine = LogicEngine(FIXTURES / "players")
-    engine.prepare()
-    assert engine.load_slot("Alice", GAME, {}, set(ALL_LOCATIONS)).problem is None
-    return engine
 
 
 @pytest.fixture
@@ -288,7 +265,7 @@ def test_yamlless_world(world_cls, empty_players, monkeypatch):
 
     assert result.problem is None and result.location_mismatch is False
     assert seen == [({GAME: {"mode": 1}}, {"mode": 1})]
-    assert engine.world("Carol").multiworld.generation_is_fake is True
+    assert getattr(engine.world("Carol").multiworld, "generation_is_fake", None) is True
     assert engine.evaluate("Carol", [], ALL_LOCATIONS).stuck_count == 2
 
 
@@ -307,7 +284,9 @@ def test_yamlless_world_regenerates_on_interpreted_data(
     assert (
         engine.load_slot("Carol", GAME, {"mode": 1}, set(ALL_LOCATIONS)).problem is None
     )
-    assert engine.world("Carol").multiworld.re_gen_passthrough == {GAME: {"parsed": 1}}
+    assert getattr(engine.world("Carol").multiworld, "re_gen_passthrough", None) == {
+        GAME: {"parsed": 1}
+    }
 
 
 @pytest.mark.parametrize(
@@ -328,7 +307,9 @@ def test_yamlless_static_interpret_slot_data(
     assert (
         engine.load_slot("Carol", GAME, {"mode": 1}, set(ALL_LOCATIONS)).problem is None
     )
-    assert engine.world("Carol").multiworld.re_gen_passthrough == {GAME: expected}
+    assert getattr(engine.world("Carol").multiworld, "re_gen_passthrough", None) == {
+        GAME: expected
+    }
 
 
 def test_yamlless_slot_name_survives_generation_untouched(

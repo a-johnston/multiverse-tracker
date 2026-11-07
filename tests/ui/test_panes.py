@@ -35,8 +35,8 @@ def test_refresh_keeps_scroll_selection_and_groups(qtbot):
     msg = snapshot(0)
     msg.entries.extend(
         [
-            dict(id=1, name="Z", region="R", group="glitched"),
-            dict(id=2, name="A", region="R", group="hinted"),
+            {"id": 1, "name": "Z", "region": "R", "group": "glitched"},
+            {"id": 2, "name": "A", "region": "R", "group": "hinted"},
         ]
     )
     pane.apply(msg)
@@ -62,17 +62,17 @@ def test_hint_edit_emits_real_ids(qtbot):
     pane.apply(
         p.Hints(
             [
-                dict(
-                    location=123,
-                    finding_player=2,
-                    item_name="Lamp",
-                    location_name="Tower",
-                    player_name="Alice",
-                    finder_name="Bob",
-                    found=False,
-                    logic="In logic",
-                    status=0,
-                )
+                {
+                    "location": 123,
+                    "finding_player": 2,
+                    "item_name": "Lamp",
+                    "location_name": "Tower",
+                    "player_name": "Alice",
+                    "finder_name": "Bob",
+                    "found": False,
+                    "logic": "In logic",
+                    "status": 0,
+                }
             ]
         )
     )
@@ -117,13 +117,13 @@ def test_explain_sends_the_real_location_name_not_the_alias(qtbot):
     pane.apply(
         p.SnapshotMsg(
             [
-                dict(
-                    id=1,
-                    name="Free 1 (The Fridge)",
-                    base_name="Free 1",
-                    region="R",
-                    group="default",
-                )
+                {
+                    "id": 1,
+                    "name": "Free 1 (The Fridge)",
+                    "base_name": "Free 1",
+                    "region": "R",
+                    "group": "default",
+                }
             ],
             {},
             "no",

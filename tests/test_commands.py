@@ -1,5 +1,5 @@
 import pytest
-from test_session import connect
+from session_fixtures import connect
 
 from multiverse_tracker.session import protocol as p
 

@@ -31,11 +31,13 @@ MESSAGES = [
 
 
 @pytest.mark.parametrize("message", MESSAGES)
-def test_message_round_trip(message):
+@pytest.mark.parametrize("as_bytes", [False, True], ids=["text", "utf8_bytes"])
+def test_message_round_trip(message, as_bytes):
     line = message.to_json()
     assert "\n" not in line
-    assert p.Message.from_json(line) == message
-    assert type(message).from_json(line) == message
+    payload = line.encode("utf-8") if as_bytes else line
+    assert p.Message.from_json(payload) == message
+    assert type(message).from_json(payload) == message
 
 
 @pytest.mark.parametrize(
@@ -102,8 +104,10 @@ def test_protocol_imports_without_archipelago_or_qt():
         [
             sys.executable,
             "-c",
-            "import sys; import multiverse_tracker.session.protocol; "
-            "assert 'BaseClasses' not in sys.modules; assert 'PySide6' not in sys.modules",
+            (
+                "import sys; import multiverse_tracker.session.protocol; "
+                "assert 'BaseClasses' not in sys.modules; assert 'PySide6' not in sys.modules"
+            ),
         ],
         check=True,
     )

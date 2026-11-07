@@ -5,6 +5,7 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location(
     "mvt_parity", Path(__file__).parents[1] / "tools" / "parity.py"
 )
+assert spec is not None and spec.loader is not None
 parity = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(parity)
 compare, parse_ut_output = parity.compare, parity.parse_ut_output

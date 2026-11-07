@@ -79,7 +79,7 @@ class SessionHost(QObject):
         self._pending.clear()
 
     def _read(self):
-        self._buffer += bytes(self.process.readAllStandardOutput())
+        self._buffer += self.process.readAllStandardOutput().data()
         while b"\n" in self._buffer:
             line, self._buffer = self._buffer.split(b"\n", 1)
             try:

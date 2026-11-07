@@ -54,19 +54,19 @@ def test_bot_actions_and_no_preview(qtbot):
     host = Host()
     pane = BotPane(host)
     qtbot.addWidget(pane)
-    row = dict(
-        name="Alice",
-        count=0,
-        state="stuck",
-        stuck_seconds=600,
-        hints_used=1,
-        cap=10,
-        next_eligible_at=None,
-        presence="not seen",
-        connected=True,
-        paused=False,
-        opted_out=False,
-    )
+    row = {
+        "name": "Alice",
+        "count": 0,
+        "state": "stuck",
+        "stuck_seconds": 600,
+        "hints_used": 1,
+        "cap": 10,
+        "next_eligible_at": None,
+        "presence": "not seen",
+        "connected": True,
+        "paused": False,
+        "opted_out": False,
+    }
     pane.apply(p.BotSlots([row]))
     pane.view.selectRow(0)
     pane.grant_now()
@@ -102,19 +102,19 @@ def test_slot_table_is_human_readable(qtbot):
     pane.apply(
         p.BotSlots(
             [
-                dict(
-                    name="Alice",
-                    count=0,
-                    state="stuck",
-                    stuck_seconds=125.4,
-                    hints_used=1,
-                    cap=10,
-                    next_eligible_at=1794023250.3,
-                    presence="not seen",
-                    connected=True,
-                    paused=True,
-                    opted_out=False,
-                )
+                {
+                    "name": "Alice",
+                    "count": 0,
+                    "state": "stuck",
+                    "stuck_seconds": 125.4,
+                    "hints_used": 1,
+                    "cap": 10,
+                    "next_eligible_at": 1794023250.3,
+                    "presence": "not seen",
+                    "connected": True,
+                    "paused": True,
+                    "opted_out": False,
+                }
             ]
         )
     )
@@ -164,19 +164,19 @@ def test_bk_next_eligible_time_is_shown(qtbot):
 def test_slot_table_shows_whether_the_bot_is_attached(qtbot):
     pane = BotPane(Host())
     qtbot.addWidget(pane)
-    row = dict(
-        name="Alice",
-        count=0,
-        state="armed",
-        stuck_seconds=0,
-        hints_used=0,
-        cap=10,
-        next_eligible_at=None,
-        presence="not seen",
-        connected=True,
-        paused=False,
-        opted_out=False,
-    )
+    row = {
+        "name": "Alice",
+        "count": 0,
+        "state": "armed",
+        "stuck_seconds": 0,
+        "hints_used": 0,
+        "cap": 10,
+        "next_eligible_at": None,
+        "presence": "not seen",
+        "connected": True,
+        "paused": False,
+        "opted_out": False,
+    }
     pane.apply(p.BotSlots([row, {**row, "name": "Bob", "connected": False}]))
     column = [key for key, _ in pane.model.columns].index("connected")
     assert [pane.model.data(pane.model.index(i, column)) for i in range(2)] == [

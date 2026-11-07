@@ -230,8 +230,10 @@ class MainWindow(QMainWindow):
         atomic_json(
             self.state_path,
             {
-                "geometry": bytes(self.saveGeometry().toBase64()).decode(),
-                "state": bytes(self.saveState(STATE_VERSION).toBase64()).decode(),
+                "geometry": bytes(self.saveGeometry().toBase64().data()).decode(),
+                "state": bytes(
+                    self.saveState(STATE_VERSION).toBase64().data()
+                ).decode(),
                 "checks_sort": self.checks.sort_by.currentText(),
                 "hide_excluded": self.checks.hide_excluded.isChecked(),
             },

@@ -129,9 +129,11 @@ async def collect(args):
                     if isinstance(message, p.SnapshotMsg):
                         latest, latest_at = message, asyncio.get_running_loop().time()
                     elif isinstance(message, p.Problem):
-                        raise ValueError(message.message)
+                        # A valid protocol message reports an operational failure, not a bad argument type.
+                        raise RuntimeError(message.message)  # noqa: TRY004
                     elif isinstance(message, p.PasswordRequired):
-                        raise ValueError(
+                        # A password challenge is a valid response, not a bad argument type.
+                        raise RuntimeError(  # noqa: TRY004
                             "Set MVT_ROOM_PASSWORD for this password-protected room."
                         )
                     elif (
@@ -172,7 +174,7 @@ def main(argv=None):
         for name in sorted(ours):
             print(name, file=output)
         return compare(ours, upstream, output)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 — CLI boundary; report arbitrary world failures with exit code 2.
         print(f"Parity check failed: {error}", file=output)
         return 2
     finally:

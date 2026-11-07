@@ -4,6 +4,7 @@ import threading
 import pytest
 
 from multiverse_tracker.ap.bootstrap import activate, ensure_archipelago
+from multiverse_tracker.engine.logic import LogicEngine
 from multiverse_tracker.engine.snapshot import (
     Entry,
     GoMode,
@@ -15,7 +16,7 @@ from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.runner import LogicRunner
 
 
-class FakeEngine:
+class FakeEngine(LogicEngine):
     def __init__(self):
         self.calls = []
         self.error = None
@@ -23,7 +24,7 @@ class FakeEngine:
         self.release = threading.Event()
         self.release.set()
 
-    def evaluate(self, *args):
+    def evaluate(self, *args, **kwargs):
         self.calls.append(args)
         self.started.set()
         assert self.release.wait(5)
@@ -38,8 +39,8 @@ class FakeEngine:
             1,
         )
 
-    def apply_found_entrances(self, name, key, value):
-        self.calls.append(("entrance", name, key, value))
+    def apply_found_entrances(self, slot_name, key, value):
+        self.calls.append(("entrance", slot_name, key, value))
 
 
 @pytest.fixture
@@ -62,6 +63,29 @@ async def client(ap_home):
     engine.release.set()
     await ctx.shutdown()
     await runner.close()
+
+
+async def test_bot_tags_do_not_leak_into_session_clients(client):
+    from types import SimpleNamespace
+
+    from multiverse_tracker.bot.client import BotSlotClient
+    from multiverse_tracker.bot.settings import BkSettings
+
+    ctx, engine, _ = client
+    owner = SimpleNamespace(
+        engine=engine,
+        logic=ctx.runner,
+        settings=BkSettings(),
+        client_event=lambda name, message: None,
+    )
+    bot = BotSlotClient(owner, "Alice")
+    try:
+        assert ctx.tags == {"AP", "Tracker"}
+        assert bot.tags == {"AP", "Tracker", "MVTBot"}
+        bot.tags.add("extra")
+        assert ctx.tags == {"AP", "Tracker"}
+    finally:
+        await bot.shutdown()
 
 
 async def test_race_mode_and_unknown_race_mode_do_not_evaluate(client):

@@ -108,6 +108,7 @@ def _contrast(a, b):
 
 def test_theme_keeps_every_palette_color_readable(qtbot):
     app = QApplication.instance()
+    assert isinstance(app, QApplication)
     previous = app.palette()
     try:
         apply_theme(app)

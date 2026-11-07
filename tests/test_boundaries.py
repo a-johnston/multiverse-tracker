@@ -9,8 +9,10 @@ def test_ui_does_not_import_archipelago():
         [
             sys.executable,
             "-c",
-            "import sys; import multiverse_tracker.ui.app; "
-            'assert "BaseClasses" not in sys.modules; assert "CommonClient" not in sys.modules',
+            (
+                "import sys; import multiverse_tracker.ui.app; "
+                'assert "BaseClasses" not in sys.modules; assert "CommonClient" not in sys.modules'
+            ),
         ],
         check=True,
     )
@@ -39,8 +41,10 @@ def test_bot_does_not_import_qt_or_archipelago_before_bootstrap():
         [
             sys.executable,
             "-c",
-            "import sys; import multiverse_tracker.bot.__main__; "
-            'assert "PySide6" not in sys.modules; assert "BaseClasses" not in sys.modules',
+            (
+                "import sys; import multiverse_tracker.bot.__main__; "
+                'assert "PySide6" not in sys.modules; assert "BaseClasses" not in sys.modules'
+            ),
         ],
         check=True,
     )
@@ -51,10 +55,13 @@ def test_cli_help_is_headless():
         [
             sys.executable,
             "-c",
-            "import sys; from multiverse_tracker.cli import main; "
-            'sys.argv=["multiverse-tracker", "--help"]; main()',
+            (
+                "import sys; from multiverse_tracker.cli import main; "
+                'sys.argv=["multiverse-tracker", "--help"]; main()'
+            ),
         ],
         capture_output=True,
         text=True,
+        check=False,  # Assert on the exit status and help output together below.
     )
     assert result.returncode == 0 and "usage:" in result.stdout

@@ -48,7 +48,7 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
         try:
             for line in reader:
                 loop.call_soon_threadsafe(incoming.put_nowait, line)
-        except Exception:
+        except (OSError, UnicodeError, ValueError):
             if not loop.is_closed():
                 emit(p.Problem("input", "Unable to read UTF-8 session input."))
         finally:
@@ -148,7 +148,7 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
                     if match:
                         secrets.add(match[1])
                 await client.handle(message)
-            except Exception:
+            except Exception:  # noqa: BLE001 — credential boundary; never log input exceptions.
                 # Input may contain credentials. Never echo it or its exception.
                 emit(
                     p.Problem(
@@ -158,7 +158,7 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
                 )
     except (BrokenPipeError, ConnectionResetError):
         result = 1
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 — process boundary; emit a redacted failure before cleanup.
         emit(p.Problem("session_error", f"Session failed: {type(exc).__name__}: {exc}"))
         result = 1
     finally:

@@ -48,23 +48,25 @@ async def test_real_bot_process_ipc_start_pause_stop(ap_home, local_server, tmp_
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
+    stdin, stdout, stderr = process.stdin, process.stdout, process.stderr
+    assert stdin is not None and stdout is not None and stderr is not None
     errors = []
 
     async def drain():
-        while data := await process.stderr.read(65536):
+        while data := await stderr.read(65536):
             errors.append(data)
 
     stderr_task = asyncio.create_task(drain())
     messages = []
 
     async def send(message):
-        process.stdin.write((message.to_json() + "\n").encode())
-        await process.stdin.drain()
+        stdin.write((message.to_json() + "\n").encode())
+        await stdin.drain()
 
     async def expect(kind, predicate=lambda m: True):
         async def read():
             while True:
-                line = await process.stdout.readline()
+                line = await stdout.readline()
                 assert line, b"".join(errors).decode(errors="replace")
                 message = p.Message.from_json(line)
                 messages.append(message)

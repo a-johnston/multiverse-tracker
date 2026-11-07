@@ -1,12 +1,13 @@
 """Imported only after bootstrap. Bot connections reuse session networking, not UI."""
 
 import copy
+from typing import ClassVar
 
 from multiverse_tracker.session.client import SessionClient
 
 
 class BotSlotClient(SessionClient):
-    tags = {"AP", "Tracker", "MVTBot"}
+    extra_tags: ClassVar[frozenset[str]] = SessionClient.extra_tags | {"MVTBot"}
     watch_bk = False
 
     def __init__(self, owner, name):

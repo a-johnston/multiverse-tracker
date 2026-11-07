@@ -12,6 +12,7 @@ import sys
 import types
 from dataclasses import asdict, dataclass, field
 from functools import cache
+from io import TextIOWrapper
 from typing import ClassVar, Literal, TextIO, get_args, get_origin, get_type_hints
 
 
@@ -43,6 +44,7 @@ def _valid(value, annotation) -> bool:
     return type(value) is annotation
 
 
+@dataclass(frozen=True)
 class Message:
     _types: ClassVar[dict[str, type[Message]]] = {}
 
@@ -58,11 +60,11 @@ class Message:
         )
 
     @classmethod
-    def from_json(cls, line: str) -> Message:
+    def from_json(cls, line: str | bytes) -> Message:
         try:
             data = json.loads(line)
             if not isinstance(data, dict):
-                raise ValueError
+                raise TypeError
             kind = data.pop("type")
             message_type = cls._types[kind]
             if cls is not Message and message_type is not cls:
@@ -241,6 +243,10 @@ def open_pipe() -> tuple[TextIO, TextIO]:
     Call only once, in the session/bot process, never in the UI or a test runner.
     """
     sys.stdout.flush()
+    if not isinstance(sys.stdin, TextIOWrapper):
+        raise TypeError(
+            "Session input must be a text stream with a configurable encoding"
+        )
     sys.stdin.reconfigure(encoding="utf-8")
     writer = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
     os.dup2(2, 1)

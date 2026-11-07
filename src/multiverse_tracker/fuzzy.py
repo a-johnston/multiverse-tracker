@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import heapq
+import itertools
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -43,7 +44,7 @@ def _bonus_string(text: str) -> str:
         return ""
     return "2" + "".join(
         "1" if not prev.isalnum() or (prev.islower() and ch.isupper()) else "0"
-        for prev, ch in zip(text, text[1:])
+        for prev, ch in itertools.pairwise(text)
     )
 
 
@@ -82,8 +83,8 @@ def _score(query: str, lowered: str, bonus_string: str) -> tuple[int, tuple[int,
     for i in range(m):
         qc = query[i]
         Mi, Gi = M[i], G[i]
-        prevM = M[i - 1] if i else None
-        prevG = G[i - 1] if i else None
+        # The first query character uses base=0; previous rows are only read for i > 0.
+        prevM, prevG = M[i - 1], G[i - 1]
         for j in range(i, n - (m - i) + 1):
             if lowered[j] == qc:
                 if i == 0:
@@ -106,7 +107,7 @@ def _score(query: str, lowered: str, bonus_string: str) -> tuple[int, tuple[int,
             j -= 1
         else:
             k = j - 1  # walk through the gap to the match that started it
-            while not (prevG[k] == prevM[k - 1] + GAP_START):
+            while prevG[k] != prevM[k - 1] + GAP_START:
                 k -= 1
             j = k - 1
         positions.append(j)

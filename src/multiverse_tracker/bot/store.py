@@ -71,11 +71,11 @@ class BotStateStore:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
-                raise ValueError("Expected object")
+                raise TypeError("Expected object")
             return raw
         except FileNotFoundError:
             return {}
-        except (OSError, ValueError) as exc:
+        except (OSError, TypeError, ValueError) as exc:
             raise StateError(
                 "Bot state is unreadable; refusing to reset hint limits. Restore the state file."
             ) from exc

@@ -18,12 +18,13 @@ import shutil
 import sys
 import tempfile
 import zipfile
-from collections.abc import Collection, Iterable, Iterator, Set
+from collections.abc import Collection, Generator, Iterable, Iterator
+from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from multiverse_tracker.engine.snapshot import (
     Entry,
@@ -53,6 +54,14 @@ _GEN_STEPS = (
     "connect_entrances",
     "generate_basic",
 )
+
+
+class _TrackerAttributes(Protocol):
+    """Tracker extensions added to AP MultiWorlds for third-party worlds to inspect."""
+
+    generation_is_fake: bool
+    re_gen_passthrough: dict[str, Any]
+    enforce_deferred_connections: str
 
 
 class EngineError(Exception):
@@ -201,7 +210,7 @@ class LogicEngine:
         }
 
     @contextmanager
-    def _staged_yamls(self, files: Iterable[Path]) -> Iterator[Path]:
+    def _staged_yamls(self, files: Iterable[Path]) -> Generator[Path]:
         """A temporary players folder with just these files, plus any meta and weights files."""
         with tempfile.TemporaryDirectory(prefix="mvt-yamls-") as tmp:
             for file in files:
@@ -269,7 +278,7 @@ class LogicEngine:
         slot_name: str,
         game: str,
         slot_data: dict[str, Any],
-        server_locations: Set[int],
+        server_locations: AbstractSet[int],
         *,
         slot_number: int | None = None,
     ) -> LoadResult:
@@ -337,7 +346,7 @@ class LogicEngine:
             hook = inspect.getattr_static(world_class, "interpret_slot_data", None)
             if isinstance(hook, (staticmethod, classmethod)):
                 # No instance needed. Upstream fails here when this returns nothing; slot data still works.
-                interpreted = world_class.interpret_slot_data(slot_data)
+                interpreted = _interpret_slot_data(world_class, slot_data)
                 return self._generate_single(
                     yaml_dir, 1, slot_name, game, {game: interpreted or slot_data}
                 )
@@ -355,7 +364,9 @@ class LogicEngine:
         self, slot_name: str, game: str, slot_data: Any
     ) -> tuple[MultiWorld, int]:
         launch = self._launch
-        player = launch.world_name_lookup.get(slot_name) if launch else None
+        if launch is None:
+            raise self._no_slot_failure(slot_name)
+        player = launch.world_name_lookup.get(slot_name)
         if player is None:
             raise self._no_slot_failure(slot_name)
         local_game = launch.worlds[player].game
@@ -391,7 +402,7 @@ class LogicEngine:
         self,
         slot_name: str,
         items: Iterable[ReceivedItem],
-        missing: Set[int],
+        missing: AbstractSet[int],
         ignored: Collection[int] = frozenset(),
         manual: Iterable[str] = (),
         hinted: Collection[int] = frozenset(),
@@ -428,7 +439,9 @@ class LogicEngine:
                 yield Entry(location.address, name, region, group, location.name)
 
         in_logic = _reachable_missing(slot, state, missing, skip=ignored)
-        in_logic_ids = frozenset(location.address for location in in_logic)
+        in_logic_ids = frozenset(
+            location.address for location in in_logic if location.address is not None
+        )
         glitched = []
         if glitches_state is not None:
             glitched = _reachable_missing(
@@ -452,7 +465,7 @@ class LogicEngine:
                 Entry(
                     None,
                     entrance.name,
-                    entrance.parent_region.name,
+                    entrance.parent_region.name if entrance.parent_region else "",
                     LocationGroup.unconnected,
                 )
                 for entrance in _unconnected_entrances(slot, state)
@@ -471,7 +484,11 @@ class LogicEngine:
         return Snapshot(
             entries=_sorted_entries(slot.world, entries),
             in_logic_ids=in_logic_ids,
-            glitched_ids=frozenset(location.address for location in glitched),
+            glitched_ids=frozenset(
+                location.address
+                for location in glitched
+                if location.address is not None
+            ),
             hinted_in_logic=sum(
                 entry.group is LocationGroup.hinted for entry in entries
             ),
@@ -492,7 +509,7 @@ class LogicEngine:
         self,
         slot_name: str,
         items: Iterable[ReceivedItem],
-        missing: Set[int],
+        missing: AbstractSet[int],
         extra_names: Iterable[str] = (),
         without_names: Iterable[str] = (),
         count_excluded: bool = False,
@@ -616,10 +633,12 @@ def _build_multiworld(
     from worlds.generic.Rules import exclusion_rules
 
     multiworld = MultiWorld(args.multi)
-    multiworld.generation_is_fake = True
+    # Tracker extensions are discovered dynamically by third-party worlds, not declared by AP.
+    tracker = cast(_TrackerAttributes, multiworld)
+    tracker.generation_is_fake = True
     if re_gen_passthrough is not None:
-        multiworld.re_gen_passthrough = re_gen_passthrough
-    multiworld.enforce_deferred_connections = _ENFORCE_DEFERRED_CONNECTIONS
+        tracker.re_gen_passthrough = re_gen_passthrough
+    tracker.enforce_deferred_connections = _ENFORCE_DEFERRED_CONNECTIONS
 
     multiworld.set_seed(
         seed, args.race, str(args.outputname) if args.outputname else None
@@ -648,7 +667,7 @@ def _build_multiworld(
     return multiworld
 
 
-def _interpret_slot_data(world: World, slot_data: Any) -> Any:
+def _interpret_slot_data(world: World | type[World], slot_data: Any) -> Any:
     hook = getattr(world, "interpret_slot_data", None)
     return hook(slot_data) if callable(hook) else None
 
@@ -693,7 +712,7 @@ def _sweep_events(slot: _Slot, state: CollectionState) -> None:
 def _reachable_missing(
     slot: _Slot,
     state: CollectionState,
-    missing: Set[int],
+    missing: AbstractSet[int],
     skip: Collection[int] = frozenset(),
 ) -> list[Location]:
     return [
@@ -716,7 +735,7 @@ def _unconnected_entrances(slot: _Slot, state: CollectionState) -> list[Entrance
 
 
 def _stuck_count(
-    slot: _Slot, state: CollectionState, missing: Set[int], count_excluded: bool
+    slot: _Slot, state: CollectionState, missing: AbstractSet[int], count_excluded: bool
 ) -> int:
     from BaseClasses import LocationProgressType
 

@@ -1,6 +1,9 @@
 """Tracker commands. World code stays on the worker, never in command callbacks."""
 
+from __future__ import annotations
+
 from collections import Counter
+from typing import TYPE_CHECKING
 
 from CommonClient import ClientCommandProcessor
 from MultiServer import mark_raw
@@ -9,8 +12,16 @@ from multiverse_tracker.engine import explain
 from multiverse_tracker.engine.snapshot import ReceivedItem
 from multiverse_tracker.session.protocol import Printed
 
+if TYPE_CHECKING:
+    from multiverse_tracker.session.client import SessionClient
+
 
 class TrackerCommands(ClientCommandProcessor):
+    ctx: SessionClient
+
+    def __init__(self, ctx: SessionClient) -> None:
+        super().__init__(ctx)
+
     def output(self, text):
         self.ctx.emit(Printed([{"text": str(text)}], "client"))
 
@@ -114,6 +125,9 @@ class TrackerCommands(ClientCommandProcessor):
     def _cmd_manually_collect(self, item_name=""):
         """Add a manual item without altering received items."""
         ctx = self.ctx
+        if ctx.game is None:
+            self.output("Game not yet loaded. Check world/YAML diagnostics.")
+            return
         if item_name not in ctx.item_names[ctx.game].values():
             self.output(f"Unrecognized item {item_name}")
             return
@@ -139,6 +153,9 @@ class TrackerCommands(ClientCommandProcessor):
 
     def _ignore(self, name, value):
         ctx = self.ctx
+        if ctx.game is None:
+            self.output("Game not yet loaded. Check world/YAML diagnostics.")
+            return
         ids = {label: code for code, label in ctx.location_names[ctx.game].items()}
         if name not in ids or ids[name] not in ctx.server_locations:
             self.output(f"Unrecognized location {name}")

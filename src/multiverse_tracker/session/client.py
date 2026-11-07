@@ -10,13 +10,14 @@ import asyncio
 import copy
 from collections.abc import Callable
 from dataclasses import asdict
+from typing import ClassVar
 
 from CommonClient import CommonContext, server_loop
 from NetUtils import HintStatus
 
 from multiverse_tracker.address import normalize
-from multiverse_tracker.engine.logic import LogicEngine
-from multiverse_tracker.engine.snapshot import ReceivedItem
+from multiverse_tracker.engine.logic import LoadResult, LogicEngine
+from multiverse_tracker.engine.snapshot import ReceivedItem, Snapshot
 from multiverse_tracker.paths import data_dir
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.commands import TrackerCommands
@@ -44,7 +45,7 @@ SERVER_COMMANDS = (
 
 
 class SessionClient(CommonContext):
-    tags = {"AP", "Tracker"}
+    extra_tags: ClassVar[frozenset[str]] = frozenset({"Tracker"})
     game = ""
     items_handling = 0b111
     command_processor = TrackerCommands
@@ -71,8 +72,8 @@ class SessionClient(CommonContext):
         self._applied_entrances: dict = {}
         self._tasks: set[asyncio.Task] = set()
         self._last_names: p.Names | None = None
-        self._snapshot = None
-        self.load_problem = None
+        self._snapshot: Snapshot | None = None
+        self.load_problem: LoadResult | None = None
         self.seed_store = SeedStore(data_dir() / "seeds.json")
         self.ignored: set[int] = set()
         self.manual: list[str] = []
@@ -80,7 +81,8 @@ class SessionClient(CommonContext):
         # Upstream's keep_alive stays on. Pings are off, so its Bounce is the only way to notice a silently dropped
         # connection. A Bounce doesn't save, and saves are what count as room activity, so it can't keep a room awake.
         super().__init__()
-        self.processor = self.command_processor(self)
+        self.tags.update(self.extra_tags)
+        self.processor = TrackerCommands(self)
 
     @property
     def current_reconnect_delay(self) -> int:
@@ -206,6 +208,9 @@ class SessionClient(CommonContext):
 
     def on_package(self, cmd: str, args: dict) -> None:
         if cmd == "Connected":
+            # CommonClient sets the full identity before dispatching this package.
+            assert self.slot is not None and self.team is not None
+            assert self.server_address is not None and self.server_seed_name is not None
             self._invalidate()
             self.game = self.slot_info[self.slot].game
             self._slot_name = self.slot_info[self.slot].name
@@ -476,5 +481,6 @@ class SessionClient(CommonContext):
         await super().shutdown()
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
-        self.keep_alive_task.cancel()
-        await asyncio.gather(self.keep_alive_task, return_exceptions=True)
+        if self.keep_alive_task is not None:
+            self.keep_alive_task.cancel()
+            await asyncio.gather(self.keep_alive_task, return_exceptions=True)

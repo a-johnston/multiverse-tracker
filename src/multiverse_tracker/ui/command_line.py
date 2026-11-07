@@ -59,8 +59,8 @@ class CompletionModel(QAbstractListModel):
         super().__init__(parent)
         self.matches = []
 
-    def rowCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else len(self.matches)
+    def rowCount(self, parent=None):
+        return 0 if parent is not None and parent.isValid() else len(self.matches)
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if not index.isValid():

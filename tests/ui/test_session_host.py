@@ -9,9 +9,11 @@ def test_process_reads_json_and_stops(qtbot):
     host.process.setArguments(
         [
             "-c",
-            "import sys; "
-            'print(\'{"type":"Status","state":"disconnected","message":"Ready"}\',flush=True); '
-            "sys.stdin.readline()",
+            (
+                "import sys; "
+                'print(\'{"type":"Status","state":"disconnected","message":"Ready"}\',flush=True); '
+                "sys.stdin.readline()"
+            ),
         ]
     )
     with qtbot.waitSignal(host.message) as signal:

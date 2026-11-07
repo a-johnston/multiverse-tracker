@@ -40,13 +40,16 @@ class LogicRunner:
             self._task = asyncio.create_task(self._updates(), name="logic updates")
 
     async def _updates(self) -> None:
+        update = self._update
+        if update is None:
+            return
         # Give all packages from the current websocket frame a chance to arrive.
         await asyncio.sleep(0)
         while self._pending and not self._closed:
             self._pending = False
             try:
-                await self._update()
-            except Exception as exc:
+                await update()
+            except Exception as exc:  # noqa: BLE001 — route arbitrary world failures to the error callback.
                 if self._on_error is not None:
                     self._on_error(exc)
                 else:
