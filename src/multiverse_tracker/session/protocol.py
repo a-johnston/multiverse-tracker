@@ -1,0 +1,174 @@
+"""JSON-line IPC. This module imports neither Archipelago nor Qt.
+
+Each line has a `type` discriminator and the message's dataclass fields. Lines
+are UTF-8 JSON without a trailing newline; the transport supplies the newline.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import types
+from dataclasses import asdict, dataclass, field
+from functools import cache
+from typing import ClassVar, Literal, TextIO, get_args, get_origin, get_type_hints
+
+
+class ProtocolError(ValueError):
+    """An invalid or unsupported IPC message."""
+
+
+@cache
+def _field_types(message_type: type) -> dict:
+    return get_type_hints(message_type)
+
+
+def _valid(value, annotation) -> bool:
+    origin = get_origin(annotation)
+    args = get_args(annotation)
+    if origin is types.UnionType:
+        return any(_valid(value, option) for option in args)
+    if origin is Literal:
+        return value in args
+    if origin is list:
+        return isinstance(value, list) and (not args or all(_valid(v, args[0]) for v in value))
+    if origin is dict:
+        return isinstance(value, dict) and (not args or all(
+            _valid(k, args[0]) and _valid(v, args[1]) for k, v in value.items()))
+    return type(value) is annotation
+
+
+class Message:
+    _types: ClassVar[dict[str, type[Message]]] = {}
+
+    def __init_subclass__(cls) -> None:
+        super().__init_subclass__()
+        Message._types[cls.__name__] = cls
+
+    def to_json(self) -> str:
+        return json.dumps({"type": type(self).__name__, **asdict(self)}, ensure_ascii=False, separators=(",", ":"))
+
+    @classmethod
+    def from_json(cls, line: str) -> Message:
+        try:
+            data = json.loads(line)
+            if not isinstance(data, dict):
+                raise ValueError
+            kind = data.pop("type")
+            message_type = cls._types[kind]
+            if cls is not Message and message_type is not cls:
+                raise ValueError
+            hints = _field_types(message_type)
+            if any(key not in hints or not _valid(value, hints[key]) for key, value in data.items()):
+                raise ValueError
+            return message_type(**data)
+        except (ValueError, TypeError, KeyError) as exc:
+            # Never include the raw line: Connect/SubmitPassword carry secrets.
+            raise ProtocolError("Invalid session message") from exc
+
+
+@dataclass(frozen=True)
+class Connect(Message):
+    address: str
+    name: str
+    password: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Disconnect(Message):
+    pass
+
+
+@dataclass(frozen=True)
+class Input(Message):
+    text: str = field(repr=False)  # can contain !admin login
+
+
+@dataclass(frozen=True)
+class SetHintStatus(Message):
+    player: int
+    location: int
+    status: int
+
+
+@dataclass(frozen=True)
+class Ignore(Message):
+    location_id: int
+
+
+@dataclass(frozen=True)
+class SubmitPassword(Message):
+    password: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Shutdown(Message):
+    pass
+
+
+@dataclass(frozen=True)
+class Status(Message):
+    state: Literal["disconnected", "connecting", "connected", "error"]
+    message: str
+
+
+@dataclass(frozen=True)
+class Connected(Message):
+    address: str
+    name: str
+    game: str
+    slot: int
+    team: int
+    seed: str
+
+
+@dataclass(frozen=True)
+class PasswordRequired(Message):
+    pass
+
+
+@dataclass(frozen=True)
+class SnapshotMsg(Message):
+    entries: list[dict]
+    counts: dict[str, int]
+    go_mode: str
+    bk_status: dict | None
+
+
+@dataclass(frozen=True)
+class Hints(Message):
+    rows: list[dict]
+
+
+@dataclass(frozen=True)
+class Printed(Message):
+    parts: list[dict]
+    kind: str
+
+
+@dataclass(frozen=True)
+class Names(Message):
+    items: list[str]
+    item_groups: list[str]
+    locations: list[str]
+    commands: list[str]
+
+
+@dataclass(frozen=True)
+class Problem(Message):
+    kind: str
+    message: str
+
+
+def open_pipe() -> tuple[TextIO, TextIO]:
+    """Preserve stdout for IPC, redirect Python *and native* world output to stderr.
+
+    Must be called before any Archipelago import (including bootstrap activation).
+    Call only once, in the session/bot process, never in the UI or a test runner.
+    """
+    sys.stdout.flush()
+    sys.stdin.reconfigure(encoding="utf-8")
+    writer = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    return sys.stdin, writer

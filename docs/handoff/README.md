@@ -1,20 +1,20 @@
 # Handoff: continue the Multiverse Tracker build
 
-You're picking up a build in a devbox instance. The earlier session ran on the owner's Mac and its conversation isn't available. This document, the spec, the plan and the ledger are everything you need. Start now and keep going without check-ins.
+You're continuing a build on `build/initial`. This document, the spec, the plan and the ledger hold the handoff. The latest resumption completed Task 5 on the owner's Mac; independent subagent review was unavailable. Start from the checkpoint below rather than redoing finished tasks.
 
 ## Read these
 
 1. `docs/superpowers/specs/2026-11-05-multiverse-tracker-design.md`: the spec, the binding authority.
 2. `docs/superpowers/plans/2026-11-05-multiverse-tracker.md`: the 15-task plan. Its Global Constraints bind every task. Its header mentions superpowers skills; they aren't available here, so follow this document instead.
-3. `docs/handoff/progress.md`: the ledger. Tasks 1–3 are complete. Task 4 is implemented but **not reviewed**.
+3. `docs/handoff/progress.md`: the ledger. Tasks 1–5 are implemented. Task 4 has a direct review and Task 5 a self-review; independent review remains outstanding.
 
 Trust the ledger and `git log` over your memory, including after any context compaction. Never re-dispatch a task marked complete.
 
 ## Where to start
 
-1. Confirm you're on branch `build/initial`, and run `uv sync --locked` and `uv run pytest`. On Linux arm64, expect 112 passed and 1 skipped, as on the Mac. Differences here are the first thing to investigate and record. If PySide6 won't install on this architecture, that's a real problem: record it, and try to resolve it.
-2. Review Task 4: base `76fe374`, head `d45e110`, report `docs/handoff/task-4-report.md`.
-3. Continue from Task 5.
+1. Confirm you're on branch `build/initial`, and run `uv sync --locked` and `uv run pytest`. Latest macOS/Python 3.13 result: 168 passed, 1 skipped (OSRS needs optional `requests`), with the expected `_speedups` fallback warning. On another platform, investigate and record differences.
+2. Read `docs/handoff/task-4-review.md` and `docs/handoff/task-5-report.md`, especially the Task 6 carry-forward section. Task 5's base is `e7ae5a5`; its implementation and handoff are committed together. If independent reviewer tools are available, review this checkpoint before proceeding.
+3. Continue from Task 6: client commands, explain hooks and per-seed persistence.
 
 ## Environment
 
@@ -31,7 +31,7 @@ Trust the ledger and `git log` over your memory, including after any context com
 
 ## The process
 
-You're the controller. Coordinate; don't write product code. Each task gets a fresh implementer subagent, then a fresh reviewer. Never run two implementers at once. Always set the subagent's model explicitly.
+When subagent tools are available, use the controller/implementer/reviewer process below. Never run two implementers at once. Always set the subagent's model explicitly. When those tools are unavailable, implement and self-review directly, record that limitation in the ledger, and do not claim an independent review.
 
 Keep artifacts in the git-ignored `.superpowers/sdd/`, and pass file paths to subagents rather than pasting content. Keep `docs/handoff/progress.md` as the ledger, and commit it with each completed task so it survives this instance.
 

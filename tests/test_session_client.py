@@ -1,0 +1,186 @@
+import asyncio
+import threading
+
+import pytest
+
+from multiverse_tracker.ap.bootstrap import activate, ensure_archipelago
+from multiverse_tracker.engine.snapshot import Entry, GoMode, LocationGroup, ReceivedItem, Snapshot
+from multiverse_tracker.session import protocol as p
+from multiverse_tracker.session.runner import LogicRunner
+
+
+class FakeEngine:
+    def __init__(self):
+        self.calls = []
+        self.error = None
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.release.set()
+
+    def evaluate(self, *args):
+        self.calls.append(args)
+        self.started.set()
+        assert self.release.wait(5)
+        if self.error:
+            raise self.error
+        return Snapshot((Entry(123, "Free", "Menu", LocationGroup.default),), frozenset({123}),
+                        frozenset(), 1, GoMode.no, 1)
+
+    def apply_found_entrances(self, name, key, value):
+        self.calls.append(("entrance", name, key, value))
+
+
+@pytest.fixture
+async def client(ap_home):
+    activate(ensure_archipelago(ap_home), ap_home)
+    from multiverse_tracker.session.client import SessionClient
+
+    messages = []
+    engine = FakeEngine()
+    runner = LogicRunner()
+    ctx = SessionClient(engine, messages.append, runner)
+    ctx.slot, ctx.team, ctx.game, ctx._slot_name = 1, 0, "MVT Test World", "Alice"
+    ctx._loaded = True
+    ctx._race_known = True
+    ctx.server_locations = {123, 124}
+    ctx.missing_locations = {123}
+    ctx.checked_locations = {124}
+    ctx.stored_data[ctx.hint_key] = []
+    yield ctx, engine, messages
+    engine.release.set()
+    await ctx.shutdown()
+    await runner.close()
+
+
+async def test_race_mode_and_unknown_race_mode_do_not_evaluate(client):
+    ctx, engine, messages = client
+    ctx._race_known = False
+    await ctx.update()
+    ctx._race_known = True
+    ctx.stored_data["_read_race_mode"] = True
+    ctx.on_package("Retrieved", {"keys": {"_read_race_mode": True}})
+    await ctx.update()
+    assert engine.calls == []
+    assert any(isinstance(m, p.Problem) and m.kind == "race_mode" for m in messages)
+    assert next(m for m in messages if isinstance(m, p.SnapshotMsg)).entries == []
+
+
+async def test_race_enabled_during_evaluation_drops_result(client):
+    ctx, engine, messages = client
+    engine.release.clear()
+    task = asyncio.create_task(ctx.update())
+    await asyncio.to_thread(engine.started.wait, 3)
+    ctx.stored_data["_read_race_mode"] = True
+    engine.release.set()
+    await task
+    assert not any(isinstance(m, p.SnapshotMsg) for m in messages)
+
+
+async def test_disconnect_during_evaluation_drops_result(client):
+    ctx, engine, messages = client
+    engine.release.clear()
+    task = asyncio.create_task(ctx.update())
+    await asyncio.to_thread(engine.started.wait, 3)
+    await ctx.disconnect()
+    engine.release.set()
+    await task
+    assert not any(isinstance(m, p.SnapshotMsg) for m in messages)
+
+
+async def test_waits_for_entrance_data_and_applies_before_evaluating(client):
+    ctx, engine, messages = client
+    ctx._entrance_keys = ("found_0_1",)
+    await ctx.update()
+    assert not engine.calls
+    ctx.stored_data["found_0_1"] = ["Door"]
+    await ctx.update()
+    assert engine.calls[0] == ("entrance", "Alice", "found_0_1", ["Door"])
+    assert isinstance(messages[0], p.SnapshotMsg)
+    await ctx.update()
+    assert sum(call[0] == "entrance" for call in engine.calls) == 1
+    ctx.stored_data["found_0_1"] = ["Door", "Other Door"]
+    await ctx.update()
+    assert sum(call[0] == "entrance" for call in engine.calls) == 2
+
+
+async def test_snapshot_inputs_and_hints_use_real_location_ids(client):
+    ctx, engine, messages = client
+    ctx.items_received = [(7770000, 123, 1, 1)]
+    ctx.ignored = {999}
+    ctx.manual = ["Lamp"]
+    ctx.stored_data[ctx.hint_key] = [
+        {"location": 123, "finding_player": 1, "receiving_player": 1, "item": 7770000,
+         "found": False, "status": 30, "entrance": ""},
+        {"location": 124, "finding_player": 1, "receiving_player": 1, "item": 7770001,
+         "found": True, "status": 40, "entrance": ""},
+    ]
+    from NetUtils import NetworkSlot, SlotType
+    ctx.slot_info[1] = NetworkSlot("Alice", ctx.game, SlotType.player)
+    await ctx.update()
+    name, items, missing, ignored, manual, hinted = engine.calls[-1]
+    assert name == "Alice" and items == [ReceivedItem(7770000, 123, 1, 1)]
+    assert missing == {123} and ignored == {999} and manual == ["Lamp"] and hinted == {123}
+    rows = next(m.rows for m in messages if isinstance(m, p.Hints))
+    assert [(r["location"], r["logic"]) for r in rows] == [(123, "In logic"), (124, "Found")]
+
+
+async def test_logic_failure_becomes_problem_and_does_not_drop_network(client):
+    ctx, engine, messages = client
+    from multiverse_tracker.engine.logic import EngineError
+    engine.error = EngineError("unknown item id 999")
+    runner = LogicRunner(ctx.update, on_error=ctx.logic_error)
+    try:
+        # Share the client's worker for engine calls, and coalesce through this
+        # scheduler just as the real session does.
+        runner.request_update()
+        await runner.wait_idle()
+        assert any(isinstance(m, p.Problem) and "unknown item" in m.message for m in messages)
+        assert ctx.slot == 1
+    finally:
+        await runner.close()
+
+
+async def test_print_json_resolves_ids_preserves_color_without_mutating_packet(client):
+    ctx, _, messages = client
+    from NetUtils import NetworkSlot, SlotType
+    ctx.slot_info[1] = NetworkSlot("Alice", ctx.game, SlotType.player)
+    packet = {"data": [{"type": "item_id", "text": "7770000", "player": 1, "flags": 1}], "type": "Hint"}
+    ctx.on_print_json(packet)
+    assert messages[-1].parts == [{"type": "text", "text": "Cave Key", "player": 1,
+                                   "flags": 1, "color": "plum"}]
+    assert packet["data"][0]["text"] == "7770000"
+
+
+async def test_large_names_are_sent_once_not_on_every_snapshot(client):
+    ctx, _, messages = client
+    ctx.item_names.update_game(ctx.game, {f"Item {i}": 9000000 + i for i in range(20000)})
+    ctx._send_names()
+    names = next(m for m in messages if isinstance(m, p.Names))
+    assert len(names.items) >= 20000
+    assert p.Message.from_json(names.to_json()) == names
+    ctx._send_names()
+    await ctx.update()
+    await ctx.update()
+    assert sum(isinstance(m, p.Names) for m in messages) == 1
+
+
+async def test_invalid_published_status_cannot_break_protocol(client):
+    ctx, _, messages = client
+    ctx.stored_data[ctx.bk_key] = "not a bot status"
+    await ctx.update()
+    snapshot = next(m for m in messages if isinstance(m, p.SnapshotMsg))
+    assert snapshot.bk_status is None
+    assert p.Message.from_json(snapshot.to_json()) == snapshot
+
+
+async def test_hint_priority_sends_real_ids(client):
+    ctx, _, _ = client
+    sent = []
+
+    async def send(messages):
+        sent.extend(messages)
+
+    ctx.send_msgs = send
+    await ctx.handle(p.SetHintStatus(2, 123, 30))
+    await asyncio.sleep(0)
+    assert sent == [{"cmd": "UpdateHint", "player": 2, "location": 123, "status": 30}]

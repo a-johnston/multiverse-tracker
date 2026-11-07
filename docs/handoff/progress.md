@@ -2,6 +2,8 @@
 Spec: docs/superpowers/specs/2026-11-05-multiverse-tracker-design.md
 Branch: build/initial (in place, no worktree)
 
+**Current checkpoint:** Tasks 1–5 implemented. Task 4 reviewed directly; Task 5 self-reviewed. Independent review was unavailable in the resuming session. **Next: Task 6**, commands/explain and per-seed persistence. Latest verification: `uv run pytest` → 168 passed, 1 skipped; `uv run pytest -m integration` → 16 passed, 1 skipped. Reports: `docs/handoff/task-4-review.md`, `docs/handoff/task-5-report.md`.
+
 Ruling: work on branch build/initial without a worktree — repo holds only docs, so a worktree adds nothing and asking would stall — costs little if wrong; main is untouched.
 Ruling: fixture YAMLs use non_local_items for all progression — otherwise Alice's Free checks could give her Cave Key and Task 13's expected hint would vary by seed — cost if wrong: none for behavior, test-only.
 Ruling: added test_failed_apworld_is_named to Task 4 and Ship of Harkinian to the parity set — owner said third-party apworlds are the norm; controller promised clear load errors — small extra scope in Task 4.
@@ -49,3 +51,11 @@ Task 3: minor (deferred): wall-clock tests could be flaky on slow CI; _NAME_CACH
 Task 4: implemented, review pending (base 76fe374, head d45e110; report docs/handoff/task-4-report.md). Implementer status DONE_WITH_CONCERNS; 112 passed, 1 skipped (osrs needs requests). Concerns: additive slot_number on load_slot; prepare() isolates bad YAMLs rather than failing all; without_names semantics undefined by brief; yamlless, regen and glitched tests use monkeypatched hooks; no third-party apworld or parity data tested.
 Ruling: move remaining work to a devbox instance — owner's request; auto mode blocks most scripting on the host — cost: conversation context is lost, so docs/handoff/README.md replaces it.
 Ruling: the committed docs/handoff/progress.md is now the ledger, replacing .superpowers/sdd/ — git-ignored files don't reach the guest — cost: ledger commits add noise to the branch.
+
+## Resumption: Task 4 review and Task 5
+
+Ruling: implement and review directly in the supplied checkout because this session exposes no subagent tools — preserves progress without claiming unavailable independent gates — cost if wrong: the new code has only a self-review until a future independent review.
+Task 4: complete (implementation 76fe374..d45e110, direct review approved; docs/handoff/task-4-review.md). Accepted additive slot_number, good-YAML isolation and documented without_names semantics; no blocking engine defect found. Independent review remains unverified.
+Task 5: complete (base e7ae5a5, implementation and ledger in this commit; self-review complete, independent review unavailable). Added private UTF-8 JSON IPC, coalescing logic worker, headless SessionClient and process, generated-seed/server fixtures and 56 new tests. Full suite: 168 passed, 1 skipped; integration: 16 passed, 1 skipped. Existing skip: OSRS needs optional requests. Expected _speedups fallback warning remains; pinned OOT AST warning flood is narrowly filtered.
+Task 5: self-review fixes: change-deduplicated entrance callbacks, ignored malformed display-only BK values, explicit UTF-8 stdin, normalized Connected address, and nonblocking/cancellable password prompts.
+Task 5: deferred/unverified: no Linux/Windows execution, hosted-room test, third-party parity, or independent review. Ignore/manual persistence and tracker-specific commands deliberately remain Task 6. No new optional runtime dependencies.

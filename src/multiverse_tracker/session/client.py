@@ -1,0 +1,324 @@
+"""Archipelago client for the desktop session, with no UI imports.
+
+Activate the pinned source before importing this module. All world access runs
+through LogicRunner, including loading and entrance callbacks.
+"""
+from __future__ import annotations
+
+import asyncio
+import copy
+from collections.abc import Callable
+from dataclasses import asdict
+
+from CommonClient import CommonContext, server_loop
+from NetUtils import HintStatus
+
+from multiverse_tracker.address import normalize
+from multiverse_tracker.engine.logic import LogicEngine
+from multiverse_tracker.engine.snapshot import ReceivedItem
+from multiverse_tracker.session import protocol as p
+from multiverse_tracker.session.runner import LogicRunner
+
+# Server commands are not in CommonClient's command registry.
+SERVER_COMMANDS = ("!help", "!players", "!hint", "!hint_location", "!remaining", "!missing", "!status",
+                   "!alias", "!release", "!collect", "!countdown", "!admin")
+
+
+class SessionClient(CommonContext):
+    tags = {"AP", "Tracker"}
+    game = ""
+    items_handling = 0b111
+
+    def __init__(self, engine: LogicEngine, emit: Callable[[p.Message], None], runner: LogicRunner) -> None:
+        self.emit = emit
+        self.engine = engine
+        self.runner = runner
+        self._epoch = 0
+        self._loaded = False
+        self._slot_name = ""
+        self._password_pending = False
+        self._race_known = False
+        self._entrance_keys: tuple[str, ...] = ()
+        # Captured per generation and accessed only by the logic worker. Some
+        # entrance hooks append edges and must not run again for every item.
+        self._applied_entrances: dict = {}
+        self._tasks: set[asyncio.Task] = set()
+        self._last_names: p.Names | None = None
+        self._snapshot = None
+        self.ignored: set[int] = set()
+        self.manual: list[str] = []
+        super().__init__()
+        # A tracker needs no artificial traffic; websocket reconnects are enough.
+        self.keep_alive_task.cancel()
+        self.processor = self.command_processor(self)
+
+    def spawn(self, coroutine) -> asyncio.Task:
+        task = asyncio.create_task(coroutine)
+        self._tasks.add(task)
+
+        def done(finished):
+            self._tasks.discard(finished)
+            if not finished.cancelled() and (error := finished.exception()) is not None:
+                self.logic_error(error)
+
+        task.add_done_callback(done)
+        return task
+
+    def logic_error(self, error: Exception) -> None:
+        self.emit(p.Problem("logic_error", f"Logic update failed: {error}"))
+
+    async def connect_to(self, address: str, name: str, password: str) -> None:
+        address = normalize(address)
+        if not name.strip():
+            self.emit(p.Problem("name", "Enter a slot name before connecting."))
+            return
+        await self.disconnect()
+        self.reset_session_state()
+        self.username = name
+        self.password = password
+        self.server_address = address
+        self.disconnected_intentionally = False
+        self.emit(p.Status("connecting", f"Connecting to {address}"))
+        self.server_task = asyncio.create_task(server_loop(self, address), name="server loop")
+
+    async def connect(self, address: str | None = None) -> None:
+        # Also used by the standard /connect command. The connection bar supplies
+        # the name; never block the websocket reader on a console prompt.
+        await self.connect_to(address or self.server_address or "",
+                              self.username or self._slot_name, self.password or "")
+
+    async def server_auth(self, password_requested: bool = False) -> None:
+        self.auth = self.username
+        if not self.auth:
+            self.emit(p.Problem("name", "Enter a slot name before connecting."))
+            return
+        if password_requested and not self.password:
+            self._password_pending = True
+            self.emit(p.PasswordRequired())
+            return
+        self._password_pending = False
+        # The previous connection may have set self.game. Tracker auth must
+        # always send the wildcard game so a different slot/game can connect.
+        await self.send_connect(game="")
+
+    async def submit_password(self, password: str) -> None:
+        if self._password_pending and self.server is not None:
+            self.password = password
+            await self.server_auth(False)
+
+    async def disconnect(self, allow_autoreconnect: bool = False) -> None:
+        self._invalidate()
+        self._password_pending = False
+        await super().disconnect(allow_autoreconnect)
+        self.emit(p.Status("disconnected", "Disconnected"))
+
+    async def connection_closed(self) -> None:
+        self._invalidate()
+        self._password_pending = False
+        await super().connection_closed()
+        self.game = ""
+        self.emit(p.Status("disconnected", "Disconnected from the room; reconnecting when available."
+                           if not self.disconnected_intentionally and self.server_address else "Disconnected"))
+
+    def _invalidate(self) -> None:
+        self._epoch += 1
+        self._loaded = False
+        self._race_known = False
+        self._entrance_keys = ()
+        self._applied_entrances = {}
+        self._snapshot = None
+
+    def handle_connection_loss(self, msg: str) -> None:
+        self.emit(p.Status("disconnected", msg))
+
+    def event_invalid_slot(self) -> None:
+        self.emit(p.Problem("invalid_slot", "The room has no slot with that name. Check the slot name and address."))
+        self.spawn(self.disconnect())
+
+    def event_invalid_game(self) -> None:
+        self.emit(p.Problem("invalid_game", "The room rejected the requested game."))
+        self.spawn(self.disconnect())
+
+    def on_print(self, args: dict) -> None:
+        self.emit(p.Printed([{"text": args["text"]}], "server"))
+
+    def on_print_json(self, args: dict) -> None:
+        # Resolve ids here: the UI must not import AP or the full data package.
+        parts = copy.deepcopy(args["data"])
+        for part in parts:
+            part["text"] = self.rawjsontotextparser.handle_node(part)
+            part["type"] = "text"
+        self.emit(p.Printed(parts, args.get("type", "server")))
+
+    def on_package(self, cmd: str, args: dict) -> None:
+        if cmd == "Connected":
+            self._invalidate()
+            self.game = self.slot_info[self.slot].game
+            self._slot_name = self.slot_info[self.slot].name
+            self._last_names = None
+            self.ignored.clear()
+            self.manual.clear()
+            self.emit(p.Connected(normalize(self.server_address), self._slot_name, self.game, self.slot, self.team,
+                                  self.server_seed_name))
+            self.emit(p.Status("connected", f"Connected as {self._slot_name} ({self.game})"))
+            self.set_notify("_read_race_mode", self.bk_key)
+            self._send_names()
+            self.spawn(self._load(self._epoch, self._slot_name, self.game, copy.deepcopy(args.get("slot_data", {})),
+                                  set(self.server_locations), self.slot, self.team))
+        elif cmd in {"ReceivedItems", "RoomUpdate"}:
+            self.runner.request_update()
+        elif cmd == "DataPackage":
+            self._send_names()
+            self.runner.request_update()
+        elif cmd in {"Retrieved", "SetReply"}:
+            keys = args["keys"] if cmd == "Retrieved" else {args["key"]: args["value"]}
+            if "_read_race_mode" in keys:
+                self._race_known = True
+                if self.stored_data.get("_read_race_mode"):
+                    self.emit(p.Problem("race_mode", "Logic tracking is disabled during Race Mode."))
+                    self.emit(p.SnapshotMsg([], self._counts(), "no", self.bk_status))
+            if any(key.startswith("_read_item_name_groups_") for key in keys):
+                self._send_names()
+            if self._entrance_keys and any(key in keys for key in self._entrance_keys):
+                # The snapshot job applies current entrance values on the same
+                # worker, before evaluating. No world object crosses threads.
+                self.runner.request_update()
+            if self.hint_key in keys or self.bk_key in keys or "_read_race_mode" in keys:
+                self.runner.request_update()
+                self._send_hints()
+
+    @property
+    def bk_key(self) -> str:
+        return f"mvt_bk_{self.team}_{self.slot}"
+
+    @property
+    def bk_status(self) -> dict | None:
+        # This key is display-only, writable by any client, not trusted state.
+        value = self.stored_data.get(self.bk_key)
+        return value if isinstance(value, dict) else None
+
+    @property
+    def hint_key(self) -> str:
+        return f"_read_hints_{self.team}_{self.slot}"
+
+    async def _load(self, epoch, name, game, slot_data, locations, slot, team) -> None:
+        def load():
+            result = self.engine.load_slot(name, game, slot_data, locations, slot_number=slot)
+            keys = ()
+            if result.problem is None:
+                world = self.engine.world(name)
+                if callable(getattr(world, "reconnect_found_entrances", None)):
+                    raw = getattr(world, "found_entrances_datastorage_key", ()) or ()
+                    keys = (raw,) if isinstance(raw, str) else tuple(raw)
+                    keys = tuple(key.format(player=slot, team=team) for key in keys)
+            return result, keys
+
+        result, keys = await self.runner.run(load)
+        if epoch != self._epoch or self.slot is None:
+            return
+        if result.problem is not None:
+            self.emit(p.Problem(result.problem.value, result.message))
+            return
+        if result.location_mismatch:
+            self.emit(p.Problem("location_mismatch", result.message))
+        self._entrance_keys = keys
+        if keys:
+            self.set_notify(*keys)
+        self._loaded = True
+        self.runner.request_update()
+
+    def _counts(self) -> dict[str, int]:
+        return {"checked": len(self.checked_locations), "total": len(self.server_locations),
+                "in_logic": 0, "glitched": 0, "hinted": 0, "stuck": 0}
+
+    async def update(self) -> None:
+        if not self._loaded or self.slot is None or not self._race_known or self.stored_data.get("_read_race_mode"):
+            return
+        # Wait for all entrance keys; an evaluation before that can be wrong.
+        if any(key not in self.stored_data for key in self._entrance_keys):
+            return
+        epoch = self._epoch
+        name = self._slot_name
+        items = [ReceivedItem(*item) for item in self.items_received]
+        missing = set(self.missing_locations)
+        hints = self.stored_data.get(self.hint_key) or []
+        hinted = {hint["location"] for hint in hints if hint["finding_player"] == self.slot and not hint["found"]}
+        entrances = [(key, copy.deepcopy(self.stored_data[key])) for key in self._entrance_keys]
+        ignored, manual = set(self.ignored), list(self.manual)
+        counts = self._counts()
+        applied = self._applied_entrances
+
+        def evaluate():
+            for key, value in entrances:
+                if key not in applied or applied[key] != value:
+                    original = copy.deepcopy(value)
+                    self.engine.apply_found_entrances(name, key, value)
+                    applied[key] = original
+            return self.engine.evaluate(name, items, missing, ignored, manual, hinted)
+
+        snap = await self.runner.run(evaluate)
+        if epoch != self._epoch or self.stored_data.get("_read_race_mode"):
+            return
+        self._snapshot = snap
+        counts.update(in_logic=len(snap.in_logic_ids), glitched=len(snap.glitched_ids),
+                      hinted=snap.hinted_in_logic, stuck=snap.stuck_count)
+        self.emit(p.SnapshotMsg([asdict(entry) for entry in snap.entries], counts, snap.go_mode.value,
+                               self.bk_status))
+        self._send_hints()
+
+    def _send_names(self) -> None:
+        if not self.game or self.slot is None:
+            return
+        groups = self.stored_data.get(f"_read_item_name_groups_{self.game}") or {}
+        msg = p.Names(sorted(set(self.item_names[self.game].values())), sorted(groups),
+                      sorted(set(self.location_names[self.game].values())),
+                      sorted(["/" + name for name in self.processor.commands] + list(SERVER_COMMANDS)))
+        if msg != self._last_names:
+            self._last_names = msg
+            self.emit(msg)
+
+    def _send_hints(self) -> None:
+        if self.slot is None:
+            return
+        snap = self._snapshot if not self.stored_data.get("_read_race_mode") else None
+        rows = []
+        for hint in self.stored_data.get(self.hint_key) or []:
+            location, finder, receiver = hint["location"], hint["finding_player"], hint["receiving_player"]
+            state = "Found" if hint["found"] else "Not in logic"
+            if not hint["found"] and finder == self.slot and snap:
+                if location in snap.in_logic_ids:
+                    state = "In logic"
+                elif location in snap.glitched_ids:
+                    state = "Glitched"
+            rows.append({**hint, "item_name": self.item_names.lookup_in_slot(hint["item"], receiver),
+                         "location_name": self.location_names.lookup_in_slot(location, finder),
+                         "player_name": self.player_names.get(receiver, str(receiver)),
+                         "finder_name": self.player_names.get(finder, str(finder)), "logic": state})
+        self.emit(p.Hints(rows))
+
+    async def handle(self, message: p.Message) -> None:
+        if isinstance(message, p.Connect):
+            await self.connect_to(message.address, message.name, message.password)
+        elif isinstance(message, p.Disconnect):
+            await self.disconnect()
+        elif isinstance(message, p.SubmitPassword):
+            await self.submit_password(message.password)
+        elif isinstance(message, p.Input):
+            self.processor(message.text)
+        elif isinstance(message, p.SetHintStatus):
+            self.update_hint(message.location, message.player, HintStatus(message.status))
+        elif isinstance(message, p.Ignore):
+            self.ignored.add(message.location_id)
+            self.runner.request_update()
+        elif isinstance(message, p.Shutdown):
+            self.exit_event.set()
+        else:
+            raise p.ProtocolError("Unsupported session input")
+
+    async def shutdown(self) -> None:
+        self.disconnected_intentionally = True
+        self._invalidate()
+        await super().shutdown()
+        if self._tasks:
+            await asyncio.gather(*self._tasks, return_exceptions=True)
+        await asyncio.gather(self.keep_alive_task, return_exceptions=True)

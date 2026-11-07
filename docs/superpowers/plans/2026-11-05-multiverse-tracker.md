@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-05-multiverse-tracker-design.md`
 
+**Checkpoint:** Tasks 1–5 are implemented; **Task 6 is next**. The checkbox recipes below are retained as written; current completion/review state is tracked in `docs/handoff/progress.md`. See `docs/handoff/task-5-report.md` for session interfaces and verification. Task 5 was self-reviewed; an independent review is still outstanding.
+
 ## Global Constraints
 
 - `requires-python = ">=3.12,<3.14"`.

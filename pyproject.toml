@@ -44,6 +44,9 @@ packages = ["src/multiverse_tracker"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+# AP 0.6.8's OOT parser still uses deprecated AST aliases on Python 3.13.
+# Keep other deprecations and the expected _speedups fallback warning visible.
+filterwarnings = ['ignore:.*deprecated.*:DeprecationWarning:worlds\.oot\.RuleParser']
 markers = [
     "integration: slower tests with real worlds or a real Archipelago server (deselect with -m 'not integration')",
 ]
