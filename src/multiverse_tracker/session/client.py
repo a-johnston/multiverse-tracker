@@ -119,9 +119,7 @@ class SessionClient(CommonContext):
         self.server_address = address
         self.disconnected_intentionally = False
         self.emit(p.Status("connecting", f"Connecting to {address}"))
-        self.server_task = asyncio.create_task(
-            server_loop(self, address), name="server loop"
-        )
+        self.server_task = asyncio.create_task(server_loop(self, address), name="server loop")
 
     async def connect(self, address: str | None = None) -> None:
         # Also used by the standard /connect command. The connection bar supplies
@@ -227,12 +225,8 @@ class SessionClient(CommonContext):
                     self.server_seed_name,
                 )
             )
-            self.emit(
-                p.Status("connected", f"Connected as {self._slot_name} ({self.game})")
-            )
-            self.set_notify(
-                "_read_race_mode", *([self.bk_key] if self.watch_bk else [])
-            )
+            self.emit(p.Status("connected", f"Connected as {self._slot_name} ({self.game})"))
+            self.set_notify("_read_race_mode", *([self.bk_key] if self.watch_bk else []))
             self._send_names()
             self.spawn(
                 self._load(
@@ -255,11 +249,7 @@ class SessionClient(CommonContext):
             if "_read_race_mode" in keys:
                 self._race_known = True
                 if self.stored_data.get("_read_race_mode"):
-                    self.emit(
-                        p.Problem(
-                            "race_mode", "Logic tracking is disabled during Race Mode."
-                        )
-                    )
+                    self.emit(p.Problem("race_mode", "Logic tracking is disabled during Race Mode."))
                     self.emit(p.SnapshotMsg([], self._counts(), "no", self.bk_status))
             if any(key.startswith("_read_item_name_groups_") for key in keys):
                 self._send_names()
@@ -267,11 +257,7 @@ class SessionClient(CommonContext):
                 # The snapshot job applies current entrance values on the same
                 # worker, before evaluating. No world object crosses threads.
                 self.runner.request_update()
-            if (
-                self.hint_key in keys
-                or self.bk_key in keys
-                or "_read_race_mode" in keys
-            ):
+            if self.hint_key in keys or self.bk_key in keys or "_read_race_mode" in keys:
                 self.runner.request_update()
                 self._send_hints()
 
@@ -291,9 +277,7 @@ class SessionClient(CommonContext):
 
     async def _load(self, epoch, name, game, slot_data, locations, slot, team) -> None:
         def load():
-            result = self.engine.load_slot(
-                name, game, slot_data, locations, slot_number=slot
-            )
+            result = self.engine.load_slot(name, game, slot_data, locations, slot_number=slot)
             keys = ()
             if result.problem is None:
                 world = self.engine.world(name)
@@ -329,12 +313,7 @@ class SessionClient(CommonContext):
         }
 
     async def update(self) -> None:
-        if (
-            not self._loaded
-            or self.slot is None
-            or not self._race_known
-            or self.stored_data.get("_read_race_mode")
-        ):
+        if not self._loaded or self.slot is None or not self._race_known or self.stored_data.get("_read_race_mode"):
             return
         # Wait for all entrance keys; an evaluation before that can be wrong.
         if any(key not in self.stored_data for key in self._entrance_keys):
@@ -344,14 +323,8 @@ class SessionClient(CommonContext):
         items = [ReceivedItem(*item) for item in self.items_received]
         missing = set(self.missing_locations)
         hints = self.stored_data.get(self.hint_key) or []
-        hinted = {
-            hint["location"]
-            for hint in hints
-            if hint["finding_player"] == self.slot and not hint["found"]
-        }
-        entrances = [
-            (key, copy.deepcopy(self.stored_data[key])) for key in self._entrance_keys
-        ]
+        hinted = {hint["location"] for hint in hints if hint["finding_player"] == self.slot and not hint["found"]}
+        entrances = [(key, copy.deepcopy(self.stored_data[key])) for key in self._entrance_keys]
         ignored, manual = set(self.ignored), list(self.manual)
         counts = self._counts()
         applied = self._applied_entrances
@@ -363,9 +336,7 @@ class SessionClient(CommonContext):
                     self.engine.apply_found_entrances(name, key, value)
                     applied[key] = original
             if self.count_excluded:
-                return self.engine.evaluate(
-                    name, items, missing, ignored, manual, hinted, count_excluded=True
-                )
+                return self.engine.evaluate(name, items, missing, ignored, manual, hinted, count_excluded=True)
             return self.engine.evaluate(name, items, missing, ignored, manual, hinted)
 
         snap = await self.runner.run(evaluate)
@@ -396,9 +367,7 @@ class SessionClient(CommonContext):
             sorted(set(self.item_names[self.game].values())),
             sorted(groups),
             sorted(set(self.location_names[self.game].values())),
-            sorted(
-                ["/" + name for name in self.processor.commands] + list(SERVER_COMMANDS)
-            ),
+            sorted(["/" + name for name in self.processor.commands] + list(SERVER_COMMANDS)),
         )
         if msg != self._last_names:
             self._last_names = msg
@@ -421,9 +390,7 @@ class SessionClient(CommonContext):
             elif finder != self.slot:
                 state = "Other world"
             else:
-                state = (
-                    "Not in logic" if snap else "Unknown"
-                )  # no snapshot yet, or race mode
+                state = "Not in logic" if snap else "Unknown"  # no snapshot yet, or race mode
             if not hint["found"] and finder == self.slot and snap:
                 if location in snap.in_logic_ids:
                     state = "In logic"
@@ -433,9 +400,7 @@ class SessionClient(CommonContext):
                 {
                     **hint,
                     "item_name": self.item_names.lookup_in_slot(hint["item"], receiver),
-                    "location_name": self.location_names.lookup_in_slot(
-                        location, finder
-                    ),
+                    "location_name": self.location_names.lookup_in_slot(location, finder),
                     "player_name": self.player_names.get(receiver, str(receiver)),
                     "finder_name": self.player_names.get(finder, str(finder)),
                     "logic": state,
@@ -462,9 +427,7 @@ class SessionClient(CommonContext):
         elif isinstance(message, p.Input):
             self.processor(message.text)
         elif isinstance(message, p.SetHintStatus):
-            self.update_hint(
-                message.location, message.player, HintStatus(message.status)
-            )
+            self.update_hint(message.location, message.player, HintStatus(message.status))
         elif isinstance(message, p.Ignore):
             if message.location_id in self.server_locations:
                 self.ignored.add(message.location_id)

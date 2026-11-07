@@ -11,9 +11,7 @@ SCORE_MATCH = 16
 GAP_START = -3
 GAP_EXTEND = -1
 BONUS_START = 16  # query character matches the very first character of the text
-BONUS_BOUNDARY = (
-    8  # match follows a non-alphanumeric character or a lower-to-upper transition
-)
+BONUS_BOUNDARY = 8  # match follows a non-alphanumeric character or a lower-to-upper transition
 BONUS_CONSECUTIVE = 5  # match directly follows the previous matched character
 
 _NEG = -(10**9)
@@ -28,9 +26,7 @@ class Match:
 
 def _lower(text: str) -> str:
     lowered = text.lower()
-    if len(lowered) != len(
-        text
-    ):  # a few characters lowercase to several; keep indices aligned
+    if len(lowered) != len(text):  # a few characters lowercase to several; keep indices aligned
         lowered = "".join(c.lower()[0] if len(c.lower()) == 1 else c for c in text)
     return lowered
 
@@ -43,8 +39,7 @@ def _bonus_string(text: str) -> str:
     if not text:
         return ""
     return "2" + "".join(
-        "1" if not prev.isalnum() or (prev.islower() and ch.isupper()) else "0"
-        for prev, ch in itertools.pairwise(text)
+        "1" if not prev.isalnum() or (prev.islower() and ch.isupper()) else "0" for prev, ch in itertools.pairwise(text)
     )
 
 

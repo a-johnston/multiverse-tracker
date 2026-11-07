@@ -69,11 +69,7 @@ async def bot(local_server, ap_home, tmp_path):
     )
     runner.admin_session.reply_seconds = 0.1
     await runner.start()
-    await until(
-        lambda: (
-            len(runner.slots) == 2 and all(s.snapshot for s in runner.slots.values())
-        )
-    )
+    await until(lambda: len(runner.slots) == 2 and all(s.snapshot for s in runner.slots.values()))
     yield runner, events
     await runner.stop()
 
@@ -106,9 +102,7 @@ async def test_grants_one_hint_and_does_not_repeat(bot, local_server):
         )
         while not any(m["cmd"] == "Connected" for m in decode(await recv_text(socket))):
             pass
-        await socket.send(
-            encode([{"cmd": "LocationChecks", "locations": [7770000, 7770001]}])
-        )
+        await socket.send(encode([{"cmd": "LocationChecks", "locations": [7770000, 7770001]}]))
         try:
             await until(lambda: runner.slots["Alice"].record.hints_used == 1)
         except TimeoutError:
@@ -120,19 +114,13 @@ async def test_grants_one_hint_and_does_not_repeat(bot, local_server):
                     runner.logic._update,
                 )
             )
-        hints = runner.slots["Alice"].client.stored_data[
-            runner.slots["Alice"].client.hint_key
-        ]
+        hints = runner.slots["Alice"].client.stored_data[runner.slots["Alice"].client.hint_key]
         assert any(h["item"] == 7770000 for h in hints)
         await asyncio.sleep(0.3)
         assert runner.slots["Alice"].record.hints_used == 1
         result = await runner.admin("/players")
-        assert (
-            result.ok and "players of 2 connected" in result.message
-        )  # the server's real reply, not just the echo
-        assert "players of 2 connected" in str(
-            [e for e in events if isinstance(e, p.BotAdminOutput)]
-        )
+        assert result.ok and "players of 2 connected" in result.message  # the server's real reply, not just the echo
+        assert "players of 2 connected" in str([e for e in events if isinstance(e, p.BotAdminOutput)])
         # Grants confirm through a new hint, not this flag, but the server's explanation must come back.
         refused = await runner.admin("/hint Alice No Such Item At All")
         assert "closely matches" in refused.message
@@ -145,9 +133,7 @@ async def test_grants_one_hint_and_does_not_repeat(bot, local_server):
                         return
 
         await asyncio.wait_for(logged_in(), 5)
-        assert (
-            await runner.admin("/players")
-        ).ok  # recovers after the other client took admin
+        assert (await runner.admin("/players")).ok  # recovers after the other client took admin
         assert "testpass" not in str(events)
         await asyncio.to_thread(local_server.stop)
         await until(lambda: all(s.client.slot is None for s in runner.slots.values()))
@@ -158,16 +144,11 @@ async def test_grants_one_hint_and_does_not_repeat(bot, local_server):
 
 
 @pytest.mark.integration
-async def test_slot_with_checks_left_gets_no_hint_and_second_bot_refused(
-    bot, local_server, tmp_path
-):
+async def test_slot_with_checks_left_gets_no_hint_and_second_bot_refused(bot, local_server, tmp_path):
     runner, _events = bot
     await asyncio.sleep(0.3)
     assert all(slot.record.hints_used == 0 for slot in runner.slots.values())
-    assert all(
-        s.client.bk_key not in s.client.stored_data_notification_keys
-        for s in runner.slots.values()
-    )
+    assert all(s.client.bk_key not in s.client.stored_data_notification_keys for s in runner.slots.values())
     # No periodic Set heartbeat: unchanged policy state must not trigger server saves.
     sent = []
     client = runner.slots["Alice"].client
@@ -212,9 +193,7 @@ async def test_loss_reconnect_and_pause_persistence(bot, local_server):
 
 
 @pytest.mark.integration
-async def test_wrong_password_disables_grants_without_leaking(
-    local_server, ap_home, tmp_path, caplog
-):
+async def test_wrong_password_disables_grants_without_leaking(local_server, ap_home, tmp_path, caplog):
     events = []
     runner = BotRunner(
         local_server.address,
@@ -225,9 +204,7 @@ async def test_wrong_password_disables_grants_without_leaking(
         tmp_path / "wrong-bot",
         events.append,
     )
-    runner.admin_session.reply_seconds = (
-        2  # only an explicit rejection is fatal, so it must have time to arrive
-    )
+    runner.admin_session.reply_seconds = 2  # only an explicit rejection is fatal, so it must have time to arrive
     try:
         await runner.start()
         await until(lambda: all(s.snapshot for s in runner.slots.values()))
@@ -251,10 +228,7 @@ async def test_location_mismatch_blocks_grant_now(bot):
     await client.connect_to(runner.address, "Alice", "")
     await until(lambda: runner.slots["Alice"].snapshot is not None)
     await runner.grant_now("Alice")
-    assert (
-        not runner.slots["Alice"].safety_ok
-        and runner.slots["Alice"].record.hints_used == 0
-    )
+    assert not runner.slots["Alice"].safety_ok and runner.slots["Alice"].record.hints_used == 0
     assert "locations" in str(events)
 
 
@@ -274,9 +248,7 @@ async def test_ignore_manual_and_race_cannot_fake_bk(bot):
 
 
 @pytest.mark.integration
-async def test_unicode_name_with_spaces_gets_real_admin_hint(
-    ap_home, tmp_path, server_factory
-):
+async def test_unicode_name_with_spaces_gets_real_admin_hint(ap_home, tmp_path, server_factory):
     import os
     import shutil
     import subprocess
@@ -320,12 +292,7 @@ async def test_unicode_name_with_spaces_gets_real_admin_hint(
     runner.admin_session.reply_seconds = 0.1
     try:
         await runner.start()
-        await until(
-            lambda: (
-                len(runner.slots) == 2
-                and all(s.snapshot for s in runner.slots.values())
-            )
-        )
+        await until(lambda: len(runner.slots) == 2 and all(s.snapshot for s in runner.slots.values()))
         await runner.grant_now(name)
         assert runner.slots[name].record.hints_used == 1
         assert "testpass" not in str(events)
@@ -335,9 +302,7 @@ async def test_unicode_name_with_spaces_gets_real_admin_hint(
 
 
 def _admin_output_runner(events):
-    runner = BotRunner(
-        "127.0.0.1:1", "hunter2", "/players", "Alice", set(), "/state", events.append
-    )
+    runner = BotRunner("127.0.0.1:1", "hunter2", "/players", "Alice", set(), "/state", events.append)
     client = SimpleNamespace(team=0, slot=1)
     runner.slots["Alice"] = SimpleNamespace(client=client)
     runner.slots["Bob"] = SimpleNamespace(client=SimpleNamespace(team=0, slot=2))
@@ -358,9 +323,7 @@ async def test_only_admin_results_reach_the_shared_console():
         "Bob: hello",
         {"type": "Chat", "team": 0, "slot": 2, "message": "hello"},
     )
-    runner.server_output(
-        "Alice", "Alice: hi", {"type": "Chat", "team": 0, "slot": 1, "message": "hi"}
-    )
+    runner.server_output("Alice", "Alice: hi", {"type": "Chat", "team": 0, "slot": 1, "message": "hi"})
     runner.server_output("Alice", "Alice found a Lamp", {"type": "ItemSend"})
     runner.server_output("Bob", "Players: 2", {"type": "AdminCommandResult"})
     assert not [e for e in events if isinstance(e, p.BotAdminOutput)]
@@ -396,9 +359,7 @@ async def test_admin_result_is_not_emitted_twice_and_failures_are_visible(error)
 
     runner.admin_session.run = down
     assert not (await runner.admin("/players")).ok
-    assert [e.text for e in events if isinstance(e, p.BotAdminOutput)] == [
-        "Admin connection unavailable"
-    ]
+    assert [e.text for e in events if isinstance(e, p.BotAdminOutput)] == ["Admin connection unavailable"]
     # A failure the server explained was already shown line by line.
     events.clear()
 
@@ -408,26 +369,16 @@ async def test_admin_result_is_not_emitted_twice_and_failures_are_visible(error)
 
     runner.admin_session.run = refused
     assert not (await runner.admin("/hint Alice 1")).ok
-    assert [e.text for e in events if isinstance(e, p.BotAdminOutput)] == [
-        "No hints found."
-    ]
+    assert [e.text for e in events if isinstance(e, p.BotAdminOutput)] == ["No hints found."]
 
 
 @pytest.mark.integration
-async def test_aborted_grant_has_no_retry_penalty_and_no_candidates_is_logged(
-    bot, monkeypatch
-):
+async def test_aborted_grant_has_no_retry_penalty_and_no_candidates_is_logged(bot, monkeypatch):
     runner, events = bot
     slot = runner.slots["Alice"]
-    slot.record.state = (
-        BkState.grant
-    )  # the slot has checks available, so an automatic grant no longer applies
+    slot.record.state = BkState.grant  # the slot has checks available, so an automatic grant no longer applies
     await runner._grant(slot, False)
-    assert (
-        slot.record.state == BkState.stuck
-        and slot.record.retry_after == 0
-        and slot.record.hints_used == 0
-    )
+    assert slot.record.state == BkState.stuck and slot.record.retry_after == 0 and slot.record.hints_used == 0
     monkeypatch.setattr("multiverse_tracker.bot.runner.rank", lambda *a, **k: [])
     slot.record.state = BkState.grant
     await runner._grant(slot, True)
@@ -508,13 +459,9 @@ async def test_losing_a_bot_link_does_not_make_a_stuck_player_absent(bot, local_
             pass
         await until(lambda: runner.presence.is_present(bob.number))
         await bob.client.disconnect()
-        await asyncio.sleep(
-            0.3
-        )  # long enough for the server's Part to reach the admin connection
+        await asyncio.sleep(0.3)  # long enough for the server's Part to reach the admin connection
         assert runner.presence.is_present(bob.number)
-    await until(
-        lambda: not runner.presence.is_present(bob.number)
-    )  # the real player's own Part still counts
+    await until(lambda: not runner.presence.is_present(bob.number))  # the real player's own Part still counts
 
 
 async def test_losing_the_admin_link_clears_presence(tmp_path):
@@ -539,9 +486,7 @@ async def test_losing_the_admin_link_clears_presence(tmp_path):
         ),
     ],
 )
-async def test_part_is_attributed_by_the_clients_tags_not_its_alias(
-    tmp_path, text, left
-):
+async def test_part_is_attributed_by_the_clients_tags_not_its_alias(tmp_path, text, left):
     runner = _offline_runner(tmp_path)
     runner.presence.on_join(2, ["AP"])
     runner.server_output("Alice", text, {"type": "Part", "team": 0, "slot": 2})
@@ -549,9 +494,7 @@ async def test_part_is_attributed_by_the_clients_tags_not_its_alias(
 
 
 @pytest.mark.integration
-async def test_one_slots_logic_error_spares_the_others_and_clears_when_fixed(
-    bot, monkeypatch
-):
+async def test_one_slots_logic_error_spares_the_others_and_clears_when_fixed(bot, monkeypatch):
     runner, events = bot
     alice, bob = runner.slots["Alice"], runner.slots["Bob"]
     real = runner.engine.evaluate
@@ -622,9 +565,7 @@ async def test_item_link_hint_counts_once_and_is_treated_as_open(bot):
     runner, _ = bot
     slot = runner.slots["Alice"]
     client = slot.client
-    client.slot_info[99] = NetworkSlot(
-        "Link", client.game, SlotType.group, [client.slot]
-    )
+    client.slot_info[99] = NetworkSlot("Link", client.game, SlotType.group, [client.slot])
     commands, runner.admin = _deliver_to_group(client, 99)
     await runner.grant_now("Alice")
     assert len(commands) == 1 and slot.record.hints_used == 1
@@ -639,9 +580,7 @@ async def test_restart_confirms_a_new_item_link_hint(bot):
     runner, _ = bot
     slot = runner.slots["Alice"]
     client = slot.client
-    client.slot_info[99] = NetworkSlot(
-        "Link", client.game, SlotType.group, [client.slot]
-    )
+    client.slot_info[99] = NetworkSlot("Link", client.game, SlotType.group, [client.slot])
     client.stored_data[client.hint_key] = [_hint(7770000, 99)]
     slot.record.pending_item = 7770000
     slot.record.state = BkState.grant
@@ -654,9 +593,7 @@ async def test_restart_does_not_count_an_older_hint_for_the_same_item(bot):
     runner, _ = bot
     slot = runner.slots["Alice"]
     client = slot.client
-    client.stored_data[client.hint_key] = [
-        _hint(7770000, client.slot, location=500, found=True)
-    ]
+    client.stored_data[client.hint_key] = [_hint(7770000, client.slot, location=500, found=True)]
     slot.record.pending_item = 7770000
     slot.record.pending_seen = [[1, 500]]
     slot.record.state = BkState.grant
@@ -675,10 +612,7 @@ async def test_auto_reconnect_forgets_stale_hint_and_status_data(bot, monkeypatc
     client.stored_data[status_key] = 0
     monkeypatch.setattr(SessionClient, "on_package", lambda self, cmd, args: None)
     client.on_package("Connected", {})
-    assert (
-        client.hint_key not in client.stored_data
-        and status_key not in client.stored_data
-    )
+    assert client.hint_key not in client.stored_data and status_key not in client.stored_data
 
 
 async def test_cli_opt_out_lasts_one_run(tmp_path):
@@ -719,12 +653,7 @@ async def test_pause_and_opt_out_before_first_connection_are_kept(tmp_path):
 async def test_failure_releases_connections_and_lock_but_keeps_the_reason(bot):
     runner, events = bot
     runner.fail("state is broken")
-    await until(
-        lambda: (
-            runner.store._lock is None
-            and all(s.client.server is None for s in runner.slots.values())
-        )
-    )
+    await until(lambda: runner.store._lock is None and all(s.client.server is None for s in runner.slots.values()))
     statuses = [e.message for e in events if isinstance(e, p.BotStatus)]
     assert statuses[-1] == "Bot disabled; see log."
 
@@ -738,9 +667,7 @@ async def test_worlds_flag_overrides_saved_folders(tmp_path, monkeypatch):
         raise RuntimeError("enough")
 
     monkeypatch.setattr("multiverse_tracker.ap.bootstrap.sync_worlds", stop_here)
-    settings.save(
-        tmp_path / "settings.json", settings.AppSettings(worlds_dirs=["/saved"])
-    )
+    settings.save(tmp_path / "settings.json", settings.AppSettings(worlds_dirs=["/saved"]))
     for given, want in [(["/flag"], [Path("/flag")]), (None, [Path("/saved")])]:
         runner = BotRunner(
             "127.0.0.1:1",
@@ -756,9 +683,7 @@ async def test_worlds_flag_overrides_saved_folders(tmp_path, monkeypatch):
 
 
 @pytest.mark.integration
-async def test_missing_worlds_folder_is_named_and_the_bot_still_runs(
-    local_server, ap_home, tmp_path
-):
+async def test_missing_worlds_folder_is_named_and_the_bot_still_runs(local_server, ap_home, tmp_path):
     events = []
     gone = tmp_path / "unplugged-drive"
     runner = BotRunner(
@@ -773,12 +698,7 @@ async def test_missing_worlds_folder_is_named_and_the_bot_still_runs(
     )
     try:
         await runner.start()
-        await until(
-            lambda: (
-                len(runner.slots) == 2
-                and all(s.snapshot for s in runner.slots.values())
-            )
-        )
+        await until(lambda: len(runner.slots) == 2 and all(s.snapshot for s in runner.slots.values()))
         assert not runner.failed and "unplugged-drive" in str(events)
     finally:
         await runner.stop()
@@ -804,9 +724,7 @@ class _FakeRunner:
 
 
 def _headless_args(*extra):
-    return bot_main.build_parser().parse_args(
-        ["127.0.0.1:1", "--players-dir", "/players", *extra]
-    )
+    return bot_main.build_parser().parse_args(["127.0.0.1:1", "--players-dir", "/players", *extra])
 
 
 async def test_interrupt_during_generation_stops_headless(monkeypatch):
@@ -865,9 +783,7 @@ async def test_stuck_player_who_has_left_still_gets_a_hint(bot, local_server):
         )
         while not any(m["cmd"] == "Connected" for m in decode(await recv_text(socket))):
             pass
-        await socket.send(
-            encode([{"cmd": "LocationChecks", "locations": [7770000, 7770001]}])
-        )
+        await socket.send(encode([{"cmd": "LocationChecks", "locations": [7770000, 7770001]}]))
         await until(lambda: alice.snapshot and alice.snapshot.counts["stuck"] == 0)
     await until(lambda: not runner.presence.is_present(alice.number))
     runner.set_paused("Alice", False)
@@ -877,9 +793,7 @@ async def test_stuck_player_who_has_left_still_gets_a_hint(bot, local_server):
 
 
 @pytest.mark.integration
-async def test_retrying_with_nothing_to_hint_never_touches_the_server(
-    bot, local_server, monkeypatch
-):
+async def test_retrying_with_nothing_to_hint_never_touches_the_server(bot, local_server, monkeypatch):
     """A Set makes the server save, and saves keep a hosted room awake, so an empty room would never sleep."""
     import Utils
     import websockets
@@ -909,14 +823,10 @@ async def test_retrying_with_nothing_to_hint_never_touches_the_server(
         )
         while not any(m["cmd"] == "Connected" for m in decode(await recv_text(socket))):
             pass
-        await socket.send(
-            encode([{"cmd": "LocationChecks", "locations": [7770000, 7770001]}])
-        )
+        await socket.send(encode([{"cmd": "LocationChecks", "locations": [7770000, 7770001]}]))
         await until(lambda: alice.snapshot and alice.snapshot.counts["stuck"] == 0)
     runner.set_paused("Alice", False)
-    await until(
-        lambda: alice.record.retry_after > 0
-    )  # the first attempt found nothing, and may publish "stuck"
+    await until(lambda: alice.record.retry_after > 0)  # the first attempt found nothing, and may publish "stuck"
     await asyncio.sleep(0.1)
     sent = []
     original = alice.client.send_msgs
@@ -927,9 +837,7 @@ async def test_retrying_with_nothing_to_hint_never_touches_the_server(
 
     alice.client.send_msgs = spy
     first_retry = alice.record.retry_after
-    await until(
-        lambda: alice.record.retry_after != first_retry
-    )  # cooldown is 0 here, so retries are constant
+    await until(lambda: alice.record.retry_after != first_retry)  # cooldown is 0 here, so retries are constant
     await asyncio.sleep(0.3)
     assert not [m for m in sent if m["cmd"] == "Set"]
     assert runner.rows()[0]["state"] in ("stuck", "grant")
@@ -951,10 +859,7 @@ async def test_slot_table_shows_the_current_retry_time_without_publishing_it(tmp
     slot.client.bk_key = "mvt_bk_0_1"
     obs = SimpleNamespace(eligible=True, now=1000.0)
     await runner._publish(slot, obs)
-    assert (
-        len(sent) == 1
-        and sent[0]["operations"][0]["value"]["next_eligible_at"] == 5000.0
-    )
+    assert len(sent) == 1 and sent[0]["operations"][0]["value"]["next_eligible_at"] == 5000.0
     slot.record.retry_after = 9000.0
     await runner._publish(slot, obs)
     assert len(sent) == 1

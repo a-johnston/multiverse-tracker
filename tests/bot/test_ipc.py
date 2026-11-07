@@ -76,9 +76,7 @@ async def test_real_bot_process_ipc_start_pause_stop(ap_home, local_server, tmp_
         return await asyncio.wait_for(read(), 20)
 
     try:
-        await send(
-            p.BotStart(local_server.address, "testpass", str(fixtures / "players"))
-        )
+        await send(p.BotStart(local_server.address, "testpass", str(fixtures / "players")))
         await expect(
             p.BotSlots,
             lambda m: len(m.rows) == 2 and all(r["count"] is not None for r in m.rows),
@@ -91,17 +89,13 @@ async def test_real_bot_process_ipc_start_pause_stop(ap_home, local_server, tmp_
         await send(p.BotStop())
         await expect(p.BotStatus, lambda m: m.message == "Bot stopped")
         # The Bot tab's Stop then Start reuses this process, so a second run must work.
-        await send(
-            p.BotStart(local_server.address, "testpass", str(fixtures / "players"))
-        )
+        await send(p.BotStart(local_server.address, "testpass", str(fixtures / "players")))
         await expect(p.BotStatus, lambda m: m.running and m.message == "Bot running")
         await send(p.BotStop())
         await expect(p.BotStatus, lambda m: m.message == "Bot stopped")
         await send(p.Shutdown())
         assert await asyncio.wait_for(process.wait(), 10) == 0
-        assert "testpass" not in str(messages) + b"".join(errors).decode(
-            errors="replace"
-        )
+        assert "testpass" not in str(messages) + b"".join(errors).decode(errors="replace")
     finally:
         if process.returncode is None:
             process.kill()

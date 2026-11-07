@@ -128,9 +128,7 @@ class BotPane(QWidget):
         layout.addWidget(self.log)
 
     def browse(self):
-        path = QFileDialog.getExistingDirectory(
-            self, "Players YAML folder", self.players_dir.text()
-        )
+        path = QFileDialog.getExistingDirectory(self, "Players YAML folder", self.players_dir.text())
         if path:
             self.players_dir.setText(path)
 
@@ -145,9 +143,7 @@ class BotPane(QWidget):
             self.log.appendPlainText("Enter a valid room address.")
             return
         if not self.password.text() or not self.players_dir.text():
-            self.log.appendPlainText(
-                "An admin password and players folder are required."
-            )
+            self.log.appendPlainText("An admin password and players folder are required.")
             return
         self.host.send(
             p.BotStart(

@@ -17,16 +17,11 @@ from multiverse_tracker.engine.snapshot import (
 FIXTURES = Path(__file__).parent / "fixtures"
 GAME = "MVT Test World"
 BASE_ID = 7_770_000
-ITEM_IDS = {
-    name: BASE_ID + i
-    for i, name in enumerate(["Cave Key", "Left Half", "Right Half", "Lamp", "Rupee"])
-}
+ITEM_IDS = {name: BASE_ID + i for i, name in enumerate(["Cave Key", "Left Half", "Right Half", "Lamp", "Rupee"])}
 ALL_LOCATIONS = set(range(BASE_ID, BASE_ID + 11))
 
 
-def received(
-    name: str, location: int = -1, player: int = 0, flags: int = 0
-) -> ReceivedItem:
+def received(name: str, location: int = -1, player: int = 0, flags: int = 0) -> ReceivedItem:
     return ReceivedItem(ITEM_IDS[name], location, player, flags)
 
 
@@ -50,9 +45,7 @@ def test_start_state(engine):
     assert names(snap, LocationGroup.default) == {"Free 1", "Free 2"}
     assert names(snap, LocationGroup.excluded) == {"Junk Spot"}
     assert snap.stuck_count == 2
-    assert snap.in_logic_ids == {
-        loc_id(engine, n) for n in ("Free 1", "Free 2", "Junk Spot")
-    }
+    assert snap.in_logic_ids == {loc_id(engine, n) for n in ("Free 1", "Free 2", "Junk Spot")}
     assert snap.glitched_ids == frozenset()
     assert snap.go_mode is GoMode.no
 
@@ -66,9 +59,7 @@ def test_item_unlocks_region(engine):
 def test_partial_chain_unlocks_nothing(engine):
     snap = engine.evaluate("Alice", [received("Left Half")], ALL_LOCATIONS)
     assert not {"Vault 1"} & names(snap)
-    full = engine.evaluate(
-        "Alice", [received("Left Half"), received("Right Half")], ALL_LOCATIONS
-    )
+    full = engine.evaluate("Alice", [received("Left Half"), received("Right Half")], ALL_LOCATIONS)
     assert {"Vault 1", "Vault 2", "Vault 3", "Vault 4"} <= names(full)
 
 
@@ -97,33 +88,24 @@ def test_stuck_count_ignores_ignored_and_manual(engine):
 
 
 def test_count_excluded_option(engine):
-    assert (
-        engine.evaluate("Alice", [], ALL_LOCATIONS, count_excluded=True).stuck_count
-        == 3
-    )
+    assert engine.evaluate("Alice", [], ALL_LOCATIONS, count_excluded=True).stuck_count == 3
 
 
 def test_hinted_group(engine):
-    snap = engine.evaluate(
-        "Alice", [], ALL_LOCATIONS, hinted={loc_id(engine, "Free 1")}
-    )
+    snap = engine.evaluate("Alice", [], ALL_LOCATIONS, hinted={loc_id(engine, "Free 1")})
     assert names(snap, LocationGroup.hinted) == {"Free 1"}
     assert snap.hinted_in_logic == 1
 
 
 def test_hinted_out_of_logic_is_not_counted(engine):
-    snap = engine.evaluate(
-        "Alice", [], ALL_LOCATIONS, hinted={loc_id(engine, "Cave 1")}
-    )
+    snap = engine.evaluate("Alice", [], ALL_LOCATIONS, hinted={loc_id(engine, "Cave 1")})
     assert names(snap, LocationGroup.hinted) == set()
     assert snap.hinted_in_logic == 0
 
 
 def test_two_slots_are_independent(engine):
     engine.load_slot("Bob", GAME, {}, set(ALL_LOCATIONS))
-    assert (
-        engine.evaluate("Alice", [received("Cave Key")], ALL_LOCATIONS).stuck_count == 5
-    )
+    assert engine.evaluate("Alice", [received("Cave Key")], ALL_LOCATIONS).stuck_count == 5
     assert engine.evaluate("Bob", [], ALL_LOCATIONS).stuck_count == 2
 
 
@@ -136,10 +118,7 @@ def test_two_engines_share_nothing(engine, empty_players):
 
 def test_location_mismatch_is_reported(engine):
     assert engine.load_slot("Alice", GAME, {}, {1, 2, 3}).location_mismatch is True
-    assert (
-        engine.load_slot("Alice", GAME, {}, set(ALL_LOCATIONS)).location_mismatch
-        is False
-    )
+    assert engine.load_slot("Alice", GAME, {}, set(ALL_LOCATIONS)).location_mismatch is False
 
 
 def test_missing_yaml(engine):
@@ -212,9 +191,7 @@ def test_failed_bundled_world_found_through_its_source(engine, monkeypatch):
     import worlds
     from worlds.AutoWorld import AutoWorldRegister
 
-    monkeypatch.delitem(
-        AutoWorldRegister.world_types, "Secret of Evermore", raising=False
-    )
+    monkeypatch.delitem(AutoWorldRegister.world_types, "Secret of Evermore", raising=False)
     monkeypatch.setitem(
         worlds.failed_world_loads,
         "soe",
@@ -255,9 +232,7 @@ def test_yamlless_world(world_cls, empty_players, monkeypatch):
         seen.append((self.multiworld.re_gen_passthrough, slot_data))
 
     monkeypatch.setattr(world_cls, "ut_can_gen_without_yaml", True, raising=False)
-    monkeypatch.setattr(
-        world_cls, "interpret_slot_data", interpret_slot_data, raising=False
-    )
+    monkeypatch.setattr(world_cls, "interpret_slot_data", interpret_slot_data, raising=False)
 
     engine = LogicEngine(empty_players)
     engine.prepare()
@@ -269,9 +244,7 @@ def test_yamlless_world(world_cls, empty_players, monkeypatch):
     assert engine.evaluate("Carol", [], ALL_LOCATIONS).stuck_count == 2
 
 
-def test_yamlless_world_regenerates_on_interpreted_data(
-    world_cls, empty_players, monkeypatch
-):
+def test_yamlless_world_regenerates_on_interpreted_data(world_cls, empty_players, monkeypatch):
     monkeypatch.setattr(world_cls, "ut_can_gen_without_yaml", True, raising=False)
     monkeypatch.setattr(
         world_cls,
@@ -281,20 +254,12 @@ def test_yamlless_world_regenerates_on_interpreted_data(
     )
 
     engine = LogicEngine(empty_players)
-    assert (
-        engine.load_slot("Carol", GAME, {"mode": 1}, set(ALL_LOCATIONS)).problem is None
-    )
-    assert getattr(engine.world("Carol").multiworld, "re_gen_passthrough", None) == {
-        GAME: {"parsed": 1}
-    }
+    assert engine.load_slot("Carol", GAME, {"mode": 1}, set(ALL_LOCATIONS)).problem is None
+    assert getattr(engine.world("Carol").multiworld, "re_gen_passthrough", None) == {GAME: {"parsed": 1}}
 
 
-@pytest.mark.parametrize(
-    "returned, expected", [({"parsed": 1}, {"parsed": 1}), (None, {"mode": 1})]
-)
-def test_yamlless_static_interpret_slot_data(
-    world_cls, empty_players, monkeypatch, returned, expected
-):
+@pytest.mark.parametrize("returned, expected", [({"parsed": 1}, {"parsed": 1}), (None, {"mode": 1})])
+def test_yamlless_static_interpret_slot_data(world_cls, empty_players, monkeypatch, returned, expected):
     monkeypatch.setattr(world_cls, "ut_can_gen_without_yaml", True, raising=False)
     monkeypatch.setattr(
         world_cls,
@@ -304,17 +269,11 @@ def test_yamlless_static_interpret_slot_data(
     )
 
     engine = LogicEngine(empty_players)
-    assert (
-        engine.load_slot("Carol", GAME, {"mode": 1}, set(ALL_LOCATIONS)).problem is None
-    )
-    assert getattr(engine.world("Carol").multiworld, "re_gen_passthrough", None) == {
-        GAME: expected
-    }
+    assert engine.load_slot("Carol", GAME, {"mode": 1}, set(ALL_LOCATIONS)).problem is None
+    assert getattr(engine.world("Carol").multiworld, "re_gen_passthrough", None) == {GAME: expected}
 
 
-def test_yamlless_slot_name_survives_generation_untouched(
-    world_cls, empty_players, monkeypatch
-):
+def test_yamlless_slot_name_survives_generation_untouched(world_cls, empty_players, monkeypatch):
     monkeypatch.setattr(world_cls, "ut_can_gen_without_yaml", True, raising=False)
     name = "A {player} %%"
     engine = LogicEngine(empty_players)
@@ -322,9 +281,7 @@ def test_yamlless_slot_name_survives_generation_untouched(
     assert engine.world(name).multiworld.player_name[1] == name
 
 
-def test_yamlless_slot_keeps_generic_options_from_its_yaml(
-    world_cls, monkeypatch, activated
-):
+def test_yamlless_slot_keeps_generic_options_from_its_yaml(world_cls, monkeypatch, activated):
     monkeypatch.setattr(world_cls, "ut_can_gen_without_yaml", True, raising=False)
     engine = LogicEngine(FIXTURES / "players")
     engine.prepare()
@@ -364,15 +321,11 @@ def test_interpret_slot_data_regen_uses_own_multiworld(engine, world_cls, monkey
         "Right Half",
         "Lamp",
     }
-    assert (
-        engine.evaluate("Bob", [received("Cave Key")], ALL_LOCATIONS).stuck_count == 5
-    )
+    assert engine.evaluate("Bob", [received("Cave Key")], ALL_LOCATIONS).stuck_count == 5
     assert engine.evaluate("Alice", [], ALL_LOCATIONS).stuck_count == 2
 
 
-def test_failing_interpret_slot_data_is_generation_failed(
-    engine, world_cls, monkeypatch
-):
+def test_failing_interpret_slot_data_is_generation_failed(engine, world_cls, monkeypatch):
     def boom(self, slot_data):
         raise RuntimeError("slot data unreadable")
 
@@ -423,10 +376,7 @@ def test_unknown_glitches_item_is_not_fatal(engine, world_cls, monkeypatch):
 
 def test_go_mode(engine):
     assert engine.evaluate("Alice", [], ALL_LOCATIONS).go_mode is GoMode.no
-    assert (
-        engine.evaluate("Alice", [received("Lamp")], ALL_LOCATIONS).go_mode
-        is GoMode.yes
-    )
+    assert engine.evaluate("Alice", [received("Lamp")], ALL_LOCATIONS).go_mode is GoMode.yes
 
 
 def test_entries_sorted_by_group_then_region_and_name(engine):
@@ -492,14 +442,9 @@ def test_broken_custom_ut_sort_falls_back(engine, world_cls, monkeypatch):
 
 def test_location_alias(engine, world_cls, monkeypatch):
     free = loc_id(engine, "Free 1")
-    monkeypatch.setattr(
-        world_cls, "location_id_to_alias", {free: "The Fridge"}, raising=False
-    )
+    monkeypatch.setattr(world_cls, "location_id_to_alias", {free: "The Fridge"}, raising=False)
     snap = engine.evaluate("Alice", [], ALL_LOCATIONS)
-    assert (
-        Entry(free, "Free 1 (The Fridge)", "Menu", LocationGroup.default)
-        in snap.entries
-    )
+    assert Entry(free, "Free 1 (The Fridge)", "Menu", LocationGroup.default) in snap.entries
 
 
 def test_unconnected_entrances_and_found_entrances(engine, world_cls, monkeypatch):
@@ -507,9 +452,7 @@ def test_unconnected_entrances_and_found_entrances(engine, world_cls, monkeypatc
     hole = world.get_region("Menu").create_exit("Mystery Hole")
 
     snap = engine.evaluate("Alice", [], ALL_LOCATIONS)
-    assert (
-        Entry(None, "Mystery Hole", "Menu", LocationGroup.unconnected) in snap.entries
-    )
+    assert Entry(None, "Mystery Hole", "Menu", LocationGroup.unconnected) in snap.entries
     assert snap.stuck_count == 3
 
     calls = []
@@ -518,9 +461,7 @@ def test_unconnected_entrances_and_found_entrances(engine, world_cls, monkeypatc
         calls.append((key, value))
         hole.connect(self.get_region("Cave"))
 
-    monkeypatch.setattr(
-        world_cls, "reconnect_found_entrances", reconnect_found_entrances, raising=False
-    )
+    monkeypatch.setattr(world_cls, "reconnect_found_entrances", reconnect_found_entrances, raising=False)
     engine.apply_found_entrances("Alice", "found_key", {"Mystery Hole": "Cave"})
 
     assert calls == [("found_key", {"Mystery Hole": "Cave"})]
@@ -544,12 +485,7 @@ def test_count_with(engine):
     assert engine.count_with("Alice", [], ALL_LOCATIONS) == 2
     assert engine.count_with("Alice", [], ALL_LOCATIONS, count_excluded=True) == 3
     assert engine.count_with("Alice", [], ALL_LOCATIONS, extra_names=["Cave Key"]) == 5
-    assert (
-        engine.count_with(
-            "Alice", [received("Left Half")], ALL_LOCATIONS, extra_names=["Right Half"]
-        )
-        == 6
-    )
+    assert engine.count_with("Alice", [received("Left Half")], ALL_LOCATIONS, extra_names=["Right Half"]) == 6
     assert (
         engine.count_with(
             "Alice",
@@ -618,12 +554,7 @@ def test_unknown_item_id_names_the_game(engine):
 
 
 def test_nonpositive_item_ids_are_skipped(engine):
-    assert (
-        engine.evaluate(
-            "Alice", [ReceivedItem(-2, -1, 0, 0)], ALL_LOCATIONS
-        ).stuck_count
-        == 2
-    )
+    assert engine.evaluate("Alice", [ReceivedItem(-2, -1, 0, 0)], ALL_LOCATIONS).stuck_count == 2
 
 
 def test_unloaded_slot_raises_clearly(engine):
@@ -662,13 +593,9 @@ def test_only_bad_yaml_is_recorded(empty_players, activated):
 
 
 def test_bad_yaml_does_not_take_good_slots_down(empty_players, activated):
-    (empty_players / "alice.yaml").write_text(
-        (FIXTURES / "players" / "alice.yaml").read_text()
-    )
+    (empty_players / "alice.yaml").write_text((FIXTURES / "players" / "alice.yaml").read_text())
     (empty_players / "bad.yaml").write_text("name: [unclosed\n")
-    (empty_players / "other.yaml").write_text(
-        "name: Eve\ngame: Broken Demo Quest\nBroken Demo Quest: {}\n"
-    )
+    (empty_players / "other.yaml").write_text("name: Eve\ngame: Broken Demo Quest\nBroken Demo Quest: {}\n")
     engine = LogicEngine(empty_players)
     engine.prepare()
 
@@ -693,9 +620,7 @@ def test_duplicate_names_across_files_are_recorded(empty_players, activated):
 
 
 def test_meta_file_is_not_a_player(empty_players, activated):
-    (empty_players / "alice.yaml").write_text(
-        (FIXTURES / "players" / "alice.yaml").read_text()
-    )
+    (empty_players / "alice.yaml").write_text((FIXTURES / "players" / "alice.yaml").read_text())
     (empty_players / "meta.yaml").write_text("meta_description: test\n")
     engine = LogicEngine(empty_players)
     assert engine.slot_names() == ["Alice"]
@@ -753,24 +678,16 @@ SMOKE_WORLDS = [
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    "folder, game, slot_data", SMOKE_WORLDS, ids=[w[0] for w in SMOKE_WORLDS]
-)
+@pytest.mark.parametrize("folder, game, slot_data", SMOKE_WORLDS, ids=[w[0] for w in SMOKE_WORLDS])
 def test_bundled_world_smoke(activated, empty_players, folder, game, slot_data):
     import worlds
     from worlds.AutoWorld import AutoWorldRegister
 
     if game not in AutoWorldRegister.world_types:
-        reason = (
-            worlds.failed_world_loads.get(folder, "not registered")
-            .strip()
-            .splitlines()[-1]
-        )
+        reason = worlds.failed_world_loads.get(folder, "not registered").strip().splitlines()[-1]
         pytest.skip(f"{game} can't load here because of a missing dependency: {reason}")
 
-    (empty_players / "player.yaml").write_text(
-        f'name: Smoke\ngame: "{game}"\n"{game}": {{}}\n'
-    )
+    (empty_players / "player.yaml").write_text(f'name: Smoke\ngame: "{game}"\n"{game}": {{}}\n')
     engine = LogicEngine(empty_players)
     engine.prepare()
     assert engine.slot_names() == ["Smoke"]
@@ -778,13 +695,9 @@ def test_bundled_world_smoke(activated, empty_players, folder, game, slot_data):
     first = engine.load_slot("Smoke", game, slot_data, set())
     assert first.problem is None, first.message
     world = engine.world("Smoke")
-    locations = {
-        loc.address for loc in world.get_locations() if isinstance(loc.address, int)
-    }
+    locations = {loc.address for loc in world.get_locations() if isinstance(loc.address, int)}
     assert locations
-    assert (
-        engine.load_slot("Smoke", game, slot_data, locations).location_mismatch is False
-    )
+    assert engine.load_slot("Smoke", game, slot_data, locations).location_mismatch is False
 
     snap = engine.evaluate("Smoke", [], locations)
     assert snap.entries and snap.in_logic_ids <= locations
@@ -792,13 +705,9 @@ def test_bundled_world_smoke(activated, empty_players, folder, game, slot_data):
     assert engine.count_with("Smoke", [], locations) == snap.stuck_count
 
 
-def test_location_alias_keeps_the_real_name_for_commands(
-    engine, world_cls, monkeypatch
-):
+def test_location_alias_keeps_the_real_name_for_commands(engine, world_cls, monkeypatch):
     free = loc_id(engine, "Free 1")
-    monkeypatch.setattr(
-        world_cls, "location_id_to_alias", {free: "The Fridge"}, raising=False
-    )
+    monkeypatch.setattr(world_cls, "location_id_to_alias", {free: "The Fridge"}, raising=False)
     snap = engine.evaluate("Alice", [], ALL_LOCATIONS)
     entry = next(e for e in snap.entries if e.id == free)
     assert entry.name == "Free 1 (The Fridge)" and entry.base_name == "Free 1"

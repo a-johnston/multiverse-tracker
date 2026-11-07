@@ -38,9 +38,7 @@ class SessionProcess:
         async def read():
             while True:
                 line = await self.process.stdout.readline()
-                assert line, (
-                    f"Session exited: {b''.join(self.errors).decode(errors='replace')}"
-                )
+                assert line, f"Session exited: {b''.join(self.errors).decode(errors='replace')}"
                 message = p.Message.from_json(line)
                 self.history.append(message)
                 if isinstance(message, kind) and predicate(message):
@@ -49,9 +47,7 @@ class SessionProcess:
         return await asyncio.wait_for(read(), timeout)
 
     async def expect_status(self, state, **kwargs):
-        return await self.expect(
-            p.Status, predicate=lambda message: message.state == state, **kwargs
-        )
+        return await self.expect(p.Status, predicate=lambda message: message.state == state, **kwargs)
 
     async def close(self):
         if self.process.returncode is None:
@@ -63,9 +59,7 @@ class SessionProcess:
                 await self.process.wait()
                 raise
         await self.stderr_task
-        assert self.process.returncode == 0, b"".join(self.errors).decode(
-            errors="replace"
-        )
+        assert self.process.returncode == 0, b"".join(self.errors).decode(errors="replace")
 
 
 @pytest.fixture
@@ -83,15 +77,11 @@ async def session_factory(ap_home, tmp_path):
         home = tmp_path / f"home-{len(sessions)}"
         home.mkdir()
         if worlds_dirs:
-            (home / "settings.json").write_text(
-                json.dumps({"worlds_dirs": list(worlds_dirs)})
-            )
+            (home / "settings.json").write_text(json.dumps({"worlds_dirs": list(worlds_dirs)}))
         (home / AP_DIRNAME).symlink_to(ap_home / AP_DIRNAME, target_is_directory=True)
         if world:
             source = tmp_path / f"worlds-{len(sessions)}"
-            shutil.copytree(
-                FIXTURES / "worlds" / "mvt_testworld", source / "mvt_testworld"
-            )
+            shutil.copytree(FIXTURES / "worlds" / "mvt_testworld", source / "mvt_testworld")
             init = source / "mvt_testworld" / "__init__.py"
             text = init.read_text()
             if printing:
@@ -104,8 +94,7 @@ async def session_factory(ap_home, tmp_path):
             if slow:
                 text = text.replace(
                     "    def create_regions(self) -> None:\n",
-                    "    def create_regions(self) -> None:\n"
-                    '        __import__("time").sleep(1)\n',
+                    '    def create_regions(self) -> None:\n        __import__("time").sleep(1)\n',
                 )
             init.write_text(text)
             sync_worlds([source], home)

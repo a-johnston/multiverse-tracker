@@ -68,10 +68,7 @@ def test_multi_character_lowercase_keeps_positions_aligned():
 
 def test_shared_alignments_match_individual_results():
     rng = random.Random(7)
-    names = [
-        "".join(rng.choice("abAB _1") for _ in range(rng.randint(1, 12)))
-        for _ in range(300)
-    ]
+    names = ["".join(rng.choice("abAB _1") for _ in range(rng.randint(1, 12))) for _ in range(300)]
     names += [f"Chest {i} of Zone {i % 5}" for i in range(50)]
     for query in ["a", "ab", "a b", "b_1", "chest zone", "c 1"]:
         batch = match(query, names, limit=len(names))

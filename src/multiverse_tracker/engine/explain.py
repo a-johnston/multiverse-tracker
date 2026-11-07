@@ -23,9 +23,7 @@ def _states(engine, slot, items):
     if name := getattr(world, "glitches_item_name", ""):
         glitched = state.copy()
         glitched.collect(world.create_item(name), True)
-        glitched.sweep_for_advancements(
-            locations=[loc for loc in world.get_locations() if not loc.address]
-        )
+        glitched.sweep_for_advancements(locations=[loc for loc in world.get_locations() if not loc.address])
     return world, state, glitched
 
 
@@ -79,21 +77,9 @@ def explain(engine, slot, name, items):
     if region:
         result += text(f"Parent region ({region.name})")
         for entrance in region.entrances:
-            prefix = [
-                {
-                    "text": f"{entrance.parent_region.name} "
-                    f"({entrance.parent_region.can_reach(state)}): {entrance.name}: "
-                }
-            ]
+            prefix = [{"text": f"{entrance.parent_region.name} ({entrance.parent_region.can_reach(state)}): {entrance.name}: "}]
             rule = entrance.access_rule
-            result.append(
-                prefix
-                + (
-                    rule.explain_json(state)
-                    if hasattr(rule, "explain_json")
-                    else [{"text": str(rule(state))}]
-                )
-            )
+            result.append(prefix + (rule.explain_json(state) if hasattr(rule, "explain_json") else [{"text": str(rule(state))}]))
     return result
 
 
@@ -147,11 +133,7 @@ def logical_path(engine, slot, name, items):
         result += value or [
             [
                 {"text": "-> " + spot.name, "color": "green"},
-                *(
-                    spot.access_rule.explain_json(state)
-                    if hasattr(spot.access_rule, "explain_json")
-                    else []
-                ),
+                *(spot.access_rule.explain_json(state) if hasattr(spot.access_rule, "explain_json") else []),
             ]
         ]
     return result or text(region.name)

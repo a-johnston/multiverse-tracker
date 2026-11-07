@@ -61,9 +61,7 @@ class AdminSession:
                     )
                 ):
                     self._logged_in = False
-                    raise AdminAuthError(
-                        "Admin authentication failed or remote administration is disabled."
-                    )
+                    raise AdminAuthError("Admin authentication failed or remote administration is disabled.")
                 if text.startswith("You must first login"):
                     self._logged_in = False
                     return AdminResult(False, "Login required")
@@ -80,11 +78,7 @@ class AdminSession:
                 )
             message = "\n".join(lines)
             return AdminResult(
-                bool(lines)
-                and not any(
-                    line.startswith(("No hints found", "Could not find command"))
-                    for line in lines
-                ),
+                bool(lines) and not any(line.startswith(("No hints found", "Could not find command")) for line in lines),
                 message or "No server response",
             )
         finally:
@@ -100,11 +94,7 @@ class AdminSession:
         if (
             not tokens
             or not tokens[0].startswith("/")
-            or (
-                tokens[0].lower() == "/option"
-                and len(tokens) > 1
-                and tokens[1].lower() == "server_password"
-            )
+            or (tokens[0].lower() == "/option" and len(tokens) > 1 and tokens[1].lower() == "server_password")
         ):
             return AdminResult(
                 False,
@@ -112,16 +102,12 @@ class AdminSession:
             )
         async with self._lock:
             if not self._logged_in:
-                login = await self._exchange(
-                    "!admin login " + self._password, login=True
-                )
+                login = await self._exchange("!admin login " + self._password, login=True)
                 if not login.ok:
                     return login
             result = await self._exchange("!admin " + command)
             if result.message == "Login required":
-                login = await self._exchange(
-                    "!admin login " + self._password, login=True
-                )
+                login = await self._exchange("!admin login " + self._password, login=True)
                 if not login.ok:
                     return login
                 result = await self._exchange("!admin " + command)

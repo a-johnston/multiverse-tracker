@@ -52,11 +52,7 @@ class SlotRecord:
         value.state = BkState(value.state)
         for name in ("stuck_seconds", "last_grant_at", "retry_after", "last_tick"):
             number = getattr(value, name)
-            if number is not None and (
-                type(number) not in (int, float)
-                or not math.isfinite(number)
-                or number < 0
-            ):
+            if number is not None and (type(number) not in (int, float) or not math.isfinite(number) or number < 0):
                 raise ValueError("Invalid policy time")
         for name in ("hints_used", "peak_since_grant", "checks_at_grant"):
             if type(getattr(value, name)) is not int or getattr(value, name) < 0:
@@ -67,10 +63,7 @@ class SlotRecord:
         if value.pending_item is not None and type(value.pending_item) is not int:
             raise ValueError("Invalid item")
         if not isinstance(value.pending_seen, list) or any(
-            not isinstance(pair, list)
-            or len(pair) != 2
-            or any(type(n) is not int for n in pair)
-            for pair in value.pending_seen
+            not isinstance(pair, list) or len(pair) != 2 or any(type(n) is not int for n in pair) for pair in value.pending_seen
         ):
             raise ValueError("Invalid pending hints")
         return value
@@ -85,22 +78,14 @@ class Observation:
 
 
 def step(record, obs, settings=DEFAULTS):
-    elapsed = (
-        max(0, obs.now - record.last_tick)
-        if (record.last_tick is not None and record.was_eligible and obs.eligible)
-        else 0
-    )
+    elapsed = max(0, obs.now - record.last_tick) if (record.last_tick is not None and record.was_eligible and obs.eligible) else 0
     record.last_tick, record.was_eligible = obs.now, obs.eligible
     if record.state == BkState.cooldown:
         record.peak_since_grant = max(record.peak_since_grant, obs.count)
         progress = (
-            record.peak_since_grant >= settings.rearm_at
-            or obs.checks_done - record.checks_at_grant >= settings.rearm_checks
+            record.peak_since_grant >= settings.rearm_at or obs.checks_done - record.checks_at_grant >= settings.rearm_checks
         )
-        if (
-            obs.now - record.last_grant_at >= settings.cooldown_minutes * 60
-            and progress
-        ):
+        if obs.now - record.last_grant_at >= settings.cooldown_minutes * 60 and progress:
             record.state = BkState.armed
             record.stuck_seconds = 0
             elapsed = 0
@@ -112,12 +97,7 @@ def step(record, obs, settings=DEFAULTS):
         record.state = BkState.armed
         record.stuck_seconds = 0
         return False
-    if (
-        record.hints_used >= settings.max_hints_per_slot
-        or not obs.eligible
-        or record.paused
-        or record.opted_out
-    ):
+    if record.hints_used >= settings.max_hints_per_slot or not obs.eligible or record.paused or record.opted_out:
         record.was_eligible = False
         return False
     if record.state == BkState.armed:
@@ -125,10 +105,7 @@ def step(record, obs, settings=DEFAULTS):
         record.stuck_seconds = 0
         elapsed = 0
     record.stuck_seconds += elapsed
-    if (
-        obs.now >= record.retry_after
-        and record.stuck_seconds >= settings.stuck_minutes * 60
-    ):
+    if obs.now >= record.retry_after and record.stuck_seconds >= settings.stuck_minutes * 60:
         record.state = BkState.grant
         return True
     return False
@@ -155,10 +132,7 @@ def fail_grant(record, obs, settings=DEFAULTS):
 
 
 def force_grant(record, settings=DEFAULTS):
-    if (
-        record.hints_used >= settings.max_hints_per_slot
-        or record.state == BkState.grant
-    ):
+    if record.hints_used >= settings.max_hints_per_slot or record.state == BkState.grant:
         return False
     record.state = BkState.grant
     return True

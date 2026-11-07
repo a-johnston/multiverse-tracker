@@ -32,19 +32,13 @@ def normalize(text: str, default_host: str = "archipelago.gg") -> str:
     elif bare:
         host, digits = default_host, bare[1]
     else:
-        raise InvalidAddress(
-            "Couldn't read a host and port. Try something like archipelago.gg:38281."
-        )
+        raise InvalidAddress("Couldn't read a host and port. Try something like archipelago.gg:38281.")
     try:
         port = int(digits)
     except ValueError:
-        raise InvalidAddress(
-            "Port is too long; use a number from 1 to 65535."
-        ) from None
+        raise InvalidAddress("Port is too long; use a number from 1 to 65535.") from None
     if not 1 <= port <= 65535:
-        raise InvalidAddress(
-            f"Port {port} is out of range; use a number from 1 to 65535."
-        )
+        raise InvalidAddress(f"Port {port} is out of range; use a number from 1 to 65535.")
     return f"{host}:{port}"
 
 

@@ -74,9 +74,7 @@ os.write(1, b"native world print\\n")
 writer.write(Status("connected", "Ready").to_json() + "\\n")
 writer.flush()
 """
-    result = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, check=True
-    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert p.Message.from_json(result.stdout.strip()) == p.Status("connected", "Ready")
     assert "world print" in result.stderr and "native world print" in result.stderr
 

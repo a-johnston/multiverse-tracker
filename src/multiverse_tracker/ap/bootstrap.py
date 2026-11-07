@@ -63,9 +63,7 @@ def _extract_stripped(archive: Path, dest: Path) -> None:
         tar.extractall(dest, members=members, filter="data")
 
 
-def ensure_archipelago(
-    data: Path, fetch: Callable[[str, Path], None] = download
-) -> Path:
+def ensure_archipelago(data: Path, fetch: Callable[[str, Path], None] = download) -> Path:
     """Return the Archipelago source dir under data, downloading and verifying it if missing."""
     target = data / AP_DIRNAME
     if target.is_dir():
@@ -77,9 +75,7 @@ def ensure_archipelago(
         fetch(AP_URL, archive)
         actual = _sha256(archive)
         if actual != AP_SHA256:
-            raise BootstrapError(
-                f"sha256 mismatch for {AP_URL}: expected {AP_SHA256}, got {actual}"
-            )
+            raise BootstrapError(f"sha256 mismatch for {AP_URL}: expected {AP_SHA256}, got {actual}")
         staging = tmp / AP_DIRNAME
         try:
             _extract_stripped(archive, staging)

@@ -33,9 +33,7 @@ def test_fuzzy_enter_escape_and_history(qtbot):
     )
     qtbot.keyClicks(line, "!hint greg")
     assert line.popup_items()[0] == "Greg the Green Rupee"
-    assert line.popup.model().data(
-        line.popup.model().index(0, 0), Qt.ItemDataRole.UserRole
-    )
+    assert line.popup.model().data(line.popup.model().index(0, 0), Qt.ItemDataRole.UserRole)
     with qtbot.waitSignal(line.submitted) as signal:
         qtbot.keyClick(line, Qt.Key.Key_Return)
     assert signal.args == ["!hint Greg the Green Rupee"]

@@ -102,9 +102,7 @@ def test_sync_removes_worlds_it_installed_once_their_source_is_gone(tmp_path):
     shutil.rmtree(src / "folder_world")
     sync_worlds([src], data)
 
-    assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == [
-        "placed_by_hand.apworld"
-    ]
+    assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == ["placed_by_hand.apworld"]
 
 
 def test_sync_keeps_installed_worlds_while_a_folder_is_unavailable(tmp_path):

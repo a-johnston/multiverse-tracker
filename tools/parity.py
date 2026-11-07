@@ -28,9 +28,7 @@ def parse_ut_output(text, format="both"):
         if format == "both" and " | " not in line:
             continue
         # UT logs each location at ERROR; support a conventional logger prefix.
-        line = re.sub(
-            r"^(?:ERROR:(?:[^:|]+:)?|\[[^\]]+\]\s*\[ERROR\]\s*:?)\s*", "", line
-        )
+        line = re.sub(r"^(?:ERROR:(?:[^:|]+:)?|\[[^\]]+\]\s*\[ERROR\]\s*:?)\s*", "", line)
         result.add(line)
     return result
 
@@ -38,15 +36,9 @@ def parse_ut_output(text, format="both"):
 def our_names(entries, format="both", exclude_glitched=False):
     """Our equivalent of upstream's --list, which prints every group except unconnected."""
     rows = [
-        row
-        for row in entries
-        if row["group"] != "unconnected"
-        and not (exclude_glitched and row["group"].endswith("glitched"))
+        row for row in entries if row["group"] != "unconnected" and not (exclude_glitched and row["group"].endswith("glitched"))
     ]
-    return {
-        row["name"] if format == "location" else row["region"] + " | " + row["name"]
-        for row in rows
-    }
+    return {row["name"] if format == "location" else row["region"] + " | " + row["name"] for row in rows}
 
 
 def compare(ours, upstream, stream=None):
@@ -75,9 +67,7 @@ async def collect(args):
         if client:
             await client.update()
 
-    worker = LogicRunner(
-        update, on_error=lambda error: queue.put_nowait(p.Problem("logic", str(error)))
-    )
+    worker = LogicRunner(update, on_error=lambda error: queue.put_nowait(p.Problem("logic", str(error))))
     try:
 
         def bootstrap():
@@ -103,21 +93,13 @@ async def collect(args):
         from multiverse_tracker.session.seed_store import SeedStore
 
         with tempfile.TemporaryDirectory(prefix="mvt-parity-") as directory:
-            client.seed_store = SeedStore(
-                Path(directory) / "empty.json"
-            )  # no manual/ignored contamination
-            await client.connect_to(
-                args.address, args.name, os.environ.get("MVT_ROOM_PASSWORD", "")
-            )
+            client.seed_store = SeedStore(Path(directory) / "empty.json")  # no manual/ignored contamination
+            await client.connect_to(args.address, args.name, os.environ.get("MVT_ROOM_PASSWORD", ""))
             latest = None
             latest_at = 0
             async with asyncio.timeout(args.timeout):
                 while True:
-                    delay = (
-                        latest_at + 0.5 - asyncio.get_running_loop().time()
-                        if latest
-                        else args.timeout
-                    )
+                    delay = latest_at + 0.5 - asyncio.get_running_loop().time() if latest else args.timeout
                     if latest and delay <= 0:
                         return latest
                     try:
@@ -136,10 +118,7 @@ async def collect(args):
                         raise RuntimeError(  # noqa: TRY004
                             "Set MVT_ROOM_PASSWORD for this password-protected room."
                         )
-                    elif (
-                        isinstance(message, p.Status)
-                        and message.state == "disconnected"
-                    ):
+                    elif isinstance(message, p.Status) and message.state == "disconnected":
                         latest = None
     finally:
         if client:
@@ -165,9 +144,7 @@ def main(argv=None):
 
     _, output = open_pipe()  # keep generation prints out of the comparison output
     try:
-        upstream = parse_ut_output(
-            args.ut_output.read_text(encoding="utf-8"), args.format
-        )
+        upstream = parse_ut_output(args.ut_output.read_text(encoding="utf-8"), args.format)
         snapshot = asyncio.run(collect(args))
         ours = our_names(snapshot.entries, args.format, args.exclude_glitched)
         print("Our in-logic locations:", file=output)

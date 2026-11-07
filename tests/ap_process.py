@@ -17,11 +17,7 @@ if mode == "generate":
     from Main import main as generate
 
     players, output = args
-    options, seed = main(
-        mystery_argparse(
-            ["--player_files_path", players, "--seed", "123456", "--outputpath", output]
-        )
-    )
+    options, seed = main(mystery_argparse(["--player_files_path", players, "--seed", "123456", "--outputpath", output]))
     options.skip_output = False
     generate(options, seed, baked_server_options={"server_password": "testpass"})
     for archive in Path(output).glob("*.zip"):

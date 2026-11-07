@@ -17,20 +17,12 @@ class HintModel(RowsModel):
 
     def flags(self, index):
         result = super().flags(index)
-        if (
-            index.isValid()
-            and index.column() == 5
-            and not self.rows[index.row()].get("found")
-        ):
+        if index.isValid() and index.column() == 5 and not self.rows[index.row()].get("found"):
             result |= Qt.ItemFlag.ItemIsEditable
         return result
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if (
-            index.isValid()
-            and index.column() == 5
-            and role == Qt.ItemDataRole.DisplayRole
-        ):
+        if index.isValid() and index.column() == 5 and role == Qt.ItemDataRole.DisplayRole:
             return PRIORITIES.get(self.rows[index.row()].get("status", 0), "Unknown")
         return super().data(index, role)
 

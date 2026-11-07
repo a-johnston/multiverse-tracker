@@ -23,11 +23,7 @@ def sensitive_command(text):
         tokens
         and (
             tokens[0].lower() in ("login", "logout")
-            or (
-                tokens[0].lower() == "/option"
-                and len(tokens) > 1
-                and tokens[1].lower() == "server_password"
-            )
+            or (tokens[0].lower() == "/option" and len(tokens) > 1 and tokens[1].lower() == "server_password")
         )
     )
 
@@ -86,10 +82,7 @@ class HighlightDelegate(QStyledItemDelegate):
         document.setDefaultFont(option.font)
         positions = set(index.data(Qt.ItemDataRole.UserRole) or ())
         document.setHtml(
-            "".join(
-                f"<b><u>{html.escape(c)}</u></b>" if i in positions else html.escape(c)
-                for i, c in enumerate(index.data())
-            )
+            "".join(f"<b><u>{html.escape(c)}</u></b>" if i in positions else html.escape(c) for i, c in enumerate(index.data()))
         )
         context = QAbstractTextDocumentLayout.PaintContext()
         context.palette.setColor(QPalette.ColorRole.Text, option.palette.text().color())
@@ -113,9 +106,7 @@ class CommandLine(QLineEdit):
         self._history_index = 0
         self._draft = ""
         self.popup = QListView(self)
-        self.popup.setWindowFlags(
-            Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint
-        )
+        self.popup.setWindowFlags(Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint)
         self.popup.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.popup.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.model = CompletionModel(self)
@@ -146,9 +137,7 @@ class CommandLine(QLineEdit):
         height = min(8, len(values)) * (self.fontMetrics().height() + 10) + 8
         point = self.mapToGlobal(QPoint(0, -height))
         screen = self.screen().availableGeometry()
-        point.setX(
-            max(screen.left(), min(point.x(), screen.right() - max(350, self.width())))
-        )
+        point.setX(max(screen.left(), min(point.x(), screen.right() - max(350, self.width()))))
         if point.y() < screen.top():
             point = self.mapToGlobal(QPoint(0, self.height()))
         self.popup.setGeometry(point.x(), point.y(), max(350, self.width()), height)
@@ -201,14 +190,8 @@ class CommandLine(QLineEdit):
             else:
                 if self._history_index == len(self.history):
                     self._draft = self.text()
-                self._history_index = max(
-                    0, min(len(self.history), self._history_index + delta)
-                )
-                self.setText(
-                    self.history[self._history_index]
-                    if self._history_index < len(self.history)
-                    else self._draft
-                )
+                self._history_index = max(0, min(len(self.history), self._history_index + delta))
+                self.setText(self.history[self._history_index] if self._history_index < len(self.history) else self._draft)
             return
         super().keyPressEvent(event)
 

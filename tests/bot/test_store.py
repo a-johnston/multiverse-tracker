@@ -19,11 +19,7 @@ def test_restart_preserves_limits_and_second_instance_refused(tmp_path):
     two.acquire()
     try:
         record = two.load(0, 1)
-        assert (
-            record.hints_used == 3
-            and record.state == BkState.cooldown
-            and record.last_tick is None
-        )
+        assert record.hints_used == 3 and record.state == BkState.cooldown and record.last_tick is None
     finally:
         two.release()
 

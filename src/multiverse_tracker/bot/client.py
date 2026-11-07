@@ -15,9 +15,7 @@ class BotSlotClient(SessionClient):
         self.count_excluded = owner.settings.count_excluded
         self._last_checks = set()
         self.revision = 0
-        super().__init__(
-            owner.engine, lambda message: owner.client_event(name, message), owner.logic
-        )
+        super().__init__(owner.engine, lambda message: owner.client_event(name, message), owner.logic)
 
     def _send_names(self):
         pass

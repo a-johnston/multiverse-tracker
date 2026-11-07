@@ -2,9 +2,7 @@ import importlib.util
 import io
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location(
-    "mvt_parity", Path(__file__).parents[1] / "tools" / "parity.py"
-)
+spec = importlib.util.spec_from_file_location("mvt_parity", Path(__file__).parents[1] / "tools" / "parity.py")
 assert spec is not None and spec.loader is not None
 parity = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(parity)
@@ -20,9 +18,7 @@ def test_parity_reports_both_sides():
 
 
 def test_parse_list_and_count_header():
-    assert parse_ut_output(
-        "Game: Game | Slot Name : Alice | In logic locations : 1\nMenu | Free 1\n"
-    ) == {"Menu | Free 1"}
+    assert parse_ut_output("Game: Game | Slot Name : Alice | In logic locations : 1\nMenu | Free 1\n") == {"Menu | Free 1"}
     assert parse_ut_output('["Menu | Free 1"]') == {"Menu | Free 1"}
     assert parse_ut_output("ERROR:root:Menu | Free 1") == {"Menu | Free 1"}
     assert parse_ut_output("Region | ERROR: Check") == {"Region | ERROR: Check"}

@@ -64,14 +64,8 @@ class MainWindow(QMainWindow):
         ]:
             self.add_pane(name, pane)
         self.checks.ignore_requested.connect(lambda code: host.send(p.Ignore(code)))
-        self.checks.explain_requested.connect(
-            lambda name: host.send(p.Input("/explain " + name))
-        )
-        self.hints.status_changed.connect(
-            lambda player, location, status: host.send(
-                p.SetHintStatus(player, location, status)
-            )
-        )
+        self.checks.explain_requested.connect(lambda name: host.send(p.Input("/explain " + name)))
+        self.hints.status_changed.connect(lambda player, location, status: host.send(p.SetHintStatus(player, location, status)))
         self.bot_host = bot_host if bot_host is not None else BotHost(self)
         self.bot = BotPane(self.bot_host)
         self.bot.address.setText(self.settings.last_address)
@@ -116,9 +110,7 @@ class MainWindow(QMainWindow):
         elif route.target == "bot":
             self.bot_host.send(p.BotAdmin(route.text))
         elif route.notice:
-            self.console.append(
-                p.Printed([{"text": route.notice, "color": "orange"}], "notice")
-            )
+            self.console.append(p.Printed([{"text": route.notice, "color": "orange"}], "notice"))
 
     def on_bot_message(self, message):
         self.bot.apply(message)
@@ -181,18 +173,14 @@ class MainWindow(QMainWindow):
                 self.bot.admin_slot.setText(message.name)
             settings.save(self.settings_path, self.settings)
         elif isinstance(message, p.PasswordRequired):
-            password, ok = QInputDialog.getText(
-                self, "Room password", "Password:", QLineEdit.EchoMode.Password
-            )
+            password, ok = QInputDialog.getText(self, "Room password", "Password:", QLineEdit.EchoMode.Password)
             if ok:
                 self.host.send(p.SubmitPassword(password))
             else:
                 self.host.send(p.Disconnect())
         elif isinstance(message, p.Problem):
             self.statusBar().showMessage(message.message)
-            self.console.append(
-                p.Printed([{"text": message.message, "color": "red"}], "problem")
-            )
+            self.console.append(p.Printed([{"text": message.message, "color": "red"}], "problem"))
 
     def _crashed(self, message):
         self.bar.set_connected(False)
@@ -206,34 +194,26 @@ class MainWindow(QMainWindow):
         players = QLineEdit(self.settings.players_dir)
         layout.addRow("World folders (separated by ;)", worlds)
         layout.addRow("Players YAML folder", players)
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addRow(buttons)
         if dialog.exec():
-            self.settings.worlds_dirs = [
-                value.strip() for value in worlds.text().split(";") if value.strip()
-            ]
+            self.settings.worlds_dirs = [value.strip() for value in worlds.text().split(";") if value.strip()]
             self.settings.players_dir = players.text().strip()
             settings.save(self.settings_path, self.settings)
             self.bot_host.stop()
             self.host.stop()
             self.host.start()
             self.bot.players_dir.setText(self.settings.players_dir)
-            self.statusBar().showMessage(
-                "Settings saved; reconnect to load worlds and YAMLs."
-            )
+            self.statusBar().showMessage("Settings saved; reconnect to load worlds and YAMLs.")
 
     def closeEvent(self, event):
         atomic_json(
             self.state_path,
             {
                 "geometry": bytes(self.saveGeometry().toBase64().data()).decode(),
-                "state": bytes(
-                    self.saveState(STATE_VERSION).toBase64().data()
-                ).decode(),
+                "state": bytes(self.saveState(STATE_VERSION).toBase64().data()).decode(),
                 "checks_sort": self.checks.sort_by.currentText(),
                 "hide_excluded": self.checks.hide_excluded.isChecked(),
             },

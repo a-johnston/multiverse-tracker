@@ -49,21 +49,14 @@ class SessionHost(QObject):
         self.log_path = data_dir() / "logs" / f"{self.log_name}.log"
         try:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
-            if (
-                self.log_path.exists()
-                and self.log_path.stat().st_size > self.LOG_LIMIT_BYTES
-            ):
+            if self.log_path.exists() and self.log_path.stat().st_size > self.LOG_LIMIT_BYTES:
                 os.replace(self.log_path, f"{self.log_path}.1")
             self.log_path.touch(mode=0o600, exist_ok=True)
             self.log_path.chmod(0o600)
-            self.process.setStandardErrorFile(
-                str(self.log_path), QIODevice.OpenModeFlag.Append
-            )
+            self.process.setStandardErrorFile(str(self.log_path), QIODevice.OpenModeFlag.Append)
         except OSError:
             self.log_path = None
-            self.process.setStandardErrorFile(
-                QProcess.nullDevice()
-            )  # logging must never stop the tracker
+            self.process.setStandardErrorFile(QProcess.nullDevice())  # logging must never stop the tracker
 
     def send(self, message):
         data = (message.to_json() + "\n").encode("utf-8")
@@ -90,17 +83,13 @@ class SessionHost(QObject):
 
     def _error(self, error):
         if error == QProcess.ProcessError.FailedToStart and not self._stopping:
-            self.crashed.emit(
-                "Could not start session process. Check the Python installation."
-            )
+            self.crashed.emit("Could not start session process. Check the Python installation.")
 
     def _finished(self, code, status):
         self._read()
         if not self._stopping:
             details = f" Details are in {self.log_path}." if self.log_path else ""
-            self.crashed.emit(
-                f"Session process stopped. Restarting; reconnect when ready.{details}"
-            )
+            self.crashed.emit(f"Session process stopped. Restarting; reconnect when ready.{details}")
             QTimer.singleShot(
                 self._next_restart_delay(time.monotonic() - self._started_at),
                 self._restart,

@@ -15,9 +15,7 @@ class Ranked:
         return f"{self.name}: unlock {self.unlock}, necessity {self.necessity}"
 
 
-def rank(
-    engine, slot_name, items, missing, open_hint_item_ids, *, count_excluded=False
-):
+def rank(engine, slot_name, items, missing, open_hint_item_ids, *, count_excluded=False):
     items = list(items)
     received = Counter(item.item for item in items)
     pool = engine.progression_pool(slot_name)
@@ -44,7 +42,6 @@ def rank(
 
     base, all_count = count(), count(all_names)
     results = [
-        Ranked(code, name, count([name]) - base, all_count - count(all_names, [name]))
-        for name, code in candidates.items()
+        Ranked(code, name, count([name]) - base, all_count - count(all_names, [name])) for name, code in candidates.items()
     ]
     return sorted(results, key=lambda item: (-item.unlock, -item.necessity, item.name))

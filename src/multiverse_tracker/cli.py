@@ -13,9 +13,7 @@ def main(argv=None):
         from multiverse_tracker.bot.__main__ import main as bot_main
 
         return bot_main(argv[1:])
-    parser = argparse.ArgumentParser(
-        description="Multiverse Tracker — Archipelago tracker and BK hint bot"
-    )
+    parser = argparse.ArgumentParser(description="Multiverse Tracker — Archipelago tracker and BK hint bot")
     parser.add_argument("url", nargs="?")
     parser.add_argument("--name")
     parser.add_argument("--password")

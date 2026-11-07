@@ -56,9 +56,7 @@ async def run_ipc(reader, writer):
         emit(p.BotStatus(False, "Bot ready"))
         while True:
             line_task = asyncio.create_task(incoming.get())
-            done, _ = await asyncio.wait(
-                [line_task, output], return_when=asyncio.FIRST_COMPLETED
-            )
+            done, _ = await asyncio.wait([line_task, output], return_when=asyncio.FIRST_COMPLETED)
             if output in done:
                 line_task.cancel()
                 await asyncio.gather(line_task, return_exceptions=True)
@@ -103,11 +101,7 @@ async def run_ipc(reader, writer):
                         emit(p.BotLog("Unsupported bot action"))
             except Exception:  # noqa: BLE001 — credential boundary; never log input exceptions.
                 # A malformed BotStart/BotAdmin can contain a credential.
-                emit(
-                    p.BotLog(
-                        "Unable to process bot input; check fields and connection."
-                    )
-                )
+                emit(p.BotLog("Unable to process bot input; check fields and connection."))
     finally:
         for task in list(tasks):
             task.cancel()
@@ -152,9 +146,7 @@ async def run_headless(args, password, writer):
     def interrupted():
         if runner.finished.is_set():
             os._exit(130)
-        say(
-            "Stopping. A world that is generating has to finish first; interrupt again to quit now."
-        )
+        say("Stopping. A world that is generating has to finish first; interrupt again to quit now.")
         runner.finished.set()
 
     loop = asyncio.get_running_loop()
@@ -213,16 +205,10 @@ def main(argv=None):
         if not password and sys.stdin.isatty():
             password = getpass.getpass("Admin password: ")
         if not password:
-            parser.error(
-                "Set MVT_ADMIN_PASSWORD or enter an admin password interactively."
-            )
+            parser.error("Set MVT_ADMIN_PASSWORD or enter an admin password interactively.")
     reader, writer = p.open_pipe()
     try:
-        return (
-            asyncio.run(run_ipc(reader, writer))
-            if args.ipc
-            else asyncio.run(run_headless(args, password, writer))
-        )
+        return asyncio.run(run_ipc(reader, writer)) if args.ipc else asyncio.run(run_headless(args, password, writer))
     except KeyboardInterrupt:
         return 0
     finally:

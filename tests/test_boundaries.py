@@ -19,9 +19,7 @@ def test_ui_does_not_import_archipelago():
 
 
 def test_qt_imports_only_in_ui():
-    paths = list(
-        (Path(__file__).parents[1] / "src" / "multiverse_tracker").rglob("*.py")
-    )
+    paths = list((Path(__file__).parents[1] / "src" / "multiverse_tracker").rglob("*.py"))
     assert paths
     for path in paths:
         if path.parent.name == "ui":
@@ -55,10 +53,7 @@ def test_cli_help_is_headless():
         [
             sys.executable,
             "-c",
-            (
-                "import sys; from multiverse_tracker.cli import main; "
-                'sys.argv=["multiverse-tracker", "--help"]; main()'
-            ),
+            ('import sys; from multiverse_tracker.cli import main; sys.argv=["multiverse-tracker", "--help"]; main()'),
         ],
         capture_output=True,
         text=True,

@@ -7,9 +7,7 @@ from types import SimpleNamespace
 from multiverse_tracker.ap.bootstrap import AP_DIRNAME
 
 ROOT = Path(__file__).parents[1]
-spec = importlib.util.spec_from_file_location(
-    "mvt_typecheck", ROOT / "tools" / "typecheck.py"
-)
+spec = importlib.util.spec_from_file_location("mvt_typecheck", ROOT / "tools" / "typecheck.py")
 assert spec is not None and spec.loader is not None
 typecheck = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(typecheck)
@@ -49,6 +47,4 @@ def test_typecheck_bootstraps_source_and_forwards_arguments_and_status(monkeypat
 def test_ty_search_path_matches_the_pinned_source_cache():
     with (ROOT / "pyproject.toml").open("rb") as stream:
         config = tomllib.load(stream)
-    assert config["tool"]["ty"]["environment"]["extra-paths"] == [
-        f".cache/{AP_DIRNAME}"
-    ]
+    assert config["tool"]["ty"]["environment"]["extra-paths"] == [f".cache/{AP_DIRNAME}"]

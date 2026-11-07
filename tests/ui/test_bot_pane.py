@@ -89,10 +89,7 @@ def test_password_sent_only_on_pipe(qtbot):
     pane.players_dir.setText("/players")
     pane.password.setText("not-in-argv")
     pane.toggle()
-    assert (
-        isinstance(fake.sent[-1], p.BotStart)
-        and fake.sent[-1].password == "not-in-argv"
-    )
+    assert isinstance(fake.sent[-1], p.BotStart) and fake.sent[-1].password == "not-in-argv"
     assert not pane.password.text()
 
 
@@ -118,14 +115,9 @@ def test_slot_table_is_human_readable(qtbot):
             ]
         )
     )
-    cell = {
-        key: pane.model.data(pane.model.index(0, i))
-        for i, (key, _) in enumerate(pane.model.columns)
-    }
+    cell = {key: pane.model.data(pane.model.index(0, i)) for i, (key, _) in enumerate(pane.model.columns)}
     assert cell["stuck_seconds"] == "2m 05s"
-    assert cell["next_eligible_at"] == time.strftime(
-        "%H:%M:%S", time.localtime(1794023250.3)
-    )
+    assert cell["next_eligible_at"] == time.strftime("%H:%M:%S", time.localtime(1794023250.3))
     assert cell["paused"] == "Yes" and cell["opted_out"] == ""
 
 

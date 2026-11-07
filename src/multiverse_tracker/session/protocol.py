@@ -33,14 +33,9 @@ def _valid(value, annotation) -> bool:
     if origin is Literal:
         return value in args
     if origin is list:
-        return isinstance(value, list) and (
-            not args or all(_valid(v, args[0]) for v in value)
-        )
+        return isinstance(value, list) and (not args or all(_valid(v, args[0]) for v in value))
     if origin is dict:
-        return isinstance(value, dict) and (
-            not args
-            or all(_valid(k, args[0]) and _valid(v, args[1]) for k, v in value.items())
-        )
+        return isinstance(value, dict) and (not args or all(_valid(k, args[0]) and _valid(v, args[1]) for k, v in value.items()))
     return type(value) is annotation
 
 
@@ -70,10 +65,7 @@ class Message:
             if cls is not Message and message_type is not cls:
                 raise ValueError
             hints = _field_types(message_type)
-            if any(
-                key not in hints or not _valid(value, hints[key])
-                for key, value in data.items()
-            ):
+            if any(key not in hints or not _valid(value, hints[key]) for key, value in data.items()):
                 raise ValueError
             return message_type(**data)
         except (ValueError, TypeError, KeyError) as exc:
@@ -244,9 +236,7 @@ def open_pipe() -> tuple[TextIO, TextIO]:
     """
     sys.stdout.flush()
     if not isinstance(sys.stdin, TextIOWrapper):
-        raise TypeError(
-            "Session input must be a text stream with a configurable encoding"
-        )
+        raise TypeError("Session input must be a text stream with a configurable encoding")
     sys.stdin.reconfigure(encoding="utf-8")
     writer = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
     os.dup2(2, 1)

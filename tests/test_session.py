@@ -24,11 +24,7 @@ async def test_connect_gets_snapshot_and_names(session, local_server):
     # Names may precede the first snapshot; protocol consumers must tolerate either order.
     names = next((m for m in session.history if isinstance(m, p.Names)), None)
     names = names or await session.expect(p.Names)
-    assert (
-        "Cave Key" in names.items
-        and "Free 1" in names.locations
-        and "!hint" in names.commands
-    )
+    assert "Cave Key" in names.items and "Free 1" in names.locations and "!hint" in names.commands
 
 
 async def test_world_print_does_not_corrupt_pipe(session_factory, local_server):
@@ -50,9 +46,7 @@ async def test_server_loss_reports_and_reconnects(session, local_server):
 
 
 @pytest.mark.parametrize("world", [True, False], ids=["no_yaml", "no_world"])
-async def test_missing_logic_keeps_console_working(
-    session_factory, local_server, tmp_path, world
-):
+async def test_missing_logic_keeps_console_working(session_factory, local_server, tmp_path, world):
     session = await session_factory(players=tmp_path / "empty-players", world=world)
     await connect(session, local_server)
     problem = await session.expect(p.Problem)
@@ -61,9 +55,7 @@ async def test_missing_logic_keeps_console_working(
     if world:
         assert "players" in problem.message.lower()
     await session.send(p.Input("!players"))
-    printed = await session.expect(
-        p.Printed, predicate=lambda m: "Alice" in str(m.parts)
-    )
+    printed = await session.expect(p.Printed, predicate=lambda m: "Alice" in str(m.parts))
     assert printed.parts
     await session.send(p.Input("/help"))
     await session.expect(p.Printed, predicate=lambda m: "/received" in str(m.parts))
@@ -78,12 +70,8 @@ async def test_password_prompt_and_retry(session, server_factory):
     await session.send(p.SubmitPassword("room-secret"))
     await session.expect(p.Connected)
     await session.expect(p.SnapshotMsg)
-    assert "room-secret" not in str(session.history) + b"".join(session.errors).decode(
-        errors="replace"
-    )
-    assert "wrong-secret" not in str(session.history) + b"".join(session.errors).decode(
-        errors="replace"
-    )
+    assert "room-secret" not in str(session.history) + b"".join(session.errors).decode(errors="replace")
+    assert "wrong-secret" not in str(session.history) + b"".join(session.errors).decode(errors="replace")
 
 
 async def test_disconnect_does_not_reconnect(session, local_server):
@@ -113,9 +101,7 @@ async def test_exit_command_does_not_wait_for_stdin_to_close(session):
 
 
 async def test_bad_input_reports_problem_without_echoing_it(session):
-    session.process.stdin.write(
-        b'{"type":"SubmitPassword","password":"never-log-this","extra":1}\n'
-    )
+    session.process.stdin.write(b'{"type":"SubmitPassword","password":"never-log-this","extra":1}\n')
     await session.process.stdin.drain()
     problem = await session.expect(p.Problem)
     assert "never-log-this" not in problem.message
@@ -173,9 +159,7 @@ async def test_bk_status_is_display_only(session, local_server):
                 ]
             )
         )
-        snap = await session.expect(
-            p.SnapshotMsg, predicate=lambda m: m.bk_status is not None
-        )
+        snap = await session.expect(p.SnapshotMsg, predicate=lambda m: m.bk_status is not None)
         assert snap.bk_status == status
 
 
@@ -183,9 +167,7 @@ async def test_console_answers_while_world_is_generating(session_factory, local_
     session = await session_factory(slow=True)
     await connect(session, local_server)
     await session.send(p.Input("!players"))
-    await session.expect(
-        p.Printed, predicate=lambda m: "Alice" in str(m.parts), timeout=1
-    )
+    await session.expect(p.Printed, predicate=lambda m: "Alice" in str(m.parts), timeout=1)
     assert not any(isinstance(m, p.SnapshotMsg) for m in session.history)
     await session.expect(p.SnapshotMsg)
 
@@ -194,20 +176,14 @@ async def test_embedded_admin_password_and_hint_priority(session, local_server):
     await connect(session, local_server)
     await session.expect(p.SnapshotMsg)
     await session.send(p.Input("!admin login testpass"))
-    await session.expect(
-        p.Printed, predicate=lambda m: "Login successful" in str(m.parts)
-    )
+    await session.expect(p.Printed, predicate=lambda m: "Login successful" in str(m.parts))
     await session.send(p.Input("!admin /hint Alice 7770000"))
     hint_msg = await session.expect(p.Hints, predicate=lambda m: bool(m.rows))
     hint = next(row for row in hint_msg.rows if row["item"] == 7770000)
     assert hint["item_name"] == "Cave Key" and hint["location_name"]
     await session.send(p.SetHintStatus(hint["finding_player"], hint["location"], 30))
-    await session.expect(
-        p.Hints, predicate=lambda m: any(row["status"] == 30 for row in m.rows)
-    )
-    assert "testpass" not in str(session.history) + b"".join(session.errors).decode(
-        errors="replace"
-    )
+    await session.expect(p.Hints, predicate=lambda m: any(row["status"] == 30 for row in m.rows))
+    assert "testpass" not in str(session.history) + b"".join(session.errors).decode(errors="replace")
 
 
 async def test_bootstrap_failure_produces_problem_before_exit(ap_home, tmp_path):
@@ -231,9 +207,7 @@ async def test_bootstrap_failure_produces_problem_before_exit(ap_home, tmp_path)
     assert b"Traceback" not in stderr
 
 
-async def test_missing_worlds_folder_is_named_and_tracking_still_works(
-    session_factory, local_server, tmp_path
-):
+async def test_missing_worlds_folder_is_named_and_tracking_still_works(session_factory, local_server, tmp_path):
     session = await session_factory(worlds_dirs=[str(tmp_path / "unplugged-drive")])
     await session.expect(p.Problem, predicate=lambda m: "unplugged-drive" in m.message)
     await connect(session, local_server)

@@ -52,9 +52,7 @@ def engine(activated, world_cls):
     """Prepared engine, Alice loaded, nothing received; shared by engine and bot tests."""
     engine = LogicEngine(FIXTURES / "players")
     engine.prepare()
-    locations = {
-        code for code in world_cls.location_name_to_id.values() if code is not None
-    }
+    locations = {code for code in world_cls.location_name_to_id.values() if code is not None}
     assert engine.load_slot("Alice", world_cls.game, {}, locations).problem is None
     return engine
 
@@ -126,9 +124,7 @@ class LocalServer:
             except OSError:
                 time.sleep(0.05)
         self.stop()
-        raise AssertionError(
-            "Local server didn't start: " + self.log_path.read_text(errors="replace")
-        )
+        raise AssertionError("Local server didn't start: " + self.log_path.read_text(errors="replace"))
 
     def stop(self):
         if self.process is not None and self.process.poll() is None:

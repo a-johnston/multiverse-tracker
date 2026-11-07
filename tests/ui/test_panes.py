@@ -11,10 +11,7 @@ from multiverse_tracker.ui.status_strip import StatusStrip
 
 def snapshot(n=500):
     return p.SnapshotMsg(
-        [
-            {"id": i, "name": f"Location {i}", "region": "Region", "group": "default"}
-            for i in range(n)
-        ],
+        [{"id": i, "name": f"Location {i}", "region": "Region", "group": "default"} for i in range(n)],
         {"checked": 1, "total": 501, "in_logic": n},
         "no",
         None,
@@ -100,15 +97,9 @@ def test_console_plaintext_colors_cap_and_position(qtbot):
 def test_status_counts_and_bot(qtbot):
     strip = StatusStrip()
     qtbot.addWidget(strip)
-    msg = replace(
-        snapshot(2), bk_status={"state": "cooldown", "hints_used": 1, "cap": 10}
-    )
+    msg = replace(snapshot(2), bk_status={"state": "cooldown", "hints_used": 1, "cap": 10})
     strip.apply(msg)
-    assert (
-        "1/501" in strip.text()
-        and "cooldown" in strip.text()
-        and "1/10" in strip.text()
-    )
+    assert "1/501" in strip.text() and "cooldown" in strip.text() and "1/10" in strip.text()
 
 
 def test_explain_sends_the_real_location_name_not_the_alias(qtbot):

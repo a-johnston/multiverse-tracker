@@ -46,9 +46,7 @@ class BotStateStore:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
             stream.close()
-            raise AlreadyRunning(
-                "Another bot is running for this seed on this machine."
-            ) from exc
+            raise AlreadyRunning("Another bot is running for this seed on this machine.") from exc
         stream.seek(0)
         stream.truncate()
         stream.write(str(os.getpid()).encode())
@@ -76,9 +74,7 @@ class BotStateStore:
         except FileNotFoundError:
             return {}
         except (OSError, TypeError, ValueError) as exc:
-            raise StateError(
-                "Bot state is unreadable; refusing to reset hint limits. Restore the state file."
-            ) from exc
+            raise StateError("Bot state is unreadable; refusing to reset hint limits. Restore the state file.") from exc
 
     def load(self, team, slot):
         raw = self._read().get(f"{team}:{slot}")

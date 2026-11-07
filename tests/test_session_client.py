@@ -180,9 +180,7 @@ async def test_snapshot_inputs_and_hints_use_real_location_ids(client):
     await ctx.update()
     name, items, missing, ignored, manual, hinted = engine.calls[-1]
     assert name == "Alice" and items == [ReceivedItem(7770000, 123, 1, 1)]
-    assert (
-        missing == {123} and ignored == {999} and manual == ["Lamp"] and hinted == {123}
-    )
+    assert missing == {123} and ignored == {999} and manual == ["Lamp"] and hinted == {123}
     rows = next(m.rows for m in messages if isinstance(m, p.Hints))
     assert [(r["location"], r["logic"]) for r in rows] == [
         (123, "In logic"),
@@ -202,9 +200,7 @@ async def test_logic_failure_becomes_problem_and_does_not_drop_network(client):
         # scheduler just as the real session does.
         runner.request_update()
         await runner.wait_idle()
-        assert any(
-            isinstance(m, p.Problem) and "unknown item" in m.message for m in messages
-        )
+        assert any(isinstance(m, p.Problem) and "unknown item" in m.message for m in messages)
         assert ctx.slot == 1
     finally:
         await runner.close()
@@ -220,17 +216,13 @@ async def test_print_json_resolves_ids_preserves_color_without_mutating_packet(c
         "type": "Hint",
     }
     ctx.on_print_json(packet)
-    assert messages[-1].parts == [
-        {"type": "text", "text": "Cave Key", "player": 1, "flags": 1, "color": "plum"}
-    ]
+    assert messages[-1].parts == [{"type": "text", "text": "Cave Key", "player": 1, "flags": 1, "color": "plum"}]
     assert packet["data"][0]["text"] == "7770000"
 
 
 async def test_large_names_are_sent_once_not_on_every_snapshot(client):
     ctx, _, messages = client
-    ctx.item_names.update_game(
-        ctx.game, {f"Item {i}": 9000000 + i for i in range(20000)}
-    )
+    ctx.item_names.update_game(ctx.game, {f"Item {i}": 9000000 + i for i in range(20000)})
     ctx._send_names()
     names = next(m for m in messages if isinstance(m, p.Names))
     assert len(names.items) >= 20000
@@ -284,14 +276,10 @@ async def test_reconnect_delay_doubles_up_to_five_minutes(client):
     assert ctx.current_reconnect_delay == 5
     delays = []
     for _ in range(12):
-        ctx.current_reconnect_delay *= (
-            2  # what CommonClient's server_loop does after each failure
-        )
+        ctx.current_reconnect_delay *= 2  # what CommonClient's server_loop does after each failure
         delays.append(ctx.current_reconnect_delay)
     assert delays[:3] == [10, 20, 40] and delays[-1] == 300
-    ctx.current_reconnect_delay = (
-        ctx.starting_reconnect_delay
-    )  # what a successful connection does
+    ctx.current_reconnect_delay = ctx.starting_reconnect_delay  # what a successful connection does
     assert ctx.current_reconnect_delay == 5
 
 

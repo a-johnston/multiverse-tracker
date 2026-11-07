@@ -30,9 +30,7 @@ class TrackerCommands(ClientCommandProcessor):
         if not ctx._loaded:
             self.output("Game not yet loaded. Check world/YAML diagnostics.")
             return
-        if race_guard and (
-            not ctx._race_known or ctx.stored_data.get("_read_race_mode")
-        ):
+        if race_guard and (not ctx._race_known or ctx.stored_data.get("_read_race_mode")):
             self.output("Tracker commands are disabled during Race Mode.")
             return
         items = [ReceivedItem(*item) for item in ctx.items_received]
@@ -49,9 +47,7 @@ class TrackerCommands(ClientCommandProcessor):
 
         async def run():
             result = await ctx.runner.run(work)
-            if epoch != ctx._epoch or (
-                race_guard and ctx.stored_data.get("_read_race_mode")
-            ):
+            if epoch != ctx._epoch or (race_guard and ctx.stored_data.get("_read_race_mode")):
                 return
             for parts in result or []:
                 ctx.on_print_json({"data": parts, "type": "tracker"})
@@ -66,13 +62,7 @@ class TrackerCommands(ClientCommandProcessor):
             world = engine.world(slot)
             counts = Counter(world.item_id_to_name[i.item] for i in items if i.item > 0)
             return explain.text("Inventory:") + [
-                *explain.text(
-                    "\n".join(
-                        f"{count}x: {name}"
-                        for name, count in sorted(counts.items())
-                        if filter_text in name
-                    )
-                )
+                *explain.text("\n".join(f"{count}x: {name}" for name, count in sorted(counts.items()) if filter_text in name))
             ]
 
         self._run(inventory)
@@ -87,9 +77,7 @@ class TrackerCommands(ClientCommandProcessor):
             return explain.text(
                 "Progression Inventory:\n"
                 + "\n".join(
-                    f"{count}x: {name}"
-                    for name, count in sorted(state.prog_items[world.player].items())
-                    if filter_text in name
+                    f"{count}x: {name}" for name, count in sorted(state.prog_items[world.player].items()) if filter_text in name
                 )
             )
 
@@ -114,10 +102,7 @@ class TrackerCommands(ClientCommandProcessor):
                 for loc in state.advancements
                 if loc.player == world.player and loc.item and not loc.address
             ]
-            return explain.text(
-                "\n".join(name for name in sorted(names) if filter_text in name)
-                or "No events"
-            )
+            return explain.text("\n".join(name for name in sorted(names) if filter_text in name) or "No events")
 
         self._run(events)
 
@@ -177,11 +162,7 @@ class TrackerCommands(ClientCommandProcessor):
     def _cmd_list_ignored(self):
         """List hidden locations."""
         self.output(
-            "\n".join(
-                self.ctx.location_names.lookup_in_game(i)
-                for i in sorted(self.ctx.ignored)
-            )
-            or "No ignored locations"
+            "\n".join(self.ctx.location_names.lookup_in_game(i) for i in sorted(self.ctx.ignored)) or "No ignored locations"
         )
 
     def _cmd_reset_ignored(self):

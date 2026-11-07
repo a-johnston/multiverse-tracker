@@ -34,21 +34,14 @@ def test_tabs_layout_settings_and_close(qtbot, tmp_path):
         window.docks["Hints"],
         window.docks["Console"],
     }
-    window.splitDockWidget(
-        window.docks["Checks"], window.docks["Console"], Qt.Orientation.Vertical
-    )
+    window.splitDockWidget(window.docks["Checks"], window.docks["Console"], Qt.Orientation.Vertical)
     host.message.emit(p.Connected("localhost:1234", "Alice", "Game", 1, 0, "seed"))
     window.close()
     assert host.stopped
     again = MainWindow(Host(), tmp_path / "s.json")
     qtbot.addWidget(again)
-    assert again.docks["Console"] not in again.tabifiedDockWidgets(
-        again.docks["Checks"]
-    )
-    assert (
-        again.bar.name.text() == "Alice"
-        and again.bar.address.text() == "localhost:1234"
-    )
+    assert again.docks["Console"] not in again.tabifiedDockWidgets(again.docks["Checks"])
+    assert again.bar.name.text() == "Alice" and again.bar.address.text() == "localhost:1234"
 
 
 def test_paste_and_connect(qtbot):
@@ -92,15 +85,9 @@ def _contrast(a, b):
     def luminance(color):
         def channel(value):
             value /= 255
-            return (
-                value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
-            )
+            return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
 
-        return (
-            0.2126 * channel(color.red())
-            + 0.7152 * channel(color.green())
-            + 0.0722 * channel(color.blue())
-        )
+        return 0.2126 * channel(color.red()) + 0.7152 * channel(color.green()) + 0.0722 * channel(color.blue())
 
     high, low = sorted((luminance(a), luminance(b)), reverse=True)
     return (high + 0.05) / (low + 0.05)
@@ -134,9 +121,7 @@ def test_password_required_prompts_and_submits(qtbot, tmp_path, monkeypatch):
 
 def test_cli_url_fills_name_password_and_address(monkeypatch):
     calls = []
-    monkeypatch.setattr(
-        "multiverse_tracker.ui.app.run", lambda *args: calls.append(args) or 0
-    )
+    monkeypatch.setattr("multiverse_tracker.ui.app.run", lambda *args: calls.append(args) or 0)
     assert cli.main(["archipelago://Riley%20S:pw@archipelago.gg:57814"]) == 0
     assert calls[-1] == ("archipelago.gg:57814", "Riley S", "pw")
     assert cli.main(["57814", "--name", "Bob"]) == 0

@@ -76,9 +76,7 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
 
     runner = LogicRunner(
         update,
-        on_error=lambda error: emit(
-            p.Problem("logic_error", f"Logic update failed: {error}")
-        ),
+        on_error=lambda error: emit(p.Problem("logic_error", f"Logic update failed: {error}")),
     )
     client_logger = logging.getLogger("Client")
     handler = ClientOutput()
@@ -111,9 +109,7 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
                 emit(p.Problem("worlds", missing_worlds_message(missing)))
             activate(ensure_archipelago(data), data)
             module = importlib.import_module("multiverse_tracker.session.client")
-            return module.SessionClient, LogicEngine(
-                players_dir or settings.players_dir or data / "players"
-            )
+            return module.SessionClient, LogicEngine(players_dir or settings.players_dir or data / "players")
 
         client_class, engine = await runner.run(bootstrap)
         client = client_class(engine, emit, runner)
@@ -134,10 +130,7 @@ async def serve(reader, writer, players_dir: Path | None) -> int:
                 break
             try:
                 message = p.Message.from_json(line)
-                if (
-                    isinstance(message, (p.Connect, p.SubmitPassword))
-                    and message.password
-                ):
+                if isinstance(message, (p.Connect, p.SubmitPassword)) and message.password:
                     secrets.add(message.password)
                 elif isinstance(message, p.Input):
                     match = re.match(

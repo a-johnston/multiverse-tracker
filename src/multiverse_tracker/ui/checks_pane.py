@@ -19,9 +19,7 @@ class ChecksPane(QWidget):
     def __init__(self):
         super().__init__()
         self._entries = []
-        self.model = RowsModel(
-            [("group", "Group"), ("region", "Region"), ("name", "Location")]
-        )
+        self.model = RowsModel([("group", "Group"), ("region", "Region"), ("name", "Location")])
         self.view = table(self.model)
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
@@ -44,13 +42,7 @@ class ChecksPane(QWidget):
 
     def _refresh(self):
         priority = {group.value: i for i, group in enumerate(LocationGroup)}
-        rows = [
-            row
-            for row in self._entries
-            if not (
-                self.hide_excluded.isChecked() and row["group"].startswith("excluded")
-            )
-        ]
+        rows = [row for row in self._entries if not (self.hide_excluded.isChecked() and row["group"].startswith("excluded"))]
         choice = self.sort_by.currentText()
         if choice == "Apworld":
             rows = sorted(rows, key=lambda r: priority[r["group"]])

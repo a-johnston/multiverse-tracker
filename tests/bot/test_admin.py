@@ -63,9 +63,7 @@ async def test_unanswered_login_holds_the_command_and_can_be_retried():
     async def send(command):
         sent.append(command)
         if answering:
-            admin.on_output(
-                "Login successful." if "login" in command else "Players: Alice"
-            )
+            admin.on_output("Login successful." if "login" in command else "Players: Alice")
 
     admin = AdminSession(send, "secret", reply_seconds=0.01)
     result = await admin.run("/players")

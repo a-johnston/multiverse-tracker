@@ -17,17 +17,13 @@ FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 
 @pytest.mark.integration
-def test_tracker_and_bot_share_one_clean_console(
-    qtbot, ap_home, local_server, tmp_path, monkeypatch
-):
+def test_tracker_and_bot_share_one_clean_console(qtbot, ap_home, local_server, tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()
     (home / AP_DIRNAME).symlink_to(ap_home / AP_DIRNAME, target_is_directory=True)
     sync_worlds([FIXTURES / "worlds"], home)
     players = str(FIXTURES / "players")
-    (home / "settings.json").write_text(
-        json.dumps({"players_dir": players, "worlds_dirs": []})
-    )
+    (home / "settings.json").write_text(json.dumps({"players_dir": players, "worlds_dirs": []}))
     monkeypatch.setenv(HOME_ENV, str(home))
 
     host = SessionHost()
@@ -40,10 +36,7 @@ def test_tracker_and_bot_share_one_clean_console(
         window.bar.name.setText("Alice")
         window.bar.connect_clicked()
         qtbot.waitUntil(
-            lambda: (
-                {"Free 1", "Free 2"}
-                <= {row["name"] for row in window.checks.model.rows}
-            ),
+            lambda: {"Free 1", "Free 2"} <= {row["name"] for row in window.checks.model.rows},
             timeout=40000,
         )
         assert "Checks 0/11" in window.strip.text()
@@ -53,9 +46,7 @@ def test_tracker_and_bot_share_one_clean_console(
         window.bot.password.setText("testpass")
         window.bot.players_dir.setText(players)
         window.bot.toggle()
-        qtbot.waitUntil(
-            lambda: window.bot.status.text() == "Bot running", timeout=40000
-        )
+        qtbot.waitUntil(lambda: window.bot.status.text() == "Bot running", timeout=40000)
 
         window.console_input("!admin /players")
         text = window.console.view.toPlainText
@@ -64,13 +55,9 @@ def test_tracker_and_bot_share_one_clean_console(
             timeout=15000,
         )
         lines = text().splitlines()
-        assert (
-            lines.count("Alice: !admin /players") == 1
-        )  # from the host's session, not repeated by the bot
+        assert lines.count("Alice: !admin /players") == 1  # from the host's session, not repeated by the bot
         assert sum("2 players of 2 connected" in line for line in lines) == 1
-        assert (
-            "testpass" not in text() and "testpass" not in window.bot.log.toPlainText()
-        )
+        assert "testpass" not in text() and "testpass" not in window.bot.log.toPlainText()
 
         window.bot.toggle()
         qtbot.waitUntil(lambda: not window.bot.running, timeout=15000)
