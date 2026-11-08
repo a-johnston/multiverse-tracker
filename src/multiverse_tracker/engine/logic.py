@@ -254,7 +254,15 @@ class LogicEngine:
             args, seed = _roll(yaml_dir)
         from Generate import read_weights_yamls
 
-        paths = [file for file in files for _ in read_weights_yamls(str(file))]
+        # Mirror how Generate numbers players: files in casefold order (as _player_files lists them),
+        # empty documents skipped, and each document repeated `quantity` times.
+        paths = [
+            file
+            for file in files
+            for doc in read_weights_yamls(str(file))
+            if doc is not None
+            for _ in range(int(doc.get("quantity", 1)))
+        ]
         self._yaml_paths = {args.name[player]: file for player, file in zip(sorted(args.name), paths)}
         self._yaml_games = {args.name[player]: game for player, game in args.game.items()}
         # Worlds that regenerate from slot data on connect don't need generating now.

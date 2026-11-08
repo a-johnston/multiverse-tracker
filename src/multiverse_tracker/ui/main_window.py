@@ -1,7 +1,7 @@
 import base64
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QDockWidget, QMainWindow, QMessageBox, QToolBar, QWidget
 
@@ -139,6 +139,9 @@ class MainWindow(QMainWindow):
         elif isinstance(message, p.Problem):
             self.statusBar().showMessage(message.message)
             self.console.append(p.Printed([{"text": message.message, "color": "red"}], "problem"))
+            if message.kind == "archipelago_folder":
+                # The session stopped for good; let the user pick a working folder.
+                QTimer.singleShot(0, self.configure)
 
     def _crashed(self, message: str) -> None:
         self.bar.set_connected(False)

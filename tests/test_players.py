@@ -193,6 +193,16 @@ async def test_assign_persists_and_reloads(monitor):
     assert latest(client).rows[1]["assigned"] == "Alice"
 
 
+async def test_hint_right_after_assign_waits_for_reload(monitor):
+    instance, client, _ = monitor
+    await instance.assign("Bob", "Alice")
+    # Metadata is dropped until the next evaluation; the row is still shown with its button.
+    assert await instance.hint_next_best("Bob") is None
+    assert "still loading" in str(client.messages[-1])
+    await instance.update()
+    assert await instance.hint_next_best("Bob") == "!admin /hint Bob 101"
+
+
 async def test_race_enabled_during_evaluation_discards_players(monitor):
     instance, client, logic = monitor
     started, release = asyncio.Event(), asyncio.Event()

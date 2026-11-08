@@ -129,6 +129,15 @@ def test_options_summary_lists_options(engine):
     assert "progression_balancing:" in engine.options_summary("Alice")
 
 
+def test_yaml_paths_skip_empty_documents(empty_players, activated):
+    # An empty document before Alice's must not shift Bob onto a.yaml.
+    (empty_players / "a.yaml").write_text("---\n---\n" + (FIXTURES / "players" / "alice.yaml").read_text())
+    (empty_players / "b.yaml").write_text((FIXTURES / "players" / "bob.yaml").read_text())
+    engine = LogicEngine(empty_players)
+    assert engine.yaml_path("Alice") == empty_players / "a.yaml"
+    assert engine.yaml_path("Bob") == empty_players / "b.yaml"
+
+
 def test_assign_uses_other_yaml(engine):
     assert engine.load_slot("Bob", GAME, {}, None).problem is None
     expected = engine.options_summary("Bob")

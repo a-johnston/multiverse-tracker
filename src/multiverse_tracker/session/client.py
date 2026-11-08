@@ -255,7 +255,7 @@ class SessionClient(CommonContext):
         if text.startswith("Login successful"):
             self.admin = True
             self.emit(p.AdminState(True))
-        elif text.startswith("You must first login"):
+        elif text.startswith(("You must first login", "Logout successful")):
             self.admin = False
             self.emit(p.AdminState(False))
 

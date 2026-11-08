@@ -236,6 +236,9 @@ async def test_admin_detection(client):
     ctx.on_print({"text": "You must first login using !admin login [password]"})
     assert messages[-2] == p.AdminState(False) and not ctx.admin
     ctx.on_print({"text": "Login successful."})
+    ctx.on_print_json({"data": [{"text": "Logout successful. You can no longer issue server side commands."}]})
+    assert messages[-2] == p.AdminState(False) and not ctx.admin
+    ctx.on_print({"text": "Login successful."})
     await ctx.disconnect()
     assert not ctx.admin and p.AdminState(False) in messages[-3:]
 

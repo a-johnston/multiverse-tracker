@@ -212,13 +212,17 @@ class PlayersMonitor:
             if slot is None:
                 return None
             generation = self._generation
-            progress = self.progress[slot]
+            progress, meta = self.progress.get(slot), self.metadata.get(slot)
+            if progress is None or meta is None:
+                # Reassigning a YAML drops its metadata until the next evaluation reloads it.
+                self.client.emit(p.Printed([{"text": f"{slot_name} is still loading; try again shortly."}], "tracker"))
+                return None
             pending = self.pending.setdefault(slot, set())
             open_items = {
                 h["item"] for h in self.hints.get(slot, []) if h["receiving_player"] == slot and not h["found"]
             } | pending
             ranked = await self.logic.rank(
-                slot_name, list(progress.received), set(self.metadata[slot]["locations"] - progress.checked), open_items
+                slot_name, list(progress.received), set(meta["locations"] - progress.checked), open_items
             )
             if generation != self._generation or not self.client.admin or self._race_blocked():
                 return None

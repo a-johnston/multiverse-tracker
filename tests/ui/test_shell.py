@@ -169,6 +169,18 @@ def test_first_run_opens_settings(qtbot, monkeypatch, tmp_path):
     assert len(calls) == 1 and host.starts == 0
 
 
+def test_bad_archipelago_folder_reopens_settings(qtbot, monkeypatch, tmp_path):
+    from multiverse_tracker.ui.settings_dialog import SettingsDialog
+
+    calls = []
+    monkeypatch.setattr(SettingsDialog, "exec", lambda self: calls.append(self) or 0)
+    host = Host()
+    window = MainWindow(host, tmp_path / "s.json")
+    qtbot.addWidget(window)
+    host.message.emit(p.Problem("archipelago_folder", "/gone doesn't look like an Archipelago install."))
+    qtbot.waitUntil(lambda: len(calls) == 1)
+
+
 def test_unapproved_version_prompt(qtbot, monkeypatch, tmp_path):
     from multiverse_tracker.settings import load
 
