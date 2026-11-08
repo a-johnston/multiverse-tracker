@@ -1,6 +1,8 @@
 import asyncio
 import json
+from email.message import Message
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 from urllib.error import HTTPError
 
 import pytest
@@ -10,6 +12,10 @@ from multiverse_tracker.engine.snapshot import Entry, GoMode, LocationGroup, Sna
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.players import PlayersMonitor
 from multiverse_tracker.webhost import RoomRef
+
+if TYPE_CHECKING:
+    from multiverse_tracker.ap.logic import LogicService
+    from multiverse_tracker.session.client import SessionClient
 
 
 class Logic:
@@ -91,7 +97,9 @@ async def monitor():
         "activity_timers": [{"team": 0, "player": n, "time": None} for n in (1, 2, 3)],
         "player_locations_total": [{"team": 0, "player": n, "total_locations": 11} for n in (1, 2, 3)],
     }
-    instance = PlayersMonitor(client, logic, get=lambda _: json.dumps(raw).encode(), interval=3600)
+    instance = PlayersMonitor(
+        cast("SessionClient", client), cast("LogicService", logic), get=lambda _: json.dumps(raw).encode(), interval=3600
+    )
     instance.start(RoomRef("https://host", "r"))
     # The first poll and subscriptions run as an asynchronous connection task.
     for _ in range(100):
@@ -134,7 +142,7 @@ async def test_tracker_failure_keeps_rows(monitor):
     good = instance.get
 
     def failure(url):
-        raise HTTPError(url, 503, "down", None, None)
+        raise HTTPError(url, 503, "down", Message(), None)
 
     instance.get = failure
     await instance._poll()
@@ -171,7 +179,7 @@ async def test_hint_next_best_nothing_unlocks(monitor):
 
 async def test_plain_address_status():
     client = Client()
-    instance = PlayersMonitor(client, Logic())
+    instance = PlayersMonitor(cast("SessionClient", client), cast("LogicService", Logic()))
     instance.start(None)
     assert latest(client) == p.Players([], "Connect with a room URL to see other players.", [])
 

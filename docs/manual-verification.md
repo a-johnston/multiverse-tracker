@@ -1,55 +1,82 @@
 # Manual verification
 
-These checks can't be automated in the build environment, which has no display, no live room and no real-seed data. Nothing here has been run yet. Tick each one as you confirm it.
+Automated tests cover synthetic worlds, API response shapes, and a real local AP
+server. The real-install and public-WebHost checks below have not been run.
 
-## Linux desktop, on Wayland
+## Setup and version approval
 
-- [ ] Resizing the window is smooth, with none of the Kivy slowdown.
-- [ ] Paste works in the address, name, password, console and Bot tab fields.
-- [ ] Pasting `57814'` over the address field gives `archipelago.gg:57814`.
-- [ ] Panes drag, tab and split, including floating one out and docking it back.
-- [ ] Layout, last name and last address survive a restart.
-- [ ] The console's suggestion list appears above the command line, tracks the window, and doesn't steal focus. It's a tooltip-style window, and Wayland places those differently, so look closely here.
-- [ ] Text is readable in every pane. The app sets its own dark theme, so check it on both a light and a dark desktop.
+- [ ] On Linux, select the AppImage's Archipelago **data** folder (typically
+  `~/.local/share/Archipelago`), not the AppImage executable.
+- [ ] On Windows, select the installed Archipelago folder containing its manifest
+  and user worlds. Confirm the native folder picker and paths with spaces work.
+- [ ] First run opens Settings. Cancel exits without starting a session. An empty
+  or invalid folder shows an inline error and cannot be accepted.
+- [ ] Leave Players blank to use `<Archipelago folder>/Players`; try an override.
+- [ ] Confirm bundled and custom worlds load as the matching AP release expects.
+  Compare the user folder before and after; `host.yaml` must never change.
+- [ ] Try an unknown AP version: the prompt names the version and SHA-256. No
+  extracts or world imports happen before approval. No leaves a readable status
+  without repeated prompts; Yes persists approval and restarts the session.
+- [ ] Try offline setup and a hash mismatch: failures are readable, never an
+  implicit fallback to another version.
 
-## Clean machine
+## Room connection and Players
 
-- [ ] `uv tool install .` works with nothing else set up.
-- [ ] The first run downloads Archipelago and says so while it does.
-- [ ] Offline on first run, the app says what's wrong and stays usable, and retries get slower rather than filling the console.
-- [ ] macOS: the same install, and the app launches.
+Use a room generated with `server_options.server_password` set for admin tests.
 
-## Live archipelago.gg room
+- [ ] Paste a **warm** archipelago.gg `/room/<id>` URL, enter your slot, connect.
+- [ ] Repeat with a **cold** room. It wakes, waits for a usable port, then connects.
+  A room that cannot start gives a readable failure; port zero is never used.
+- [ ] Address, slot name and room password are sent as typed, including spaces.
+  Invalid inputs are not silently repaired. The room password is never saved.
+- [ ] A plain `host:port` connects, with Players explaining that a room URL is needed.
+- [ ] Players shows only slots with both a room slot and a matching local YAML.
+  A missing YAML or broken world must not block the other rows.
+- [ ] Check In logic (`default` + `hinted`), Glitched (`glitched` +
+  `hinted_glitched`), and Checked totals. Excluded checks never count.
+- [ ] Zero in-logic checks highlights BK; completed players say Goal and sort last,
+  dimmed. BK sorts first, then the oldest last check (unknown time sorts oldest).
+- [ ] Last check survives restart and its relative label updates every 30 seconds.
+  WebHost progress can lag by about two minutes; there is no manual refresh.
+- [ ] Temporarily block the tracker API or return 404/503: the status explains the
+  failure, rows remain, only one console message appears per failure streak,
+  and the next 65-second poll retries and clears the status on success.
+- [ ] Right-click a row and Assign YAML. Check its tooltip/options and that the
+  assignment survives reconnect, a different main slot, and restarting the app.
+- [ ] Login via the Players password field; it clears and hint buttons appear.
+  Repeat via `!admin login …` in Console. Check settings, console and logs for
+  absence of room/admin passwords.
+- [ ] Click Hint next best twice quickly: it must never send the same item twice.
+  An item with no positive immediate unlock produces no hint command.
+- [ ] Test a name containing spaces/apostrophes. Check the server's hint reply.
+- [ ] Disconnect/reconnect or revoke admin from another client: buttons disappear
+  on disconnect or on the next "You must first login" reply. Nothing hints on its own.
+- [ ] Let the server sleep and wake, and unplug/replug the network. It reconnects
+  without creating per-player connections or duplicating console output.
 
-Use a game generated with `server_options.server_password` set.
+## Tables and desktop
 
-- [ ] The tracker connects with a pasted port and a remembered name.
-- [ ] The Bot tab starts, and `!admin /players` in the Console gives the result once, with no login.
-- [ ] Starting or reconnecting the bot sends no hints without a pass.
-- [ ] A stuck-only pass gives a stuck player one confirmed hint, with one `!admin /hint` chat line.
-- [ ] A selected-player pass with the stuck-only filter off helps a player who still has checks in logic.
-- [ ] Multiple selection, hints per player and the displayed upper bound agree; opted-out players never receive pass hints.
-- [ ] Unvalidated reconstructions require explicit experimental-logic opt-in, and race/world/mismatch safeguards still block delivery.
-- [ ] Cancel stops unsent hints, preserves any delivered hints, and shows partial results.
-- [ ] Stop/restart during a pass reconciles pending hints but never resumes sending.
-- [ ] A player who has left can receive a manually requested hint; the table makes no human-presence claim.
-- [ ] A room connection password works independently of the admin password.
-- [ ] A slot name with a space or apostrophe gets a hint.
-- [ ] Logging in as admin from a game client bumps the bot, and the bot recovers on its next command.
-- [ ] The room going to sleep shows as disconnected, the bot doesn't wake it, and it reconnects once a player wakes it.
-- [ ] The room still sleeps on schedule with the bot attached and nobody playing. The bot's keep-alive `Bounce` every 100 seconds shouldn't count as activity, so this confirms it.
-- [ ] Unplugging the network for a few minutes makes the bot notice, reconnect, and resume within about 5 minutes of the room being reachable.
-- [ ] `multiverse-tracker bot` explains that standalone mode was removed and directs the user to the Bot tab.
+- [ ] Drag Hints/Checks columns. Click a header: ties follow the remaining visual
+  column order, ascending even when the clicked column is descending.
+- [ ] Hints Priority sorts Priority, Unspecified, No priority, Avoid, Found.
+- [ ] Checks defaults to Group declaration order, not alphabetical group names.
+- [ ] Filter across columns (e.g. `bob lant`). Clearing restores the sorted rows.
+- [ ] Restart: column order, sort, window layout, last address and name survive.
+- [ ] Drag/split/float docks; verify readable dark-theme colors and smooth resizing.
+- [ ] Check Console suggestions on Wayland, macOS and Windows; they must not steal focus.
 
 ## Real-seed parity with Universal Tracker
 
-This is what validates the engine. It needs a past seed's YAMLs and apworlds, ideally covering Ship of Harkinian, Hollow Knight, Kingdom Hearts, Ape Escape, Outer Wilds, Sonic Adventure and RuneScape.
+For each real game/options/entrance variation, save UT's `--list` output, then run:
 
-For each game, connect to the same room with the same items:
+```sh
+uv run python tools/parity.py --ours-yamls DIR --ut-output ut.txt --address HOST:PORT --name SLOT
+```
 
-1. Run Universal Tracker with its `--list` option and save the output to `ut.txt`.
-2. Compare: `uv run python tools/parity.py --ours-yamls DIR --ut-output ut.txt --address HOST:PORT --name SLOT`. It exits 0 on a match and otherwise lists both sides. Set `MVT_ROOM_PASSWORD` for a room with a password. Add `--exclude-glitched` if Universal Tracker's `enable_glitched_logic` setting was off, and `--format location` if its output format was Location.
+Set `MVT_ROOM_PASSWORD` for a protected room. Use `--exclude-glitched` if UT's
+`enable_glitched_logic` was off, or `--format location` for Location-only output.
+The tool uses the configured Archipelago folder and version. It exits 0 on a
+match and lists differences otherwise. No real-seed parity claim is made yet.
 
-- [ ] Every game in the set matches, or each difference is explained.
-- [ ] Third-party apworlds load, and one that can't be loaded is named along with the reason.
-- [ ] Check `/explain` and `/get_logical_path` on a world that implements the `explain_*` hooks. The test world doesn't, so only the fallback path has been exercised.
+- [ ] Compare meaningful real-world variations and explain every mismatch.
+- [ ] Verify `/explain` and `/get_logical_path` on a world implementing those hooks.

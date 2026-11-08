@@ -129,7 +129,7 @@ class PlayersMonitor:
         self.dirty = True
 
     async def update(self) -> None:
-        if not self.room or not self.dirty or not self.client._race_known:
+        if not self.room or not self.dirty or not self.client._race_known or self.client.team is None:
             return
         if self.client.stored_data.get("_read_race_mode"):
             self.rows.clear()

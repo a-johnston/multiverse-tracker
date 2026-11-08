@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime
+from email.message import Message
 from urllib.error import HTTPError
 
 import pytest
@@ -48,7 +49,7 @@ def test_resolve_gives_up():
 
 def test_resolve_404():
     def get(url):
-        raise HTTPError(url, 404, "missing", None, None)
+        raise HTTPError(url, 404, "missing", Message(), None)
 
     with pytest.raises(WebHostError, match="Room not found."):
         resolve_room(RoomRef("https://archipelago.gg", "x"), get=get)

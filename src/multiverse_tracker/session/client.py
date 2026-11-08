@@ -339,7 +339,7 @@ class SessionClient(CommonContext):
         self.runner.request_update()
 
     async def reload_logic(self) -> None:
-        if self.slot is not None and self.team is not None:
+        if self.slot is not None and self.team is not None and self.game is not None:
             self._loaded = False
             self._applied_entrances = {}
             await self._load(

@@ -76,7 +76,6 @@ async def session_factory(ap_home, tmp_path):
         world=True,
         printing=False,
         slow=False,
-        worlds_dirs=(),
     ):
         home = tmp_path / f"home-{len(sessions)}"
         home.mkdir()
@@ -141,7 +140,7 @@ def webhost_server(local_server):
     """Recorded-shape WebHost data, pointing room resolution at the real websocket server."""
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        def log_message(self, format: str, *args):
             pass
 
         def do_GET(self):

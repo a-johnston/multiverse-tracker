@@ -2,6 +2,7 @@ import time
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QMenu, QPushButton
 from test_shell import Host
 
 from multiverse_tracker.session import protocol as p
@@ -43,7 +44,12 @@ def test_hint_buttons_follow_admin(qtbot):
     qtbot.addWidget(pane)
     pane.show()
     pane.apply(p.Players([row()], "", ["Bob"]))
-    button = lambda: pane.view.indexWidget(pane.model.index(0, 7))
+
+    def button():
+        widget = pane.view.indexWidget(pane.model.index(0, 7))
+        assert isinstance(widget, QPushButton)
+        return widget
+
     assert button().isHidden()
     pane.apply(p.AdminState(True))
     assert button().isVisible()
@@ -72,6 +78,7 @@ def test_assign_menu_emits(qtbot):
     pane.apply(p.Players([row()], "", ["Alice", "Bob"]))
     menu = pane.assignment_menu(pane.model.rows[0])
     submenu = menu.actions()[0].menu()
+    assert isinstance(submenu, QMenu)
     assert [a.text() for a in submenu.actions()] == ["Alice", "Bob"]
     with qtbot.waitSignal(pane.assign_requested) as signal:
         submenu.actions()[0].trigger()

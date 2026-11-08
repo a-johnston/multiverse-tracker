@@ -42,6 +42,7 @@ def test_tracker_players_share_one_clean_console(qtbot, ap_home, ap_folder, webh
         lines = text().splitlines()
         assert sum("1 players of 2 connected" in line for line in lines) == 1
         assert "testpass" not in text()
+        assert host.log_path is not None
         assert "testpass" not in host.log_path.read_text()
     finally:
         window.close()

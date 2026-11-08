@@ -35,15 +35,20 @@ def test_unknown_version_reports_hash_and_extracts_nothing(tmp_path):
 
 def test_approved_unknown_version_extracts(tmp_path):
     data = archive_bytes()
-    target = ensure_archipelago(
-        tmp_path, "9.9.9", {"9.9.9": hashlib.sha256(data).hexdigest()}, fetch=lambda url, dest: dest.write_bytes(data)
-    )
+
+    def fetch(url, dest):
+        dest.write_bytes(data)
+
+    target = ensure_archipelago(tmp_path, "9.9.9", {"9.9.9": hashlib.sha256(data).hexdigest()}, fetch=fetch)
     assert (target / "hello.txt").read_bytes() == b"hello"
 
 
 def test_rejects_hash_mismatch(tmp_path):
+    def fetch(url, dest):
+        dest.write_bytes(b"not the release")
+
     with pytest.raises(BootstrapError, match="sha256"):
-        ensure_archipelago(tmp_path, "0.6.8", APPROVED, fetch=lambda url, dest: dest.write_bytes(b"not the release"))
+        ensure_archipelago(tmp_path, "0.6.8", APPROVED, fetch=fetch)
     assert not list(tmp_path.glob("archipelago-*"))
 
 
