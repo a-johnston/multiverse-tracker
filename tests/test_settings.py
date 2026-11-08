@@ -1,12 +1,14 @@
 import logging
 
-from multiverse_tracker.settings import AppSettings, load, save
+import pytest
+
+from multiverse_tracker.settings import AppSettings, load, players_path, save
 
 
 def test_defaults():
     s = AppSettings()
-    assert (s.last_address, s.last_name, s.players_dir) == ("", "", "")
-    assert s.worlds_dirs == []
+    assert (s.last_address, s.last_name, s.players_dir, s.archipelago_dir) == ("", "", "", "")
+    assert s.approved_versions == {}
 
 
 def test_settings_round_trip(tmp_path):
@@ -14,7 +16,8 @@ def test_settings_round_trip(tmp_path):
     value = AppSettings(
         last_address="archipelago.gg:57814",
         last_name="Adam",
-        worlds_dirs=["/a", "/b"],
+        archipelago_dir="/ap",
+        approved_versions={"9.9.9": "ab" * 32},
         players_dir="/players",
     )
     save(path, value)
@@ -46,4 +49,25 @@ def test_wrong_types_fall_back_per_field(tmp_path):
     s = load(path)
     assert s.last_address == "x:1"
     assert s.last_name == ""
-    assert s.worlds_dirs == []
+    assert s.archipelago_dir == ""
+
+
+@pytest.mark.parametrize("value", ['[]', '{"v": 1}', '"oops"'])
+def test_invalid_approved_versions(tmp_path, caplog, value):
+    path = tmp_path / "settings.json"
+    path.write_text('{"approved_versions": ' + value + '}')
+    assert load(path).approved_versions == {}
+    assert "approved_versions" in caplog.text
+
+
+def test_players_path():
+    from pathlib import Path
+
+    assert players_path(AppSettings(archipelago_dir="/ap")) == Path("/ap/Players")
+    assert players_path(AppSettings(archipelago_dir="/ap", players_dir="/else")) == Path("/else")
+
+
+def test_old_worlds_dirs_ignored(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"worlds_dirs": ["/old"]}')
+    assert load(path) == AppSettings()

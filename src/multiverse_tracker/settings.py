@@ -9,7 +9,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-__all__ = ["AppSettings", "load", "save"]
+__all__ = ["AppSettings", "load", "players_path", "save"]
 
 log = logging.getLogger(__name__)
 
@@ -18,8 +18,13 @@ log = logging.getLogger(__name__)
 class AppSettings:
     last_address: str = ""
     last_name: str = ""
-    worlds_dirs: list[str] = field(default_factory=list)
+    archipelago_dir: str = ""
     players_dir: str = ""
+    approved_versions: dict[str, str] = field(default_factory=dict)
+
+
+def players_path(s: AppSettings) -> Path:
+    return Path(s.players_dir) if s.players_dir else Path(s.archipelago_dir) / "Players"
 
 
 def load(path: str | os.PathLike[str]) -> AppSettings:
@@ -40,12 +45,15 @@ def load(path: str | os.PathLike[str]) -> AppSettings:
     values = AppSettings()
     for f in fields(AppSettings):
         v = raw.get(f.name)
-        if f.name == "worlds_dirs":
+        default = getattr(defaults, f.name)
+        if isinstance(default, list):
             ok = isinstance(v, list) and all(isinstance(x, str) for x in v)
+        elif isinstance(default, dict):
+            ok = isinstance(v, dict) and all(isinstance(k, str) and isinstance(x, str) for k, x in v.items())
         else:
             ok = isinstance(v, str)
         if ok:
-            setattr(values, f.name, list(v) if isinstance(v, list) else v)
+            setattr(values, f.name, v.copy() if isinstance(v, (list, dict)) else v)
         elif f.name in raw:
             log.warning("Ignoring invalid %r in settings file %s", f.name, p)
             setattr(values, f.name, getattr(defaults, f.name))
