@@ -81,6 +81,7 @@ class SessionClient(CommonContext):
         self.manual: list[str] = []
         self.assignments: dict[str, str] = {}
         self.admin = False
+        self._identified = False  # Connected arrived for the current connection.
         self._room: RoomRef | None = None
         self._room_attempts = 0
         self._room_ever_connected = False
@@ -222,6 +223,7 @@ class SessionClient(CommonContext):
         )
 
     def _invalidate(self) -> None:
+        self._identified = False
         self.admin = False
         self.emit(p.AdminState(False))
         self.players.stop()
@@ -278,6 +280,7 @@ class SessionClient(CommonContext):
             assert self.slot is not None and self.team is not None
             assert self.server_address is not None and self.server_seed_name is not None
             self._invalidate()
+            self._identified = True
             self._room_attempts = 0
             self._room_ever_connected = True
             self.game = self.slot_info[self.slot].game
@@ -357,6 +360,8 @@ class SessionClient(CommonContext):
         *,
         start_monitor: bool = True,
     ) -> None:
+        # A previous connection's failure must not show as this slot's Players row while it loads.
+        self.load_problem = None
         invalid = await self.logic.restore_assignments(dict(self.assignments))
         if epoch != self._epoch or self.slot is None:
             return
@@ -376,6 +381,8 @@ class SessionClient(CommonContext):
         self.load_problem = result
         if result.problem is not None:
             self.emit(p.Problem(result.problem.value, result.message))
+            self.players.dirty = True  # Show the failure as a row in Players.
+            self.runner.request_update()
             return
         if result.location_mismatch:
             self.emit(p.Problem("location_mismatch", result.message))
@@ -390,6 +397,17 @@ class SessionClient(CommonContext):
         self._loaded = True
         self.players.dirty = True
         self.runner.request_update()
+
+    def set_players_enabled(self, enabled: bool) -> None:
+        """Players tab opened or closed. Closed means no tracker polling and no other-player logic."""
+        if enabled == self.players.enabled:
+            return
+        self.players.enabled = enabled
+        if not enabled:
+            self.players.stop()
+        elif self._identified:
+            self.players.start(self._room)
+        self._send_hints()  # Drop or restore other players' Logic labels.
 
     async def reload_logic(self) -> None:
         if self.slot is not None and self.team is not None and self.game is not None:
@@ -417,7 +435,8 @@ class SessionClient(CommonContext):
         }
 
     async def update(self) -> None:
-        await self.players.update()
+        if await self.players.update():
+            self._send_hints()  # Other players' logic labels the Hints tab's Logic column.
         if not self._loaded or self.slot is None or not self._race_known or self.stored_data.get("_read_race_mode"):
             return
         # Wait for all entrance keys; an evaluation before that can be wrong.
@@ -488,11 +507,12 @@ class SessionClient(CommonContext):
                 hint["finding_player"],
                 hint["receiving_player"],
             )
-            # Only this slot's own logic is known, so another player's location gets no in-logic claim.
+            # Another player's location is labeled only when the Players monitor has evaluated their world.
             if hint["found"]:
                 state = "Found"
             elif finder != self.slot:
-                state = "Other world"
+                race = bool(self.stored_data.get("_read_race_mode"))
+                state = (None if race else self.players.logic_state(finder, location)) or "Other world"
             else:
                 state = "Not in logic" if snap else "Unknown"  # no snapshot yet, or race mode
             if not hint["found"] and finder == self.slot and snap:
@@ -532,6 +552,8 @@ class SessionClient(CommonContext):
             self.spawn(self.players.hint_next_best(message.slot))
         elif isinstance(message, p.AssignYaml):
             self.spawn(self.players.assign(message.slot, message.yaml_name))
+        elif isinstance(message, p.SetPlayersEnabled):
+            self.set_players_enabled(message.enabled)
         elif isinstance(message, p.SetHintStatus):
             self.update_hint(message.location, message.player, HintStatus(message.status))
         elif isinstance(message, p.Ignore):

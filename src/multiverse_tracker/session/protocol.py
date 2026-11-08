@@ -180,6 +180,11 @@ class AssignYaml(Message):
 
 
 @dataclass(frozen=True)
+class SetPlayersEnabled(Message):
+    enabled: bool
+
+
+@dataclass(frozen=True)
 class UnapprovedVersion(Message):
     version: str
     sha256: str

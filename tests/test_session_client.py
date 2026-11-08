@@ -344,3 +344,48 @@ async def test_own_hint_shows_unknown_until_logic_is_known(client):
     ctx.stored_data["_read_race_mode"] = True
     ctx._send_hints()
     assert [r["logic"] for r in messages[-1].rows] == ["Unknown"]
+
+
+async def test_other_players_hints_use_their_evaluated_logic(client):
+    ctx, _, messages = client
+    from NetUtils import NetworkSlot, SlotType
+
+    ctx.slot_info[1] = NetworkSlot("Alice", ctx.game, SlotType.player)
+    ctx.slot_info[2] = NetworkSlot("Bob", ctx.game, SlotType.player)
+    ctx.stored_data[ctx.hint_key] = [
+        {
+            "location": loc,
+            "finding_player": 2,
+            "receiving_player": 1,
+            "item": 7770000,
+            "found": False,
+            "status": 0,
+            "entrance": "",
+        }
+        for loc in (5, 6, 7)
+    ]
+    ctx._send_hints()
+    assert [r["logic"] for r in messages[-1].rows] == ["Other world"] * 3
+    ctx.players.snapshots[2] = Snapshot((), frozenset({5}), frozenset({6}), 0, GoMode.no, 0)
+    ctx._send_hints()
+    assert [r["logic"] for r in messages[-1].rows] == ["In logic", "Glitched", "Not in logic"]
+    ctx.stored_data["_read_race_mode"] = True
+    ctx._send_hints()
+    assert [r["logic"] for r in messages[-1].rows] == ["Other world"] * 3
+
+
+async def test_closing_players_stops_the_monitor_and_its_labels(client):
+    ctx, _, messages = client
+    from multiverse_tracker.webhost import RoomRef
+
+    started = []
+    ctx.players.start = lambda room: started.append(room)
+    ctx._identified, ctx._room = True, RoomRef("https://host", "r")
+    ctx.players.snapshots[2] = Snapshot((), frozenset({5}), frozenset(), 0, GoMode.no, 0)
+    await ctx.handle(p.SetPlayersEnabled(False))
+    assert not ctx.players.enabled and ctx.players.snapshots == {} and ctx.players.room is None
+    assert isinstance(messages[-1], p.Hints)  # Labels are re-sent without other players' logic.
+    await ctx.handle(p.SetPlayersEnabled(True))
+    assert ctx.players.enabled and started == [ctx._room]
+    await ctx.handle(p.SetPlayersEnabled(True))
+    assert started == [ctx._room]  # No restart when nothing changed.

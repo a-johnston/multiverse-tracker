@@ -63,12 +63,28 @@ class MainWindow(QMainWindow):
         self.docks["Checks"].raise_()
         self.menuBar().addAction("Settings…", self.configure)
         self._restore()
+        # Closing the Players tab (View menu or its close button) switches the feature off in the session:
+        # no tracker API polling and no logic for other players. Tabbing away from it doesn't.
+        self._players_sent = True  # The session starts enabled.
+        self.docks["Players"].toggleViewAction().toggled.connect(self._players_toggled)
         self.bar.connect_requested.connect(self._connect)
         self.bar.disconnect_requested.connect(lambda: host.send(p.Disconnect()))
         host.message.connect(self.on_message)
         host.crashed.connect(self._crashed)
 
+    def players_enabled(self) -> bool:
+        return self.docks["Players"].toggleViewAction().isChecked()
+
+    def _players_toggled(self, on: bool) -> None:
+        # Showing the window also checks the action once; only real changes reach the session.
+        if on != self._players_sent:
+            self._players_sent = on
+            self.host.send(p.SetPlayersEnabled(on))
+
     def _connect(self, address: str, name: str, password: str) -> None:
+        # Sent first every time, so a restarted session process starts in the right state.
+        self._players_sent = self.players_enabled()
+        self.host.send(p.SetPlayersEnabled(self._players_sent))
         self.host.send(p.Connect(address, name, password))
 
     def console_input(self, text: str) -> None:

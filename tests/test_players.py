@@ -36,6 +36,7 @@ class Logic:
             )
         ]
         self.assignments = {}
+        self.in_logic, self.glitched = frozenset(), frozenset()
 
     async def yaml_names(self):
         return ["Alice", "Bob", "Dave"]
@@ -48,7 +49,7 @@ class Logic:
 
     async def evaluate(self, *args, **kwargs):
         assert not kwargs.get("count_excluded", False)
-        return Snapshot(tuple(self.entries), frozenset(), frozenset(), 0, GoMode.no, 0)
+        return Snapshot(tuple(self.entries), self.in_logic, self.glitched, 0, GoMode.no, 0)
 
     async def rank(self, name, items, missing, open_items):
         await asyncio.sleep(0)
@@ -71,6 +72,7 @@ class Client:
         self._tracker = "t"
         self.runner = SimpleNamespace(request_update=lambda: None)
         self.persisted = False
+        self.load_problem = None
 
     def spawn(self, coroutine):
         return asyncio.create_task(coroutine)
@@ -249,3 +251,85 @@ async def test_non_admin_cannot_hint(monitor):
     client.admin = False
     assert await instance.hint_next_best("Alice") is None
     assert not any(m["cmd"] == "Say" for m in client.sent)
+
+
+async def test_failed_world_load_gets_an_error_row_and_is_not_retried(monitor):
+    instance, client, logic = monitor
+    calls = []
+
+    async def load(*args):
+        calls.append(args[0])
+        return SimpleNamespace(problem="no_yaml", message="The Game world isn't installed."), ()
+
+    logic.load = load
+    instance.metadata.pop(2)
+    instance.snapshots.pop(2)
+    for _ in range(2):
+        instance.dirty = True
+        await instance.update()
+    bob = next(r for r in latest(client).rows if r["name"] == "Bob")
+    assert bob["state"] == "Error" and bob["in_logic"] is None and bob["glitched"] is None
+    assert "The Game world isn't installed." in bob["options"]
+    assert (bob["checked"], bob["total"]) == (1, 11)
+    assert calls == ["Bob"]  # The failed load is cached, not regenerated every poll.
+    assert await instance.hint_next_best("Bob") is None
+    assert "didn't load" in str(client.messages[-1])
+    assert instance.logic_state(2, 0) is None
+
+
+async def test_own_failed_load_gets_an_error_row(monitor):
+    instance, client, _ = monitor
+    instance.metadata.pop(1)
+    client.load_problem = SimpleNamespace(problem="no_yaml", message="No YAML for Alice.")
+    instance.dirty = True
+    await instance.update()
+    alice = latest(client).rows[0]
+    assert alice["state"] == "Error" and "No YAML for Alice." in alice["options"]
+
+
+async def test_evaluation_error_gets_an_error_row(monitor):
+    instance, client, logic = monitor
+
+    async def evaluate(*args, **kwargs):
+        raise RuntimeError("bad rule")
+
+    logic.evaluate = evaluate
+    instance.dirty = True
+    await instance.update()
+    assert all(r["state"] == "Error" and "RuntimeError: bad rule" in r["options"] for r in latest(client).rows)
+
+
+async def test_assign_retries_a_failed_slot(monitor):
+    instance, client, _ = monitor
+    instance.failures[2] = "broken"
+    await instance.assign("Bob", "Dave")
+    assert 2 not in instance.failures
+    await instance.update()
+    assert next(r for r in latest(client).rows if r["name"] == "Bob")["state"] != "Error"
+
+
+async def test_logic_state_labels_other_players_locations(monitor):
+    instance, _, logic = monitor
+    logic.in_logic, logic.glitched = frozenset({5}), frozenset({6})
+    instance.dirty = True
+    await instance.update()
+    assert instance.logic_state(2, 5) == "In logic"
+    assert instance.logic_state(2, 6) == "Glitched"
+    assert instance.logic_state(2, 7) == "Not in logic"
+    assert instance.logic_state(3, 5) is None  # Carol has no YAML, so no logic.
+
+
+async def test_disabled_monitor_never_fetches():
+    client, fetched = Client(), []
+
+    def get(url: str) -> bytes:
+        fetched.append(url)
+        return b"{}"
+
+    instance = PlayersMonitor(cast("SessionClient", client), cast("LogicService", Logic()), get=get)
+    instance.enabled = False
+    instance.start(RoomRef("https://host", "r"))
+    await asyncio.sleep(0.01)
+    assert fetched == [] and instance.room is None and instance._task is None
+    instance.dirty = True
+    assert await instance.update() is False

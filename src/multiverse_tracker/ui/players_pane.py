@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from multiverse_tracker.session import protocol as p
-from multiverse_tracker.ui.models import ModelIndex, Row, RowsModel, table
+from multiverse_tracker.ui.models import PALETTE, ModelIndex, Row, RowsModel, table
 
 
 def relative_time(timestamp: float | None) -> str:
@@ -36,10 +36,16 @@ class PlayersModel(RowsModel):
         if index.isValid():
             row = self.rows[index.row()]
             if role == Qt.ItemDataRole.ToolTipRole:
+                if not row["yaml"]:
+                    return f"{row['name']}\n{row['options']}"
                 return f"{row['name']} · YAML: {row['yaml']}\n{row['options']}"
             if role == Qt.ItemDataRole.ForegroundRole and row["state"] == "Goal":
                 return QColor("#999999")
+            if role == Qt.ItemDataRole.ForegroundRole and row["state"] == "Error":
+                return QColor(PALETTE["red"])
             if role == Qt.ItemDataRole.DisplayRole:
+                if index.column() in (3, 4) and row[self.columns[index.column()][0]] is None:
+                    return "–"  # A world that didn't load has no logic counts.
                 if index.column() == 5:
                     return f"{row['checked']} / {row['total']}"
                 if index.column() == 6:
@@ -101,7 +107,7 @@ class PlayersPane(QWidget):
                 sorted(
                     message.rows,
                     key=lambda row: (
-                        {"BK": 0, "Going": 1, "Goal": 2}[row["state"]],
+                        {"BK": 0, "Going": 1, "Goal": 2, "Error": 3}[row["state"]],
                         row["last_check"] if row["last_check"] is not None else float("-inf"),
                         row["name"],
                     ),
@@ -114,7 +120,7 @@ class PlayersPane(QWidget):
                 button = QPushButton("Hint next best")
                 button.clicked.connect(lambda checked=False, name=row["name"]: self.hint_requested.emit(name))
                 self.view.setIndexWidget(index, button)
-            button.setVisible(self.admin)
+            button.setVisible(self.admin and row["state"] != "Error")
         self.view.resizeColumnsToContents()
 
     def assignment_menu(self, row: Row) -> QMenu:

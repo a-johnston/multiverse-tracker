@@ -58,6 +58,12 @@ Players progress comes from the room's WebHost tracker API, polled every **65 se
 
 **In logic** counts default + hinted checks; **Glitched** counts glitched + hinted-glitched checks. Excluded checks never count. **BK** means zero checks in logic, not a hint policy. Other players' entrance tracking is approximate.
 
+A slot whose world can't be loaded (missing apworld, broken YAML, a world error) still gets a row, marked **Error**, with the reason in its tooltip. It isn't retried on every poll; assign it another YAML or reconnect to try again.
+
+Every player Players has evaluated also labels the **Logic** column in Hints, so a hint in someone else's world reads In logic, Glitched or Not in logic instead of just "Other world".
+
+**Closing the Players tab turns the feature off**, via View → Players or the tab's close button. Then there's no tracker API polling and no logic for other players, and Hints goes back to "Other world" for their locations. Tabbing away from it doesn't count. A room URL is still resolved to connect, since that's how the port is found.
+
 If the seed has an admin/server password, enter it in Players and click **Log in**, or type `!admin login …` in Console. Hint buttons appear only after a successful login. **Hint next best** sends one hint for a progression item with a positive immediate unlock. Two quick clicks exclude items already sent while waiting for the live hint update. Passwords are not saved or logged.
 
 There are no automatic hints, hint passes, allowances or extra player connections. All console input goes to the same session. Reconstructed logic remains unvalidated.

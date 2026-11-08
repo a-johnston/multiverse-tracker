@@ -11,6 +11,7 @@ from multiverse_tracker.webhost import Get, PlayerProgress, RoomRef, WebHostErro
 
 if TYPE_CHECKING:
     from multiverse_tracker.ap.logic import LogicService
+    from multiverse_tracker.engine.snapshot import Snapshot
     from multiverse_tracker.session.client import SessionClient
 
 
@@ -27,10 +28,14 @@ class PlayersMonitor:
         self.hints: dict[int, list[dict]] = {}
         self.rows: dict[int, dict] = {}
         self.metadata: dict[int, dict] = {}
+        self.failures: dict[int, str] = {}
+        self.snapshots: dict[int, Snapshot] = {}
         self.totals: dict[int, int] | None = None
         self.names: list[str] = []
         self.status = ""
         self.dirty = False
+        # The Players tab being closed turns all of this off: no tracker polling, no other-player logic.
+        self.enabled = True
         self._failed = False
         self._task: asyncio.Task | None = None
         self._generation = 0
@@ -38,6 +43,8 @@ class PlayersMonitor:
 
     def start(self, room: RoomRef | None) -> None:
         self.stop()
+        if not self.enabled:
+            return
         self.room = room
         if room is None:
             self.status = "Connect with a room URL to see other players."
@@ -58,10 +65,21 @@ class PlayersMonitor:
         self.hints.clear()
         self.rows.clear()
         self.metadata.clear()
+        self.failures.clear()
+        self.snapshots.clear()
         self.names = []
         self.totals = None
         self.dirty = False
         self._failed = False
+
+    def logic_state(self, finder: int, location: int) -> str | None:
+        """In-logic label for another player's hinted location, or None when that player's logic isn't known."""
+        snap = self.snapshots.get(finder)
+        if snap is None:
+            return None
+        if location in snap.in_logic_ids:
+            return "In logic"
+        return "Glitched" if location in snap.glitched_ids else "Not in logic"
 
     def _emit(self) -> None:
         self.client.emit(p.Players(list(self.rows.values()), self.status, list(self.names)))
@@ -132,15 +150,33 @@ class PlayersMonitor:
         if not self.client.stored_data.get("_read_race_mode"):
             return False
         self.rows.clear()
+        self.snapshots.clear()
         self.status = "Logic tracking is disabled during Race Mode."
         self._emit()
         return True
 
-    async def update(self) -> None:
+    def _failed_row(self, slot: int, info: Any, progress: PlayerProgress, assigned: str, message: str) -> dict:
+        return {
+            "slot": slot,
+            "name": info.name,
+            "game": info.game,
+            "yaml": "",
+            "options": f"Couldn't load this world: {message}",
+            "in_logic": None,
+            "glitched": None,
+            "checked": len(progress.checked),
+            "total": (self.totals or {}).get(slot, 0),
+            "last_check": progress.last_check.timestamp() if progress.last_check else None,
+            "state": "Error",
+            "assigned": assigned,
+        }
+
+    async def update(self) -> bool:
+        """Evaluate dirty players. Returns True when per-player logic changed, so hints can be relabeled."""
         if not self.room or not self.dirty or not self.client._race_known or self.client.team is None:
-            return
+            return False
         if self._race_blocked():
-            return
+            return True
         self.dirty = False
         generation = self._generation
         for slot, info in self.matched().items():
@@ -150,20 +186,34 @@ class PlayersMonitor:
                 continue
             name = info.name
             assigned = self.client.assignments.get(name, name)
+            if slot in self.failures:
+                # A failed load is not retried every poll; assigning another YAML or reconnecting retries it.
+                self.rows[slot] = self._failed_row(slot, info, progress, assigned, self.failures[slot])
+                continue
             try:
                 if slot not in self.metadata:
                     if slot == self.client.slot:
+                        own = self.client.load_problem
+                        if own is not None and own.problem is not None:
+                            self.failures[slot] = own.message
+                            self.rows[slot] = self._failed_row(slot, info, progress, assigned, own.message)
+                            continue
                         if not self.client._loaded:
                             continue
                     else:
                         result, _ = await self.logic.load(
                             name, info.game, self.client.stored_data[key] or {}, None, slot, self.client.team
                         )
+                        if generation != self._generation:
+                            return False
                         if result.problem is not None:
+                            self.failures[slot] = result.message
+                            self.rows[slot] = self._failed_row(slot, info, progress, assigned, result.message)
+                            self.snapshots.pop(slot, None)
                             continue
                     metadata = await self.logic.player_metadata(name, assigned)
                     if generation != self._generation or self._race_blocked():
-                        return
+                        return True
                     self.metadata[slot] = metadata
                 meta = self.metadata[slot]
                 hints = self.hints.get(slot, [])
@@ -180,7 +230,8 @@ class PlayersMonitor:
                     count_excluded=False,
                 )
                 if generation != self._generation or self._race_blocked():
-                    return
+                    return True
+                self.snapshots[slot] = snap
                 in_logic = sum(entry.group in {"default", "hinted"} for entry in snap.entries)
                 glitched = sum(entry.group in {"glitched", "hinted_glitched"} for entry in snap.entries)
                 goal = self.client.stored_data.get(f"_read_client_status_{self.client.team}_{slot}") == 30
@@ -200,9 +251,14 @@ class PlayersMonitor:
                 }
             except Exception as error:  # noqa: BLE001 — one broken apworld must not stop other players.
                 if generation != self._generation:
-                    return
-                self.status = f"Could not evaluate {name}: {type(error).__name__}."
+                    return False
+                message = f"{type(error).__name__}: {error}"
+                self.failures[slot] = message
+                self.metadata.pop(slot, None)
+                self.snapshots.pop(slot, None)
+                self.rows[slot] = self._failed_row(slot, info, progress, assigned, message)
         self._emit()
+        return True
 
     async def hint_next_best(self, slot_name: str) -> str | None:
         async with self._hint_lock:
@@ -210,6 +266,9 @@ class PlayersMonitor:
                 return None
             slot = next((slot for slot, row in self.rows.items() if row["name"] == slot_name), None)
             if slot is None:
+                return None
+            if slot in self.failures:
+                self.client.emit(p.Printed([{"text": f"Can't rank hints for {slot_name}: its world didn't load."}], "tracker"))
                 return None
             generation = self._generation
             progress, meta = self.progress.get(slot), self.metadata.get(slot)
@@ -250,6 +309,8 @@ class PlayersMonitor:
         for slot, info in self.matched().items():
             if info.name == slot_name:
                 self.metadata.pop(slot, None)
+                self.failures.pop(slot, None)
+                self.snapshots.pop(slot, None)
                 if slot == self.client.slot:
                     await self.client.reload_logic()
         await self._subscribe()

@@ -31,6 +31,9 @@ Use a room generated with `server_options.server_password` set for admin tests.
   Invalid inputs are not silently repaired. The room password is never saved.
 - [ ] A plain `host:port` connects, with Players explaining that a room URL is needed.
 - [ ] Players shows only slots with both a room slot and a matching local YAML.
+- [ ] A slot whose apworld isn't installed shows an Error row with the reason on hover, and no hint button.
+- [ ] Hints in another evaluated player's world show In logic / Glitched / Not in logic.
+- [ ] Closing Players stops tracker requests (check the room's traffic or a proxy); reopening resumes them.
   A missing YAML or broken world must not block the other rows.
 - [ ] Check In logic (`default` + `hinted`), Glitched (`glitched` +
   `hinted_glitched`), and Checked totals. Excluded checks never count.

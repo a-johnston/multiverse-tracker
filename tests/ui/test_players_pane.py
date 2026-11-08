@@ -90,3 +90,36 @@ def test_status_line(qtbot):
     qtbot.addWidget(pane)
     pane.apply(p.Players([], "Tracker unavailable; retrying.", []))
     assert pane.status.text() == "Tracker unavailable; retrying."
+
+
+def test_error_row_shows_reason_and_no_hint_button(qtbot):
+    pane = PlayersPane()
+    qtbot.addWidget(pane)
+    pane.apply(p.AdminState(True))
+    failed = row("Carol", "Error", in_logic=None, glitched=None, yaml="", options="Couldn't load this world: not installed")
+    pane.apply(p.Players([failed, row("Bob", "Going", 1)], "", []))
+    assert [r["name"] for r in pane.model.rows] == ["Bob", "Carol"]  # Errors sort last.
+    model = pane.model
+    assert model.index(1, 3).data() == "–" and model.index(1, 4).data() == "–"
+    assert model.index(1, 0).data(Qt.ItemDataRole.ToolTipRole) == "Carol\nCouldn't load this world: not installed"
+    assert model.index(1, 0).data(Qt.ItemDataRole.ForegroundRole) == QColor("#EE0000")
+    buttons = [pane.view.indexWidget(model.index(i, 7)) for i in range(2)]
+    assert not buttons[0].isHidden() and buttons[1].isHidden()
+
+
+def test_closing_players_tab_turns_the_feature_off(qtbot, tmp_path):
+    host = Host()
+    window = MainWindow(host, tmp_path / "s.json")
+    qtbot.addWidget(window)
+    window.show()
+    window.docks["Checks"].raise_()  # Tabbing away from Players doesn't count as closing it.
+    assert window.players_enabled()
+    assert not any(isinstance(m, p.SetPlayersEnabled) for m in host.sent), host.sent
+    window.docks["Players"].toggleViewAction().trigger()
+    assert host.sent[-1] == p.SetPlayersEnabled(False) and not window.players_enabled()
+    window.bar.address.setText("localhost:1")
+    window.bar.name.setText("Alice")
+    window.bar.connect_clicked()
+    assert host.sent[-2:] == [p.SetPlayersEnabled(False), p.Connect("localhost:1", "Alice", "")]
+    window.docks["Players"].toggleViewAction().trigger()
+    assert host.sent[-1] == p.SetPlayersEnabled(True)
