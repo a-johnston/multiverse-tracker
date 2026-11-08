@@ -140,3 +140,22 @@ def test_command_line_password_is_not_sent_to_later_connections(qtbot, tmp_path)
     assert host.sent[-1] == p.Connect("first.example:1", "Alice", "room-pass")
     window.bar.connect_requested.emit("other.example:2", "Alice")
     assert host.sent[-1] == p.Connect("other.example:2", "Alice", "")
+
+
+def test_settings_dialog_picks_folders(qtbot, monkeypatch, tmp_path):
+    from multiverse_tracker.ui import settings_dialog
+
+    picks = iter([str(tmp_path / "more"), str(tmp_path / "worlds"), str(tmp_path / "yamls"), ""])
+    monkeypatch.setattr(settings_dialog, "choose_folder", lambda *_: next(picks))
+    dialog = settings_dialog.SettingsDialog(None, [str(tmp_path / "worlds")], "old")
+    qtbot.addWidget(dialog)
+    dialog.add_world_folder()
+    dialog.add_world_folder()  # already listed, so ignored
+    assert dialog.worlds_dirs() == [str(tmp_path / "worlds"), str(tmp_path / "more")]
+    dialog.worlds.item(0).setSelected(True)
+    dialog.remove_world_folders()
+    assert dialog.worlds_dirs() == [str(tmp_path / "more")]
+    dialog.browse_players()
+    assert dialog.players_dir() == str(tmp_path / "yamls")
+    dialog.browse_players()  # cancelled picker keeps the folder
+    assert dialog.players_dir() == str(tmp_path / "yamls")

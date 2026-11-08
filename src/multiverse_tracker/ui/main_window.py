@@ -4,10 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
-    QDialog,
-    QDialogButtonBox,
     QDockWidget,
-    QFormLayout,
     QInputDialog,
     QLineEdit,
     QMainWindow,
@@ -25,6 +22,7 @@ from multiverse_tracker.ui.console_pane import ConsolePane
 from multiverse_tracker.ui.hints_pane import HintsPane
 from multiverse_tracker.ui.routing import route_console_input
 from multiverse_tracker.ui.session_host import BotHost, ProcessHost
+from multiverse_tracker.ui.settings_dialog import SettingsDialog
 from multiverse_tracker.ui.status_strip import StatusStrip
 
 STATE_VERSION = 2
@@ -188,20 +186,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(message)
 
     def configure(self) -> None:
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Settings")
-        layout = QFormLayout(dialog)
-        worlds = QLineEdit(";".join(self.settings.worlds_dirs))
-        players = QLineEdit(self.settings.players_dir)
-        layout.addRow("World folders (separated by ;)", worlds)
-        layout.addRow("Players YAML folder", players)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        layout.addRow(buttons)
+        dialog = SettingsDialog(self, self.settings.worlds_dirs, self.settings.players_dir)
         if dialog.exec():
-            self.settings.worlds_dirs = [value.strip() for value in worlds.text().split(";") if value.strip()]
-            self.settings.players_dir = players.text().strip()
+            self.settings.worlds_dirs = dialog.worlds_dirs()
+            self.settings.players_dir = dialog.players_dir()
             settings.save(self.settings_path, self.settings)
             self.bot_host.stop()
             self.host.stop()

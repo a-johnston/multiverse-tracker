@@ -5,7 +5,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
-    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -23,6 +22,7 @@ from multiverse_tracker.session import protocol as p
 from multiverse_tracker.ui.command_line import CommandLine
 from multiverse_tracker.ui.models import ModelIndex, Row, RowsModel, table
 from multiverse_tracker.ui.session_host import ProcessHost
+from multiverse_tracker.ui.settings_dialog import choose_folder
 
 
 class SlotsModel(RowsModel):
@@ -160,7 +160,7 @@ class BotPane(QWidget):
         self.update_bound()
 
     def browse(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "Players YAML folder", self.players_dir.text())
+        path = choose_folder(self, "Players YAML folder", self.players_dir.text())
         if path:
             self.players_dir.setText(path)
 
