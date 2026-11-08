@@ -22,10 +22,11 @@ def test_refresh_keeps_scroll_selection_and_groups(qtbot):
     pane.show()
     pane.apply(snapshot())
     pane.view.selectRow(250)
+    selected_id = pane.model.rows[250]["id"]
     pane.view.verticalScrollBar().setValue(200)
     pane.apply(snapshot(499))
     assert pane.view.verticalScrollBar().value() == 200
-    assert pane.model.rows[pane.view.currentIndex().row()]["id"] == 250
+    assert pane.model.rows[pane.view.currentIndex().row()]["id"] == selected_id
     msg = snapshot(0)
     msg.entries.extend(
         [
@@ -71,8 +72,84 @@ def test_hint_edit_emits_real_ids(qtbot):
         )
     )
     with qtbot.waitSignal(pane.status_changed) as signal:
-        pane.model.setData(pane.model.index(0, 5), 30, Qt.ItemDataRole.EditRole)
+        pane.model.setData(pane.model.index(0, 2), 30, Qt.ItemDataRole.EditRole)
     assert signal.args == [2, 123, 30]
+
+
+def test_tiebreak_follows_visual_order(qtbot):
+    from multiverse_tracker.ui.models import RowsModel, table
+
+    model = RowsModel([("a", "A"), ("b", "B"), ("c", "C")])
+    view = table(model)
+    qtbot.addWidget(view)
+    model.replace([{"a": 1, "b": "Z", "c": "A"}, {"a": 1, "b": "A", "c": "Z"}])
+    model.sort(0)
+    assert model.rows[0]["b"] == "A"
+    view.horizontalHeader().moveSection(2, 1)
+    assert model.rows[0]["c"] == "A"
+    assert view.horizontalHeader().sectionsMovable()
+
+
+def test_descending_only_flips_clicked_column():
+    from multiverse_tracker.ui.models import RowsModel
+
+    model = RowsModel([("a", "A"), ("b", "B")])
+    model.replace([{"a": 1, "b": "Z"}, {"a": 2, "b": "Z"}, {"a": 2, "b": "A"}])
+    model.sort(0, Qt.SortOrder.DescendingOrder)
+    assert [(r["a"], r["b"]) for r in model.rows] == [(2, "A"), (2, "Z"), (1, "Z")]
+
+
+def hint(finder="Bob", item="Lantern", status=0):
+    return {
+        "location": 1,
+        "finding_player": 1,
+        "finder_name": finder,
+        "player_name": "Alice",
+        "item_name": item,
+        "status": status,
+        "found": status == 40,
+        "logic": "In logic",
+        "location_name": "Tower",
+    }
+
+
+def test_priority_sorts_by_meaning(qtbot):
+    pane = HintsPane()
+    qtbot.addWidget(pane)
+    pane.apply(p.Hints([hint(status=s) for s in (0, 10, 20, 30, 40)]))
+    pane.model.sort(2)
+    assert [r["status"] for r in pane.model.rows] == [30, 0, 10, 20, 40]
+
+
+def test_filter_fuzzy_across_columns(qtbot):
+    pane = HintsPane()
+    qtbot.addWidget(pane)
+    pane.apply(p.Hints([hint("Bob", "Lantern"), hint("Zoe", "Key"), hint("Bob", "Book")]))
+    pane.model.sort(5)
+    pane.filter.setText("bob lant")
+    assert [(r["finder_name"], r["item_name"]) for r in pane.model.rows] == [("Bob", "Lantern")]
+    pane.filter.clear()
+    assert [r["item_name"] for r in pane.model.rows] == ["Book", "Key", "Lantern"]
+    pane.filter.setText("unspec")  # display text, not the integer priority value
+    assert len(pane.model.rows) == 3
+
+
+def test_checks_group_rank_order(qtbot):
+    pane = ChecksPane()
+    qtbot.addWidget(pane)
+    pane.apply(
+        p.SnapshotMsg(
+            [
+                {"id": n, "name": name, "group": group, "region": "R"}
+                for n, (name, group) in enumerate([("A", "excluded"), ("B", "hinted"), ("Z", "default")])
+            ],
+            {},
+            "no",
+        )
+    )
+    assert [r["group"] for r in pane.model.rows] == ["default", "hinted", "excluded"]
+    pane.filter.setText("Z")
+    assert [r["name"] for r in pane.model.rows] == ["Z"]
 
 
 def test_console_plaintext_colors_cap_and_position(qtbot):

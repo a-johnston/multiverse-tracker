@@ -87,7 +87,11 @@ class MainWindow(QMainWindow):
         try:
             self.restoreGeometry(base64.b64decode(raw.get("geometry", "")))
             self.restoreState(base64.b64decode(raw.get("state", "")), STATE_VERSION)
-            self.checks.sort_by.setCurrentText(raw.get("checks_sort", "Apworld"))
+            for name, pane in (("checks", self.checks), ("hints", self.hints)):
+                header = pane.view.horizontalHeader()
+                header.restoreState(base64.b64decode(raw.get(name + "_header", "")))
+                pane.model.set_tiebreak([header.logicalIndex(i) for i in range(header.count())])
+                pane.view.sortByColumn(header.sortIndicatorSection(), header.sortIndicatorOrder())
             self.checks.hide_excluded.setChecked(bool(raw.get("hide_excluded", False)))
         except (ValueError, TypeError, AttributeError):
             pass
@@ -169,7 +173,8 @@ class MainWindow(QMainWindow):
             {
                 "geometry": bytes(self.saveGeometry().toBase64().data()).decode(),
                 "state": bytes(self.saveState(STATE_VERSION).toBase64().data()).decode(),
-                "checks_sort": self.checks.sort_by.currentText(),
+                "checks_header": bytes(self.checks.view.horizontalHeader().saveState().toBase64().data()).decode(),
+                "hints_header": bytes(self.hints.view.horizontalHeader().saveState().toBase64().data()).decode(),
                 "hide_excluded": self.checks.hide_excluded.isChecked(),
             },
         )

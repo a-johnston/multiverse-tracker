@@ -1,10 +1,10 @@
 from typing import Any, cast
 
 from PySide6.QtCore import QAbstractItemModel, Qt, Signal
-from PySide6.QtWidgets import QComboBox, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QLineEdit, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget
 
 from multiverse_tracker.session.protocol import Hints
-from multiverse_tracker.ui.models import ModelIndex, RowsModel, refresh, table
+from multiverse_tracker.ui.models import ModelIndex, Row, RowsModel, refresh, table
 
 PRIORITIES = {
     0: "Unspecified",
@@ -20,17 +20,22 @@ class HintModel(RowsModel):
 
     def flags(self, index: ModelIndex) -> Qt.ItemFlag:
         result = super().flags(index)
-        if index.isValid() and index.column() == 5 and not self.rows[index.row()].get("found"):
+        if index.isValid() and index.column() == 2 and not self.rows[index.row()].get("found"):
             result |= Qt.ItemFlag.ItemIsEditable
         return result
 
-    def data(self, index: ModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
-        if index.isValid() and index.column() == 5 and role == Qt.ItemDataRole.DisplayRole:
-            return PRIORITIES.get(self.rows[index.row()].get("status", 0), "Unknown")
-        return super().data(index, role)
+    def display_value(self, row: Row, column: int) -> Any:
+        if column == 2:
+            return PRIORITIES.get(row.get("status", 0), "Unknown")
+        return super().display_value(row, column)
+
+    def sort_value(self, row: Row, column: int) -> Any:
+        if column == 2:
+            return {30: 0, 0: 1, 10: 2, 20: 3, 40: 4}.get(row.get("status", 0), 5)
+        return super().sort_value(row, column)
 
     def setData(self, index: ModelIndex, value: Any, role: int = Qt.ItemDataRole.EditRole) -> bool:
-        if not index.isValid() or index.column() != 5 or value not in PRIORITIES:
+        if not index.isValid() or index.column() != 2 or value not in PRIORITIES:
             return False
         row = self.rows[index.row()]
         if row.get("found"):
@@ -62,19 +67,24 @@ class HintsPane(QWidget):
         super().__init__()
         self.model = HintModel(
             [
-                ("item_name", "Item"),
-                ("player_name", "Recipient"),
-                ("location_name", "Location"),
                 ("finder_name", "Finder"),
-                ("logic", "Logic"),
+                ("player_name", "Recipient"),
                 ("status", "Priority"),
+                ("logic", "Logic"),
+                ("location_name", "Location"),
+                ("item_name", "Item"),
             ]
         )
         self.model.priority_changed.connect(self.status_changed)
         self.view = table(self.model)
         self.view.setSortingEnabled(True)
-        self.view.setItemDelegateForColumn(5, PriorityDelegate(self.view))
+        self.view.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+        self.view.setItemDelegateForColumn(2, PriorityDelegate(self.view))
+        self.filter = QLineEdit()
+        self.filter.setPlaceholderText("Filter")
+        self.filter.textChanged.connect(self.model.set_filter)
         layout = QVBoxLayout(self)
+        layout.addWidget(self.filter)
         layout.addWidget(self.view)
 
     def apply(self, msg: Hints) -> None:

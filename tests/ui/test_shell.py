@@ -49,6 +49,19 @@ def test_tabs_layout_settings_and_close(qtbot, tmp_path):
     assert again.bar.name.text() == "Alice" and again.bar.address.text() == "localhost:1234"
 
 
+def test_column_order_and_sort_persist(qtbot, tmp_path):
+    window = MainWindow(Host(), tmp_path / "s.json")
+    qtbot.addWidget(window)
+    window.hints.view.horizontalHeader().moveSection(5, 1)
+    window.checks.view.sortByColumn(2, Qt.SortOrder.DescendingOrder)
+    window.close()
+    again = MainWindow(Host(), tmp_path / "s.json")
+    qtbot.addWidget(again)
+    assert again.hints.view.horizontalHeader().logicalIndex(1) == 5
+    assert again.checks.model.sort_column == 2
+    assert again.checks.model.sort_order == Qt.SortOrder.DescendingOrder
+
+
 def test_fields_are_sent_verbatim(qtbot):
     bar = ConnectionBar()
     qtbot.addWidget(bar)
