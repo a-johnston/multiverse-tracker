@@ -5,8 +5,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QDockWidget,
-    QInputDialog,
-    QLineEdit,
     QMainWindow,
     QMessageBox,
     QToolBar,
@@ -52,7 +50,6 @@ class MainWindow(QMainWindow):
         self.addToolBar(toolbar)
         self.bar.address.setText(self.settings.last_address)
         self.bar.name.setText(self.settings.last_name)
-        self.password = ""
         self.docks: dict[str, QDockWidget] = {}
         self.view_menu = self.menuBar().addMenu("View")
         self.checks, self.hints, self.console = ChecksPane(), HintsPane(), ConsolePane()
@@ -90,9 +87,7 @@ class MainWindow(QMainWindow):
         host.message.connect(self.on_message)
         host.crashed.connect(self._crashed)
 
-    def _connect(self, address: str, name: str) -> None:
-        # A password from the command line is for that first room, not wherever the bar points next.
-        password, self.password = self.password, ""
+    def _connect(self, address: str, name: str, password: str) -> None:
         self.host.send(p.Connect(address, name, password))
 
     def _remember_players_dir(self, path: str) -> None:
@@ -173,12 +168,6 @@ class MainWindow(QMainWindow):
                 self.bot.address.setText(message.address)
                 self.bot.admin_slot.setText(message.name)
             settings.save(self.settings_path, self.settings)
-        elif isinstance(message, p.PasswordRequired):
-            password, ok = QInputDialog.getText(self, "Room password", "Password:", QLineEdit.EchoMode.Password)
-            if ok:
-                self.host.send(p.SubmitPassword(password))
-            else:
-                self.host.send(p.Disconnect())
         elif isinstance(message, p.UnapprovedVersion):
             answer = QMessageBox.question(
                 self, "Unrecognized Archipelago version",

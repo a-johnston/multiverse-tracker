@@ -3,7 +3,7 @@ import threading
 
 import pytest
 
-from multiverse_tracker.ap.bootstrap import activate, ensure_archipelago
+from multiverse_tracker.ap.bootstrap import APPROVED, activate, ensure_archipelago
 from multiverse_tracker.engine.logic import LogicEngine
 from multiverse_tracker.engine.snapshot import (
     Entry,
@@ -44,8 +44,8 @@ class FakeEngine(LogicEngine):
 
 
 @pytest.fixture
-async def client(ap_home):
-    activate(ensure_archipelago(ap_home), ap_home)
+async def client(ap_home, ap_folder):
+    activate(ensure_archipelago(ap_home, "0.6.8", APPROVED), ap_home, ap_folder)
     from multiverse_tracker.session.client import SessionClient
 
     messages = []

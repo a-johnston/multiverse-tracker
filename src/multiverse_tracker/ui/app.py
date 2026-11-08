@@ -42,7 +42,7 @@ def run(address: str | None = None, name: str | None = None, password: str | Non
         window.bar.address.setText(address)
     if name:
         window.bar.name.setText(name)
-    window.password = password or ""
+    window.bar.password.setText(password or "")
     if not window.ensure_configured():
         window.close()
         return 0

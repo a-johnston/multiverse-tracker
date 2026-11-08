@@ -112,11 +112,6 @@ async def collect(args: argparse.Namespace) -> SnapshotMsg:
                     elif isinstance(message, p.Problem):
                         # A valid protocol message reports an operational failure, not a bad argument type.
                         raise RuntimeError(message.message)  # noqa: TRY004
-                    elif isinstance(message, p.PasswordRequired):
-                        # A password challenge is a valid response, not a bad argument type.
-                        raise RuntimeError(  # noqa: TRY004
-                            "Set MVT_ROOM_PASSWORD for this password-protected room."
-                        )
                     elif isinstance(message, p.Status) and message.state == "disconnected":
                         latest = None
     finally:

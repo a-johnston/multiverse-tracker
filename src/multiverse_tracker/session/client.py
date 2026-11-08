@@ -15,7 +15,6 @@ from typing import Any, ClassVar, cast
 from CommonClient import CommonContext, server_loop
 from NetUtils import HintStatus
 
-from multiverse_tracker.address import normalize
 from multiverse_tracker.ap.logic import LogicService
 from multiverse_tracker.engine.logic import LoadResult, LogicEngine
 from multiverse_tracker.engine.snapshot import ReceivedItem, Snapshot
@@ -64,7 +63,6 @@ class SessionClient(CommonContext):
         self._epoch = 0
         self._loaded = False
         self._slot_name = ""
-        self._password_pending = False
         self._race_known = False
         self._entrance_keys: tuple[str, ...] = ()
         # Captured per generation and accessed only by the logic worker. Some
@@ -108,8 +106,7 @@ class SessionClient(CommonContext):
         self.emit(p.Problem("logic_error", f"Logic update failed: {error}"))
 
     async def connect_to(self, address: str, name: str, password: str) -> None:
-        address = normalize(address)
-        if not name.strip():
+        if not name:
             self.emit(p.Problem("name", "Enter a slot name before connecting."))
             return
         await self.disconnect()
@@ -136,28 +133,20 @@ class SessionClient(CommonContext):
             self.emit(p.Problem("name", "Enter a slot name before connecting."))
             return
         if password_requested and not self.password:
-            self._password_pending = True
-            self.emit(p.PasswordRequired())
+            self.emit(p.Problem("password", "This room needs a password. Enter it and connect again."))
+            self.spawn(self.disconnect())
             return
-        self._password_pending = False
         # The previous connection may have set self.game. Tracker auth must
         # always send the wildcard game so a different slot/game can connect.
         await self.send_connect(game="")
 
-    async def submit_password(self, password: str) -> None:
-        if self._password_pending and self.server is not None:
-            self.password = password
-            await self.server_auth(False)
-
     async def disconnect(self, allow_autoreconnect: bool = False) -> None:
         self._invalidate()
-        self._password_pending = False
         await super().disconnect(allow_autoreconnect)
         self.emit(p.Status("disconnected", "Disconnected"))
 
     async def connection_closed(self) -> None:
         self._invalidate()
-        self._password_pending = False
         await super().connection_closed()
         self.game = ""
         self.emit(
@@ -217,7 +206,7 @@ class SessionClient(CommonContext):
             self.ignored, self.manual = saved.ignored, saved.manual
             self.emit(
                 p.Connected(
-                    normalize(self.server_address),
+                    self.server_address,
                     self._slot_name,
                     self.game,
                     self.slot,
@@ -414,8 +403,6 @@ class SessionClient(CommonContext):
             await self.connect_to(message.address, message.name, message.password)
         elif isinstance(message, p.Disconnect):
             await self.disconnect()
-        elif isinstance(message, p.SubmitPassword):
-            await self.submit_password(message.password)
         elif isinstance(message, p.Input):
             self.processor(message.text)
         elif isinstance(message, p.SetHintStatus):

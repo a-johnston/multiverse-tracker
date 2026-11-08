@@ -1,6 +1,6 @@
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from multiverse_tracker import cli
 from multiverse_tracker.session import protocol as p
@@ -48,28 +48,16 @@ def test_tabs_layout_settings_and_close(qtbot, tmp_path):
     assert again.bar.name.text() == "Alice" and again.bar.address.text() == "localhost:1234"
 
 
-def test_paste_and_connect(qtbot):
+def test_fields_are_sent_verbatim(qtbot):
     bar = ConnectionBar()
     qtbot.addWidget(bar)
-    bar.address.setText("archipelago.gg:1234")
-    bar.address.setSelection(15, 4)
-    QApplication.clipboard().setText("archipelago.gg:57814")
-    bar.address.paste()
-    assert bar.address.text() == "archipelago.gg:57814"
-    bar.name.setText("Alice")
+    bar.address.setText(" Archipelago.gg:38281 ")
+    bar.name.setText("Alice ")
+    bar.password.setText("p@ss")
     with qtbot.waitSignal(bar.connect_requested) as signal:
         bar.address.returnPressed.emit()
-    assert signal.args == ["archipelago.gg:57814", "Alice"]
-    bar.address.setText("abc")
-    bar.connect_clicked()
-    assert bar.error.text()
-
-
-def test_single_character_not_normalized(qtbot):
-    bar = ConnectionBar()
-    qtbot.addWidget(bar)
-    qtbot.keyClicks(bar.address, "5")
-    assert bar.address.text() == "5"
+    assert signal.args == [" Archipelago.gg:38281 ", "Alice ", "p@ss"]
+    assert bar.password.echoMode() == bar.password.EchoMode.Password
 
 
 def test_enter_does_not_disconnect_a_connected_session(qtbot):
@@ -111,36 +99,25 @@ def test_theme_keeps_every_palette_color_readable(qtbot):
         app.setPalette(previous)
 
 
-def test_password_required_prompts_and_submits(qtbot, tmp_path, monkeypatch):
-    host = Host()
-    window = MainWindow(host, tmp_path / "s.json", bot_host=Host())
-    qtbot.addWidget(window)
-    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("room-pass", True))
-    host.message.emit(p.PasswordRequired())
-    assert host.sent[-1] == p.SubmitPassword("room-pass")
-    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", False))
-    host.message.emit(p.PasswordRequired())
-    assert host.sent[-1] == p.Disconnect()
-
-
 def test_cli_url_fills_name_password_and_address(monkeypatch):
     calls = []
     monkeypatch.setattr("multiverse_tracker.ui.app.run", lambda *args: calls.append(args) or 0)
     assert cli.main(["archipelago://Riley%20S:pw@archipelago.gg:57814"]) == 0
     assert calls[-1] == ("archipelago.gg:57814", "Riley S", "pw")
-    assert cli.main(["57814", "--name", "Bob"]) == 0
-    assert calls[-1] == ("archipelago.gg:57814", "Bob", None)
+    assert cli.main(["host:1234", "--name", "Bob"]) == 0
+    assert calls[-1] == ("host:1234", "Bob", None)
+    assert cli.main([" Archipelago.gg:38281 "]) == 0
+    assert calls[-1] == (" Archipelago.gg:38281 ", None, None)
 
 
-def test_command_line_password_is_not_sent_to_later_connections(qtbot, tmp_path):
+def test_connection_password_is_not_saved(qtbot, tmp_path):
     host = Host()
     window = MainWindow(host, tmp_path / "s.json", bot_host=Host())
     qtbot.addWidget(window)
-    window.password = "room-pass"
-    window.bar.connect_requested.emit("first.example:1", "Alice")
+    window.bar.connect_requested.emit("first.example:1", "Alice", "room-pass")
     assert host.sent[-1] == p.Connect("first.example:1", "Alice", "room-pass")
-    window.bar.connect_requested.emit("other.example:2", "Alice")
-    assert host.sent[-1] == p.Connect("other.example:2", "Alice", "")
+    host.message.emit(p.Connected("first.example:1", "Alice", "Game", 1, 0, "seed"))
+    assert "room-pass" not in window.settings_path.read_text()
 
 
 def test_settings_dialog_validates_folder(qtbot, monkeypatch, tmp_path):

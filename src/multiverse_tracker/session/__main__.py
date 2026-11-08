@@ -124,7 +124,7 @@ async def serve(reader: TextIO, writer: TextIO, players_dir: Path | None) -> int
                 break
             try:
                 message = p.Message.from_json(line)
-                if isinstance(message, (p.Connect, p.SubmitPassword)) and message.password:
+                if isinstance(message, p.Connect) and message.password:
                     secrets.add(message.password)
                 elif isinstance(message, p.Input):
                     match = re.match(

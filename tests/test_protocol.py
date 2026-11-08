@@ -12,11 +12,9 @@ MESSAGES = [
     p.Input("!players"),
     p.SetHintStatus(2, 123, 30),
     p.Ignore(123),
-    p.SubmitPassword("secret"),
     p.Shutdown(),
     p.Status("connected", "Ready"),
     p.Connected("localhost:1234", "Alice", "Game", 1, 0, "seed"),
-    p.PasswordRequired(),
     p.SnapshotMsg(
         [{"id": 1, "name": "Hi", "region": "R", "group": "default"}],
         {"in_logic": 1},
@@ -60,7 +58,6 @@ def test_invalid_message_is_friendly(line):
 
 def test_passwords_not_in_repr():
     assert "secret" not in repr(p.Connect("host:1234", "Alice", "secret"))
-    assert "secret" not in repr(p.SubmitPassword("secret"))
 
 
 def test_world_print_and_fd_write_cannot_corrupt_pipe():

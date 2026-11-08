@@ -61,13 +61,16 @@ async def test_missing_logic_keeps_console_working(session_factory, local_server
     await session.expect(p.Printed, predicate=lambda m: "/received" in str(m.parts))
 
 
-async def test_password_prompt_and_retry(session, server_factory):
+async def test_password_required_without_password(session, server_factory):
     server = server_factory(password="room-secret")
     await session.send(p.Connect(server.address, "Alice", ""))
-    await session.expect(p.PasswordRequired)
-    await session.send(p.SubmitPassword("wrong-secret"))
-    await session.expect(p.PasswordRequired)
-    await session.send(p.SubmitPassword("room-secret"))
+    problem = await session.expect(p.Problem, predicate=lambda m: m.kind == "password")
+    assert problem.message == "This room needs a password. Enter it and connect again."
+    await session.expect_status("disconnected")
+    await session.send(p.Connect(server.address, "Alice", "wrong-secret"))
+    await session.expect(p.Problem, predicate=lambda m: m.kind == "password")
+    await session.expect_status("disconnected")
+    await session.send(p.Connect(server.address, "Alice", "room-secret"))
     await session.expect(p.Connected)
     await session.expect(p.SnapshotMsg)
     assert "room-secret" not in str(session.history) + b"".join(session.errors).decode(errors="replace")
@@ -81,18 +84,6 @@ async def test_disconnect_does_not_reconnect(session, local_server):
     await session.expect_status("disconnected")
     with pytest.raises(TimeoutError):
         await session.expect(p.Connected, timeout=6)
-
-
-async def test_disconnect_while_password_prompt_is_pending(session, server_factory):
-    server = server_factory(password="room-secret")
-    await session.send(p.Connect(server.address, "Alice", ""))
-    await session.expect(p.PasswordRequired)
-    await session.send(p.Disconnect())
-    await session.expect_status("disconnected", timeout=3)
-    # A cancelled prompt must not consume the next connection's password.
-    await session.send(p.Connect(server.address, "Alice", "room-secret"))
-    await session.expect(p.Connected)
-    await session.expect(p.SnapshotMsg)
 
 
 async def test_exit_command_does_not_wait_for_stdin_to_close(session):

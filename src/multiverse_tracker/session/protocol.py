@@ -69,7 +69,7 @@ class Message:
                 raise ValueError
             return message_type(**data)
         except (ValueError, TypeError, KeyError) as exc:
-            # Never include the raw line: Connect/SubmitPassword carry secrets.
+            # Never include the raw line: Connect/Input carry secrets.
             raise ProtocolError("Invalid session message") from exc
 
 
@@ -103,11 +103,6 @@ class Ignore(Message):
 
 
 @dataclass(frozen=True)
-class SubmitPassword(Message):
-    password: str = field(repr=False)
-
-
-@dataclass(frozen=True)
 class Shutdown(Message):
     pass
 
@@ -126,11 +121,6 @@ class Connected(Message):
     slot: int
     team: int
     seed: str
-
-
-@dataclass(frozen=True)
-class PasswordRequired(Message):
-    pass
 
 
 @dataclass(frozen=True)
