@@ -128,13 +128,18 @@ class PlayersMonitor:
         self.pending.setdefault(slot, set()).difference_update(seen)
         self.dirty = True
 
+    def _race_blocked(self) -> bool:
+        if not self.client.stored_data.get("_read_race_mode"):
+            return False
+        self.rows.clear()
+        self.status = "Logic tracking is disabled during Race Mode."
+        self._emit()
+        return True
+
     async def update(self) -> None:
         if not self.room or not self.dirty or not self.client._race_known or self.client.team is None:
             return
-        if self.client.stored_data.get("_read_race_mode"):
-            self.rows.clear()
-            self.status = "Logic tracking is disabled during Race Mode."
-            self._emit()
+        if self._race_blocked():
             return
         self.dirty = False
         generation = self._generation
@@ -157,7 +162,7 @@ class PlayersMonitor:
                         if result.problem is not None:
                             continue
                     metadata = await self.logic.player_metadata(name, assigned)
-                    if generation != self._generation:
+                    if generation != self._generation or self._race_blocked():
                         return
                     self.metadata[slot] = metadata
                 meta = self.metadata[slot]
@@ -174,7 +179,7 @@ class PlayersMonitor:
                     {},
                     count_excluded=False,
                 )
-                if generation != self._generation:
+                if generation != self._generation or self._race_blocked():
                     return
                 in_logic = sum(entry.group in {"default", "hinted"} for entry in snap.entries)
                 glitched = sum(entry.group in {"glitched", "hinted_glitched"} for entry in snap.entries)
@@ -215,7 +220,7 @@ class PlayersMonitor:
             ranked = await self.logic.rank(
                 slot_name, list(progress.received), set(self.metadata[slot]["locations"] - progress.checked), open_items
             )
-            if generation != self._generation or not self.client.admin:
+            if generation != self._generation or not self.client.admin or self._race_blocked():
                 return None
             best = next((item for item in ranked if item.unlock > 0), None)
             if best is None:

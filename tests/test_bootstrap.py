@@ -79,6 +79,28 @@ def test_worlds_load_from_archipelago_folder(activated):
     assert "MVT Test World" in AutoWorldRegister.world_types
 
 
+def test_activate_without_host_and_persistence_leave_user_folder_untouched(ap_home, tmp_path):
+    user, data = tmp_path / "user", tmp_path / "tracker"
+    user.mkdir()
+    data.mkdir()
+    (user / "manifest.json").write_text('{"version": [0, 6, 8]}')
+    before = {p.name: p.read_bytes() for p in user.iterdir()}
+    code = """
+import sys
+from pathlib import Path
+from multiverse_tracker.ap.bootstrap import activate
+activate(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
+import settings, Utils
+assert settings.get_settings().generator
+Utils.persistent_store("client", "last_server_address", "host:1234")
+assert Utils.persistent_load()["client"]["last_server_address"] == "host:1234"
+"""
+    subprocess.run(
+        [sys.executable, "-c", code, str(ap_home / "archipelago-0.6.8"), str(data), str(user)], check=True, capture_output=True
+    )
+    assert {p.name: p.read_bytes() for p in user.iterdir() if p.is_file()} == before
+
+
 def test_user_folder_untouched(activated, ap_folder):
     from multiverse_tracker.engine.logic import LogicEngine
 

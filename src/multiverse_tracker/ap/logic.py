@@ -35,6 +35,9 @@ class LogicService:
     async def assign(self, name: str, yaml_name: str) -> None:
         await self._runner.run(self._engine.assign, name, yaml_name)
 
+    async def restore_assignments(self, assignments: dict[str, str]) -> dict[str, str]:
+        return await self._runner.run(self._engine.restore_assignments, assignments)
+
     async def rank(self, name: str, items: list[ReceivedItem], missing: set[int], open_items: set[int]):
         from multiverse_tracker.engine.ranking import rank
 

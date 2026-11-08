@@ -27,7 +27,7 @@ Leave **Players folder** blank to use `<Archipelago folder>/Players`, or choose 
 
 The matching Archipelago source is downloaded into the tracker's data directory, so initial setup needs network access. Unknown releases require explicit approval of their SHA-256 before extraction or execution. Set `MULTIVERSE_TRACKER_HOME` to change the tracker data directory.
 
-**Paste a room URL**, enter your slot name and optional room password, and connect. A sleeping room is woken and its connection port resolved automatically. A plain `host:port` also works, but has no Players progress view. All three fields are used exactly as typed: no bare-port expansion, trimming or auto-correction. Only the last address and name are saved, never passwords.
+**Paste a room URL**, enter your slot name and optional room password, and connect. A sleeping room is woken and its connection port resolved automatically. A plain `host:port` also works, but has no Players progress view. All three fields are used exactly as typed: no bare-port expansion, trimming or auto-correction. Only the last address and name are saved, never passwords. In the UI, addresses containing embedded credentials are refused; use the separate fields. The CLI still accepts `archipelago://` links and separates their credentials before launching the UI.
 
 ### Panes
 

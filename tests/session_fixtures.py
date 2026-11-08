@@ -8,6 +8,8 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -28,11 +30,13 @@ async def recv_text(socket) -> str:
 
 
 class SessionProcess:
-    def __init__(self, process, stderr_task, errors):
+    def __init__(self, process, stderr_task, errors, folder, folder_snapshot):
         self.process = process
         self.stderr_task = stderr_task
         self.errors = errors
         self.history = []
+        self.folder = folder
+        self.folder_snapshot = folder_snapshot
 
     async def send(self, message):
         self.process.stdin.write((message.to_json() + "\n").encode())
@@ -106,6 +110,9 @@ async def session_factory(ap_home, tmp_path):
             from ap_helpers import pack_world
 
             (folder / "worlds" / "mvt_testworld.apworld").write_bytes(pack_world(source / "mvt_testworld"))
+        folder_snapshot = {
+            str(p.relative_to(folder)): (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None) for p in folder.rglob("*")
+        }
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",
@@ -126,7 +133,7 @@ async def session_factory(ap_home, tmp_path):
             while data := await stderr.read(65536):
                 errors.append(data)
 
-        session = SessionProcess(process, asyncio.create_task(drain()), errors)
+        session = SessionProcess(process, asyncio.create_task(drain()), errors, folder, folder_snapshot)
         sessions.append(session)
         return session
 
@@ -135,9 +142,25 @@ async def session_factory(ap_home, tmp_path):
         await session.close()
 
 
+class WebHostServer(ThreadingHTTPServer):
+    room_state: SimpleNamespace
+
+
 @pytest.fixture
-def webhost_server(local_server):
+def webhost_server_factory(local_server):
     """Recorded-shape WebHost data, pointing room resolution at the real websocket server."""
+
+    servers = []
+
+    def make(ports=None):
+        state = SimpleNamespace(ports=ports or [local_server.port], requests=0)
+        server = WebHostServer(("127.0.0.1", 0), Handler)
+        server.room_state = state
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        servers.append((server, thread))
+        state.url = f"http://127.0.0.1:{server.server_port}/room/test-room"
+        return state
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args):
@@ -147,8 +170,11 @@ def webhost_server(local_server):
             if self.path.startswith("/room/"):
                 raw = {}
             elif self.path.startswith("/api/room_status/"):
+                state = cast(WebHostServer, self.server).room_state
+                port = state.ports[min(state.requests, len(state.ports) - 1)]
+                state.requests += 1
                 raw = {
-                    "last_port": local_server.port,
+                    "last_port": port,
                     "tracker": "test-tracker",
                     "players": [["Alice", "MVT Test World"], ["Bob", "MVT Test World"]],
                 }
@@ -166,13 +192,16 @@ def webhost_server(local_server):
             self.end_headers()
             self.wfile.write(body)
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    yield f"http://127.0.0.1:{server.server_port}/room/test-room"
-    server.shutdown()
-    server.server_close()
-    thread.join()
+    yield make
+    for server, thread in servers:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+@pytest.fixture
+def webhost_server(webhost_server_factory):
+    return webhost_server_factory().url
 
 
 @pytest.fixture

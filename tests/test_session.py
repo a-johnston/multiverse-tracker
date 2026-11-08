@@ -182,6 +182,54 @@ async def test_embedded_admin_password_and_hint_priority(session, local_server):
     assert "testpass" not in str(session.history) + b"".join(session.errors).decode(errors="replace")
 
 
+async def test_user_folder_untouched_during_full_connection(session, local_server):
+    await connect(session, local_server)
+    await session.expect(p.SnapshotMsg)
+    await session.send(p.Disconnect())
+    await session.expect_status("disconnected")
+    after = {
+        str(path.relative_to(session.folder)): (path.stat().st_mtime_ns, path.read_bytes() if path.is_file() else None)
+        for path in session.folder.rglob("*")
+    }
+    assert after == session.folder_snapshot
+
+
+async def test_credential_address_is_rejected_without_logging_password(session, local_server):
+    address = "archipelago://Alice:room-secret@" + local_server.address
+    await session.send(p.Connect(address, "Alice", ""))
+    problem = await session.expect(p.Problem, predicate=lambda m: m.kind == "address")
+    assert "separate" in problem.message
+    assert "room-secret" not in str(session.history) + b"".join(session.errors).decode(errors="replace")
+    await connect(session, local_server)
+    await session.expect(p.SnapshotMsg)
+
+
+async def test_room_re_resolves_stale_positive_port(session, local_server, webhost_server_factory):
+    import socket
+
+    with socket.socket() as socket_:
+        socket_.bind(("127.0.0.1", 0))
+        stale_port = socket_.getsockname()[1]
+    web = webhost_server_factory([stale_port, local_server.port])
+    await session.send(p.Connect(web.url, "Alice", ""))
+    await session.expect(p.Connected, timeout=15)
+    assert web.requests >= 2
+    await session.expect(p.SnapshotMsg)
+
+
+async def test_room_re_resolves_after_server_port_changes(session, local_server, server_factory, webhost_server_factory):
+    replacement = server_factory()
+    web = webhost_server_factory([local_server.port, replacement.port])
+    await session.send(p.Connect(web.url, "Alice", ""))
+    await session.expect(p.Connected)
+    await session.expect(p.SnapshotMsg)
+    await asyncio.to_thread(local_server.stop)
+    await session.expect_status("disconnected")
+    await session.expect(p.Connected, timeout=20)
+    assert web.requests >= 2
+    await session.expect(p.SnapshotMsg)
+
+
 async def test_room_url_players_and_manual_admin_hint(session, webhost_server):
     await session.send(p.Connect(webhost_server, "Alice", ""))
     connected = await session.expect(p.Connected)

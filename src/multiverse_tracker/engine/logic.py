@@ -194,6 +194,13 @@ class LogicEngine:
         else:
             self._assignments[slot_name] = yaml_name
 
+    def restore_assignments(self, assignments: dict[str, str]) -> dict[str, str]:
+        """Replace seed-scoped assignments; return unavailable YAML mappings without raising."""
+        names = set(self.yaml_names())
+        invalid = {slot: name for slot, name in assignments.items() if name not in names}
+        self._assignments = {slot: name for slot, name in assignments.items() if name in names and slot != name}
+        return invalid
+
     def location_ids(self, slot_name: str) -> frozenset[int]:
         slot = self._slot(slot_name)
         return frozenset(loc.address for loc in slot.multiworld.get_locations(slot.player) if isinstance(loc.address, int))

@@ -12,7 +12,7 @@ import tempfile
 import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 if TYPE_CHECKING:
     from multiverse_tracker.engine.logic import LogicEngine
@@ -29,6 +29,18 @@ class _CachedPath(Protocol):
 
 class _APSettings(Protocol):
     skip_autosave: bool
+
+
+class _APPaths(Protocol):
+    user_path: Callable[..., str]
+
+
+class _SettingsGetter(Protocol):
+    _cache: Any
+
+
+class _PersistentLoad(Protocol):
+    storage: dict
 
 
 class BootstrapError(Exception):
@@ -107,8 +119,29 @@ def activate(ap: Path, data: Path, archipelago_dir: Path) -> None:
 
     cast(_APSettings, settings).skip_autosave = True
     cast(_CachedPath, Utils.local_path).cached_path = str(ap)
-    cast(_CachedPath, Utils.user_path).cached_path = str(archipelago_dir)
     cast(_CachedPath, Utils.home_path).cached_path = str(data)
+    cast(_CachedPath, Utils.cache_path).cached_path = str(data / "cache")
+    data.mkdir(parents=True, exist_ok=True)
+
+    def user_path(*path: str) -> str:
+        # CommonClient explicitly persists addresses and name groups. Keep those
+        # writes in tracker data, while AP still reads worlds/settings from the install.
+        root = data if path and path[0] == "_persistent_storage.yaml" else archipelago_dir
+        return str(root.joinpath(*path))
+
+    cast(_APPaths, Utils).user_path = user_path
+    cast(_CachedPath, Utils.user_path).cached_path = str(archipelago_dir)
+    cast(_PersistentLoad, Utils.persistent_load).storage = {}
+
+    # get_settings() explicitly creates host.yaml when missing, even with autosave
+    # disabled. Seed its cache first and read existing settings without that fallback.
+    getter = cast(_SettingsGetter, settings.get_settings)
+    getter._cache = settings.Settings(None)
+    for filename in ("options.yaml", "host.yaml"):
+        path = archipelago_dir / filename
+        if path.is_file():
+            getter._cache = settings.Settings(str(path))
+            break
 
 
 def bootstrap_engine(players_dir: Path | None = None) -> LogicEngine:

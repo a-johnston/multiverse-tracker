@@ -14,12 +14,15 @@ prompt. Existing managed source directories are reused.
 Activation points AP's `local_path` at managed source, `user_path` at the user's
 Archipelago data folder, and `home_path` at tracker data. AP itself loads custom
 `.apworld` files from `<Archipelago folder>/worlds`, just as that release does.
-Nothing is copied back. Host-settings autosave is disabled; the tracker must
-never change the user's `host.yaml`.
+Nothing is copied back. Settings are initialized without AP's create-on-missing
+fallback; host-settings autosave is disabled. AP persistence and caches are routed
+to tracker data, so neither connecting nor loading settings changes user files.
 
 `session/client.py` owns the only server connection, console, live hints,
 client-status subscriptions, and personal tracking state. A room URL is resolved
 by `webhost.py`, which wakes the room page and retries its status API for a port.
+Stale startup ports trigger bounded re-resolution, and lost URL connections resolve
+the room again before reconnecting.
 `session/players.py` polls WebHost progress every 65 seconds, fetches totals once,
 and retains the last rows with a status message during API failures.
 

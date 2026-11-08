@@ -11,6 +11,7 @@ import copy
 from collections.abc import Callable, Coroutine
 from dataclasses import asdict
 from typing import Any, ClassVar, cast
+from urllib.parse import urlsplit
 
 from CommonClient import CommonContext, server_loop
 from NetUtils import HintStatus
@@ -28,6 +29,7 @@ from multiverse_tracker.webhost import RoomRef, WebHostError, parse_room_url, re
 
 # Upstream doubles the delay forever. A room can sleep for days, and it must not take as long again to notice it woke.
 MAX_RECONNECT_SECONDS = 300
+ROOM_START_ATTEMPTS = 10
 
 # Server commands are not in CommonClient's command registry.
 SERVER_COMMANDS = (
@@ -80,6 +82,8 @@ class SessionClient(CommonContext):
         self.assignments: dict[str, str] = {}
         self.admin = False
         self._room: RoomRef | None = None
+        self._room_attempts = 0
+        self._room_ever_connected = False
         self._tracker = ""
         self._input_address = ""
         self._input_name = ""
@@ -93,6 +97,9 @@ class SessionClient(CommonContext):
 
     @property
     def current_reconnect_delay(self) -> int:
+        # Cold rooms can briefly advertise yesterday's nonzero port.
+        if self._room and not self._room_ever_connected:
+            return 1
         return self._reconnect_delay
 
     @current_reconnect_delay.setter
@@ -118,10 +125,22 @@ class SessionClient(CommonContext):
         if not name:
             self.emit(p.Problem("name", "Enter a slot name before connecting."))
             return
+        try:
+            parsed = urlsplit(address if "://" in address else "ws://" + address)
+            if parsed.username is not None or parsed.password is not None:
+                self.emit(
+                    p.Problem("address", "Use the separate Slot name and Room password fields, not credentials in the address.")
+                )
+                return
+        except ValueError:
+            self.emit(p.Problem("address", "Invalid address. Check the address or room URL."))
+            return
         await self.disconnect()
         self.reset_session_state()
         self._input_address, self._input_name = address, name
         self._room = parse_room_url(address)
+        self._room_attempts = 0
+        self._room_ever_connected = False
         self._tracker = ""
         epoch = self._epoch
         if self._room:
@@ -173,6 +192,26 @@ class SessionClient(CommonContext):
         self._invalidate()
         await super().connection_closed()
         self.game = ""
+        room_ref, epoch = self._room, self._epoch
+        if room_ref and not self.disconnected_intentionally:
+            self._room_attempts += 1
+            error = None
+            if not self._room_ever_connected and self._room_attempts >= ROOM_START_ATTEMPTS:
+                error = "The room didn't start; try again in a minute."
+            else:
+                try:
+                    room = await asyncio.to_thread(resolve_room, room_ref)
+                    if epoch != self._epoch:
+                        return
+                    self.server_address, self._tracker = room.address, room.tracker
+                except WebHostError as exc:
+                    error = str(exc)
+            if epoch != self._epoch:
+                return
+            if error and not self._room_ever_connected:
+                self.disconnected_intentionally = True
+                self.emit(p.Status("error", error))
+                return
         self.emit(
             p.Status(
                 "disconnected",
@@ -239,6 +278,8 @@ class SessionClient(CommonContext):
             assert self.slot is not None and self.team is not None
             assert self.server_address is not None and self.server_seed_name is not None
             self._invalidate()
+            self._room_attempts = 0
+            self._room_ever_connected = True
             self.game = self.slot_info[self.slot].game
             self._slot_name = self.slot_info[self.slot].name
             self._last_names = None
@@ -256,7 +297,6 @@ class SessionClient(CommonContext):
             )
             self.emit(p.Status("connected", f"Connected as {self._slot_name} ({self.game})"))
             self.set_notify("_read_race_mode")
-            self.players.start(self._room)
             self._send_names()
             self.spawn(
                 self._load(
@@ -314,9 +354,22 @@ class SessionClient(CommonContext):
         locations: set[int],
         slot: int,
         team: int,
+        *,
+        start_monitor: bool = True,
     ) -> None:
-        for assigned_slot, yaml_name in self.assignments.items():
-            await self.logic.assign(assigned_slot, yaml_name)
+        invalid = await self.logic.restore_assignments(dict(self.assignments))
+        if epoch != self._epoch or self.slot is None:
+            return
+        for assigned_slot, yaml_name in invalid.items():
+            self.assignments.pop(assigned_slot, None)
+            self.emit(
+                p.Problem(
+                    "assignment",
+                    f"YAML {yaml_name} assigned to {assigned_slot} is unavailable; using a matching YAML when present.",
+                )
+            )
+        if start_monitor:
+            self.players.start(self._room)
         result, keys = await self.logic.load(name, game, slot_data, locations, slot, team)
         if epoch != self._epoch or self.slot is None:
             return
@@ -350,6 +403,7 @@ class SessionClient(CommonContext):
                 set(self.server_locations),
                 self.slot,
                 self.team,
+                start_monitor=False,
             )
 
     def _counts(self) -> dict[str, int]:

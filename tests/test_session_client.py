@@ -65,6 +65,52 @@ async def client(ap_home, ap_folder):
     await runner.close()
 
 
+@pytest.fixture
+async def real_client(engine):
+    from multiverse_tracker.session.client import SessionClient
+
+    messages = []
+    runner = LogicRunner()
+    ctx = SessionClient(engine, messages.append, runner)
+    ctx.slot, ctx.team, ctx.game, ctx._slot_name = 1, 0, "MVT Test World", "Alice"
+    yield ctx, engine, messages
+    await ctx.shutdown()
+    await runner.close()
+
+
+async def test_stale_room_startup_gives_up_readably(client):
+    from multiverse_tracker.session.client import ROOM_START_ATTEMPTS
+    from multiverse_tracker.webhost import RoomRef
+
+    ctx, _, messages = client
+    ctx._room = RoomRef("https://example.invalid", "room")
+    ctx._room_attempts = ROOM_START_ATTEMPTS - 1
+    ctx.disconnected_intentionally = False
+    await ctx.connection_closed()
+    assert ctx.disconnected_intentionally
+    assert messages[-1] == p.Status("error", "The room didn't start; try again in a minute.")
+
+
+async def test_assignment_restoration_replaces_previous_seed(real_client):
+    ctx, engine, _ = real_client
+    original = engine.world("Alice")
+    engine.assign("Alice", "Bob")
+    engine.load_slot("Alice", "MVT Test World", {}, None)
+    assert engine.world("Alice") is not original
+    ctx.assignments = {}  # A different seed has no saved mapping.
+    await ctx._load(ctx._epoch, "Alice", "MVT Test World", {}, engine.location_ids("Alice"), 1, 0)
+    assert ctx._loaded and engine.world("Alice") is original
+
+
+async def test_obsolete_assignment_does_not_block_other_slots(real_client):
+    ctx, engine, messages = real_client
+    ctx.assignments = {"Bob": "Removed YAML"}
+    await ctx._load(ctx._epoch, "Alice", "MVT Test World", {}, engine.location_ids("Alice"), 1, 0)
+    assert ctx._loaded
+    assert any(isinstance(m, p.Problem) and m.kind == "assignment" for m in messages)
+    assert ctx.assignments == {}
+
+
 async def test_race_mode_and_unknown_race_mode_do_not_evaluate(client):
     ctx, engine, messages = client
     ctx._race_known = False

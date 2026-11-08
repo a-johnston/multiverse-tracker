@@ -193,6 +193,47 @@ async def test_assign_persists_and_reloads(monitor):
     assert latest(client).rows[1]["assigned"] == "Alice"
 
 
+async def test_race_enabled_during_evaluation_discards_players(monitor):
+    instance, client, logic = monitor
+    started, release = asyncio.Event(), asyncio.Event()
+    original = logic.evaluate
+
+    async def evaluate(*args, **kwargs):
+        started.set()
+        await release.wait()
+        return await original(*args, **kwargs)
+
+    logic.evaluate = evaluate
+    client.messages.clear()
+    instance.dirty = True
+    task = asyncio.create_task(instance.update())
+    await started.wait()
+    client.stored_data["_read_race_mode"] = True
+    release.set()
+    await task
+    assert not any(m.rows for m in client.messages if isinstance(m, p.Players))
+    assert not instance.rows
+
+
+async def test_race_enabled_during_ranking_sends_nothing(monitor):
+    instance, client, logic = monitor
+    started, release = asyncio.Event(), asyncio.Event()
+    original = logic.rank
+
+    async def rank(*args):
+        started.set()
+        await release.wait()
+        return await original(*args)
+
+    logic.rank = rank
+    task = asyncio.create_task(instance.hint_next_best("Alice"))
+    await started.wait()
+    client.stored_data["_read_race_mode"] = True
+    release.set()
+    assert await task is None
+    assert not any(m["cmd"] == "Say" for m in client.sent)
+
+
 async def test_non_admin_cannot_hint(monitor):
     instance, client, _ = monitor
     client.admin = False
