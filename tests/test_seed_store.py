@@ -10,6 +10,14 @@ def test_seed_store_keys_by_seed_team_slot(tmp_path):
     assert SeedStore(store.path).load("a/../b", 0, 1).ignored == {123}
 
 
+def test_assignments_persist_per_seed(tmp_path):
+    store = SeedStore(tmp_path / "s.json")
+    store.save("seed", 0, 1, SeedData(assignments={"Bob": "Alice"}))
+    assert SeedStore(store.path).load("seed", 0, 1).assignments == {"Bob": "Alice"}
+    assert store.load("seed", 0, 2).assignments == {"Bob": "Alice"}
+    assert store.load("other", 0, 1).assignments == {}
+
+
 def test_corrupt_store_is_friendly(tmp_path):
     path = tmp_path / "s.json"
     path.write_text("{bad")

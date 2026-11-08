@@ -203,6 +203,17 @@ async def test_logic_failure_becomes_problem_and_does_not_drop_network(client):
         await runner.close()
 
 
+async def test_admin_detection(client):
+    ctx, _, messages = client
+    ctx.on_print_json({"data": [{"text": "Login successful. You can now issue server side commands."}]})
+    assert p.AdminState(True) in messages and ctx.admin
+    ctx.on_print({"text": "You must first login using !admin login [password]"})
+    assert messages[-2] == p.AdminState(False) and not ctx.admin
+    ctx.on_print({"text": "Login successful."})
+    await ctx.disconnect()
+    assert not ctx.admin and p.AdminState(False) in messages[-3:]
+
+
 async def test_print_json_resolves_ids_preserves_color_without_mutating_packet(client):
     ctx, _, messages = client
     from NetUtils import NetworkSlot, SlotType

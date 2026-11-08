@@ -21,7 +21,9 @@ from multiverse_tracker.engine.snapshot import ReceivedItem, Snapshot
 from multiverse_tracker.paths import data_dir
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.commands import TrackerCommands
+from multiverse_tracker.session.players import PlayersMonitor
 from multiverse_tracker.session.runner import LogicRunner
+from multiverse_tracker.webhost import RoomRef, WebHostError, parse_room_url, resolve_room
 from multiverse_tracker.session.seed_store import SeedData, SeedStore
 
 # Upstream doubles the delay forever. A room can sleep for days, and it must not take as long again to notice it woke.
@@ -75,12 +77,19 @@ class SessionClient(CommonContext):
         self.seed_store = SeedStore(data_dir() / "seeds.json")
         self.ignored: set[int] = set()
         self.manual: list[str] = []
+        self.assignments: dict[str, str] = {}
+        self.admin = False
+        self._room: RoomRef | None = None
+        self._tracker = ""
+        self._input_address = ""
+        self._input_name = ""
         self._reconnect_delay = self.starting_reconnect_delay
         # Upstream's keep_alive stays on. Pings are off, so its Bounce is the only way to notice a silently dropped
         # connection. A Bounce doesn't save, and saves are what count as room activity, so it can't keep a room awake.
         super().__init__()
         self.tags.update(self.extra_tags)
         self.processor = TrackerCommands(self)
+        self.players = PlayersMonitor(self, self.logic)
 
     @property
     def current_reconnect_delay(self) -> int:
@@ -111,6 +120,21 @@ class SessionClient(CommonContext):
             return
         await self.disconnect()
         self.reset_session_state()
+        self._input_address, self._input_name = address, name
+        self._room = parse_room_url(address)
+        self._tracker = ""
+        epoch = self._epoch
+        if self._room:
+            self.emit(p.Status("connecting", "Waking room…"))
+            try:
+                room = await asyncio.to_thread(resolve_room, self._room)
+            except WebHostError as error:
+                if epoch == self._epoch:
+                    self.emit(p.Status("error", str(error)))
+                return
+            if epoch != self._epoch:
+                return
+            address, self._tracker = room.address, room.tracker
         self.username = name
         self.password = password
         self.server_address = address
@@ -159,6 +183,10 @@ class SessionClient(CommonContext):
         )
 
     def _invalidate(self) -> None:
+        self.admin = False
+        self.emit(p.AdminState(False))
+        self.players.stop()
+        self.emit(p.Players([], "Disconnected.", []))
         self._epoch += 1
         self._loaded = False
         self._race_known = False
@@ -167,6 +195,8 @@ class SessionClient(CommonContext):
         self._snapshot = None
 
     def handle_connection_loss(self, msg: str) -> None:
+        self.admin = False
+        self.emit(p.AdminState(False))
         self.emit(p.Status("disconnected", msg))
 
     def event_invalid_slot(self) -> None:
@@ -182,7 +212,16 @@ class SessionClient(CommonContext):
         self.emit(p.Problem("invalid_game", "The room rejected the requested game."))
         self.spawn(self.disconnect())
 
+    def _detect_admin(self, text: str) -> None:
+        if text.startswith("Login successful"):
+            self.admin = True
+            self.emit(p.AdminState(True))
+        elif text.startswith("You must first login"):
+            self.admin = False
+            self.emit(p.AdminState(False))
+
     def on_print(self, args: dict[str, Any]) -> None:
+        self._detect_admin(args["text"])
         self.emit(p.Printed([{"text": args["text"]}], "server"))
 
     def on_print_json(self, args: dict[str, Any]) -> None:
@@ -191,6 +230,7 @@ class SessionClient(CommonContext):
         for part in parts:
             part["text"] = self.rawjsontotextparser.handle_node(part)
             part["type"] = "text"
+        self._detect_admin("".join(part["text"] for part in parts))
         self.emit(p.Printed(parts, args.get("type", "server")))
 
     def on_package(self, cmd: str, args: dict[str, Any]) -> None:
@@ -203,11 +243,11 @@ class SessionClient(CommonContext):
             self._slot_name = self.slot_info[self.slot].name
             self._last_names = None
             saved = self.seed_store.load(self.server_seed_name, self.team, self.slot)
-            self.ignored, self.manual = saved.ignored, saved.manual
+            self.ignored, self.manual, self.assignments = saved.ignored, saved.manual, saved.assignments
             self.emit(
                 p.Connected(
-                    self.server_address,
-                    self._slot_name,
+                    self._input_address or self.server_address,
+                    self._input_name or self._slot_name,
                     self.game,
                     self.slot,
                     self.team,
@@ -216,6 +256,7 @@ class SessionClient(CommonContext):
             )
             self.emit(p.Status("connected", f"Connected as {self._slot_name} ({self.game})"))
             self.set_notify("_read_race_mode")
+            self.players.start(self._room)
             self._send_names()
             self.spawn(
                 self._load(
@@ -246,6 +287,13 @@ class SessionClient(CommonContext):
                 # The snapshot job applies current entrance values on the same
                 # worker, before evaluating. No world object crosses threads.
                 self.runner.request_update()
+            for key, value in keys.items():
+                prefix = f"_read_hints_{self.team}_"
+                if key.startswith(prefix):
+                    self.players.on_hints(int(key[len(prefix):]), value or [])
+            if any(key.startswith(("_read_slot_data_", "_read_client_status_", "_read_hints_")) for key in keys) or "_read_race_mode" in keys:
+                self.players.dirty = True
+                self.runner.request_update()
             if self.hint_key in keys or "_read_race_mode" in keys:
                 self.runner.request_update()
                 self._send_hints()
@@ -264,6 +312,8 @@ class SessionClient(CommonContext):
         slot: int,
         team: int,
     ) -> None:
+        for assigned_slot, yaml_name in self.assignments.items():
+            await self.logic.assign(assigned_slot, yaml_name)
         result, keys = await self.logic.load(name, game, slot_data, locations, slot, team)
         if epoch != self._epoch or self.slot is None:
             return
@@ -282,7 +332,16 @@ class SessionClient(CommonContext):
         if keys:
             self.set_notify(*keys)
         self._loaded = True
+        self.players.dirty = True
         self.runner.request_update()
+
+    async def reload_logic(self) -> None:
+        if self.slot is not None and self.team is not None:
+            self._loaded = False
+            self._applied_entrances = {}
+            await self._load(self._epoch, self._slot_name, self.game,
+                             copy.deepcopy(self.stored_data.get(f"_read_slot_data_{self.slot}") or {}),
+                             set(self.server_locations), self.slot, self.team)
 
     def _counts(self) -> dict[str, int]:
         return {
@@ -295,6 +354,7 @@ class SessionClient(CommonContext):
         }
 
     async def update(self) -> None:
+        await self.players.update()
         if not self._loaded or self.slot is None or not self._race_known or self.stored_data.get("_read_race_mode"):
             return
         # Wait for all entrance keys; an evaluation before that can be wrong.
@@ -395,16 +455,20 @@ class SessionClient(CommonContext):
                 self.server_seed_name,
                 cast(int, self.team),
                 self.slot,
-                SeedData(self.ignored, self.manual),
+                SeedData(self.ignored, self.manual, self.assignments),
             )
 
     async def handle(self, message: p.Message) -> None:
         if isinstance(message, p.Connect):
-            await self.connect_to(message.address, message.name, message.password)
+            self.spawn(self.connect_to(message.address, message.name, message.password))
         elif isinstance(message, p.Disconnect):
             await self.disconnect()
         elif isinstance(message, p.Input):
             self.processor(message.text)
+        elif isinstance(message, p.HintNextBest):
+            self.spawn(self.players.hint_next_best(message.slot))
+        elif isinstance(message, p.AssignYaml):
+            self.spawn(self.players.assign(message.slot, message.yaml_name))
         elif isinstance(message, p.SetHintStatus):
             self.update_hint(message.location, message.player, HintStatus(message.status))
         elif isinstance(message, p.Ignore):

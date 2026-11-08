@@ -1,0 +1,175 @@
+import asyncio
+import json
+from types import SimpleNamespace
+from urllib.error import HTTPError
+
+import pytest
+
+from multiverse_tracker.engine.ranking import Ranked
+from multiverse_tracker.engine.snapshot import Entry, GoMode, LocationGroup, Snapshot
+from multiverse_tracker.session import protocol as p
+from multiverse_tracker.session.players import PlayersMonitor
+from multiverse_tracker.webhost import RoomRef
+
+
+class Logic:
+    def __init__(self):
+        self.entries = [Entry(i, str(i), "Menu", group) for i, group in enumerate([
+            LocationGroup.default, LocationGroup.default, LocationGroup.hinted,
+            LocationGroup.excluded, LocationGroup.excluded, LocationGroup.excluded,
+            LocationGroup.glitched, LocationGroup.excluded_glitched])]
+        self.assignments = {}
+
+    async def yaml_names(self):
+        return ["Alice", "Bob", "Dave"]
+
+    async def player_metadata(self, name, assigned):
+        return {"yaml": f"/{assigned}.yaml", "options": "test: yes", "locations": frozenset(range(11))}
+
+    async def load(self, *args):
+        return SimpleNamespace(problem=None), ()
+
+    async def evaluate(self, *args, **kwargs):
+        assert not kwargs.get("count_excluded", False)
+        return Snapshot(tuple(self.entries), frozenset(), frozenset(), 0, GoMode.no, 0)
+
+    async def rank(self, name, items, missing, open_items):
+        await asyncio.sleep(0)
+        return [Ranked(i, str(i), 2) for i in (101, 102) if i not in open_items]
+
+    async def assign(self, name, yaml_name):
+        self.assignments[name] = yaml_name
+
+
+class Client:
+    def __init__(self):
+        self.messages, self.sent = [], []
+        self.slot_info = {i: SimpleNamespace(name=name, game="Game", type=1) for i, name in enumerate(["Alice", "Bob", "Carol"], 1)}
+        self.slot, self.team = 1, 0
+        self._loaded, self._race_known, self.admin = True, True, True
+        self.stored_data = {f"_read_slot_data_{i}": {} for i in range(1, 4)}
+        self.assignments = {}
+        self._tracker = "t"
+        self.runner = SimpleNamespace(request_update=lambda: None)
+        self.persisted = False
+
+    def spawn(self, coroutine):
+        return asyncio.create_task(coroutine)
+
+    def emit(self, message):
+        self.messages.append(message)
+
+    def set_notify(self, *keys):
+        pass
+
+    async def send_msgs(self, messages):
+        self.sent.extend(messages)
+
+    def persist_seed_data(self):
+        self.persisted = True
+
+
+@pytest.fixture
+async def monitor():
+    client, logic = Client(), Logic()
+    raw = {
+        "player_items_received": [{"team": 0, "player": n, "items": []} for n in (1, 2, 3)],
+        "player_checks_done": [{"team": 0, "player": n, "locations": [9]} for n in (1, 2, 3)],
+        "activity_timers": [{"team": 0, "player": n, "time": None} for n in (1, 2, 3)],
+        "player_locations_total": [{"team": 0, "player": n, "total_locations": 11} for n in (1, 2, 3)],
+    }
+    instance = PlayersMonitor(client, logic, get=lambda _: json.dumps(raw).encode(), interval=3600)
+    instance.start(RoomRef("https://host", "r"))
+    # The first poll and subscriptions run as an asynchronous connection task.
+    for _ in range(100):
+        await asyncio.sleep(0.001)
+        if instance.progress:
+            break
+    await instance.update()
+    yield instance, client, logic
+    instance.stop()
+    await asyncio.sleep(0)
+
+
+def latest(client):
+    return next(m for m in reversed(client.messages) if isinstance(m, p.Players))
+
+
+async def test_rows_only_for_slots_with_yaml_and_room_slot(monitor):
+    _, client, _ = monitor
+    assert [r["name"] for r in latest(client).rows] == ["Alice", "Bob"]
+    assert latest(client).yaml_names == ["Alice", "Bob", "Dave"]
+
+
+async def test_counts_and_state(monitor):
+    instance, client, logic = monitor
+    row = latest(client).rows[0]
+    assert (row["in_logic"], row["glitched"], row["state"]) == (3, 1, "Going")
+    logic.entries = []
+    instance.dirty = True
+    await instance.update()
+    assert latest(client).rows[0]["state"] == "BK"
+    client.stored_data["_read_client_status_0_1"] = 30
+    instance.dirty = True
+    await instance.update()
+    assert latest(client).rows[0]["state"] == "Goal"
+
+
+async def test_tracker_failure_keeps_rows(monitor):
+    instance, client, _ = monitor
+    before = latest(client).rows
+    good = instance.get
+    def failure(url):
+        raise HTTPError(url, 503, "down", None, None)
+    instance.get = failure
+    await instance._poll()
+    assert latest(client).rows == before
+    assert "503" in latest(client).status
+    printed = sum(isinstance(m, p.Printed) for m in client.messages)
+    await instance._poll()
+    assert sum(isinstance(m, p.Printed) for m in client.messages) == printed == 1
+    instance.get = good
+    await instance._poll()
+    await instance.update()
+    assert latest(client).status == ""
+
+
+async def test_hint_next_best_no_duplicate(monitor):
+    instance, client, _ = monitor
+    commands = await asyncio.gather(instance.hint_next_best("Alice"), instance.hint_next_best("Alice"))
+    assert commands == ["!admin /hint Alice 101", "!admin /hint Alice 102"]
+    assert [m["text"] for m in client.sent if m["cmd"] == "Say"] == commands
+    instance.on_hints(1, [{"item": 101, "receiving_player": 1, "found": False, "location": 1, "finding_player": 2}])
+    assert instance.pending[1] == {102}
+
+
+async def test_hint_next_best_nothing_unlocks(monitor):
+    instance, client, logic = monitor
+    async def rank(*args):
+        return [Ranked(101, "Key", 0)]
+    logic.rank = rank
+    assert await instance.hint_next_best("Alice") is None
+    assert "No item would unlock new checks for Alice." in str(client.messages[-1])
+
+
+async def test_plain_address_status():
+    client = Client()
+    instance = PlayersMonitor(client, Logic())
+    instance.start(None)
+    assert latest(client) == p.Players([], "Connect with a room URL to see other players.", [])
+
+
+async def test_assign_persists_and_reloads(monitor):
+    instance, client, logic = monitor
+    await instance.assign("Bob", "Alice")
+    assert client.assignments == {"Bob": "Alice"} and client.persisted
+    assert logic.assignments == {"Bob": "Alice"}
+    await instance.update()
+    assert latest(client).rows[1]["assigned"] == "Alice"
+
+
+async def test_non_admin_cannot_hint(monitor):
+    instance, client, _ = monitor
+    client.admin = False
+    assert await instance.hint_next_best("Alice") is None
+    assert not any(m["cmd"] == "Say" for m in client.sent)

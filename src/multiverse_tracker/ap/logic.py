@@ -18,7 +18,25 @@ class LogicService:
     def __init__(self, engine: LogicEngine, runner: LogicRunner) -> None:
         self._engine, self._runner = engine, runner
 
-    async def load(self, name: str, game: str, data: dict, locations: set[int], number: int, team: int):
+    async def yaml_names(self) -> list[str]:
+        return await self._runner.run(self._engine.yaml_names)
+
+    async def player_metadata(self, name: str, assigned: str) -> dict:
+        def work():
+            path = self._engine.yaml_path(assigned)
+            return {"yaml": str(path) if path else "", "options": self._engine.options_summary(name),
+                    "locations": self._engine.location_ids(name)}
+        return await self._runner.run(work)
+
+    async def assign(self, name: str, yaml_name: str) -> None:
+        await self._runner.run(self._engine.assign, name, yaml_name)
+
+    async def rank(self, name: str, items: list[ReceivedItem], missing: set[int], open_items: set[int]):
+        from multiverse_tracker.engine.ranking import rank
+
+        return await self._runner.run(rank, self._engine, name, items, missing, open_items)
+
+    async def load(self, name: str, game: str, data: dict, locations: set[int] | None, number: int, team: int):
         def work():
             result = self._engine.load_slot(name, game, data, locations, slot_number=number)
             keys = ()

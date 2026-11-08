@@ -182,6 +182,20 @@ async def test_embedded_admin_password_and_hint_priority(session, local_server):
     assert "testpass" not in str(session.history) + b"".join(session.errors).decode(errors="replace")
 
 
+async def test_room_url_players_and_manual_admin_hint(session, webhost_server):
+    await session.send(p.Connect(webhost_server, "Alice", ""))
+    connected = await session.expect(p.Connected)
+    assert connected.address == webhost_server
+    players = await session.expect(p.Players, predicate=lambda m: len(m.rows) == 2)
+    assert {r["name"] for r in players.rows} == {"Alice", "Bob"}
+    assert all(r["in_logic"] == 2 and r["total"] == 11 for r in players.rows)
+    await session.send(p.Input("!admin login testpass"))
+    await session.expect(p.AdminState, predicate=lambda m: m.admin)
+    await session.send(p.HintNextBest("Alice"))
+    await session.expect(p.Printed, predicate=lambda m: "Cave Key" in str(m.parts))
+    assert "testpass" not in str(session.history) + b"".join(session.errors).decode(errors="replace")
+
+
 async def test_bootstrap_failure_produces_problem_before_exit(ap_home, tmp_path):
     home = tmp_path / "bad-home"
     home.mkdir()

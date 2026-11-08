@@ -1,6 +1,6 @@
 from test_engine import ALL_LOCATIONS, received
 
-from multiverse_tracker.bot.ranking import rank
+from multiverse_tracker.engine.ranking import rank
 
 
 def test_prefers_immediate_unlock_with_deterministic_chain_fallback(engine):

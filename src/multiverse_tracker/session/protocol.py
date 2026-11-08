@@ -157,6 +157,29 @@ class Problem(Message):
 
 
 @dataclass(frozen=True)
+class Players(Message):
+    rows: list[dict]
+    status: str
+    yaml_names: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class AdminState(Message):
+    admin: bool
+
+
+@dataclass(frozen=True)
+class HintNextBest(Message):
+    slot: str
+
+
+@dataclass(frozen=True)
+class AssignYaml(Message):
+    slot: str
+    yaml_name: str
+
+
+@dataclass(frozen=True)
 class UnapprovedVersion(Message):
     version: str
     sha256: str

@@ -5,6 +5,8 @@ import json
 import os
 import shutil
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -132,6 +134,40 @@ async def session_factory(ap_home, tmp_path):
     yield make
     for session in sessions:
         await session.close()
+
+
+@pytest.fixture
+def webhost_server(local_server):
+    """Recorded-shape WebHost data, pointing room resolution at the real websocket server."""
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path.startswith("/room/"):
+                raw = {}
+            elif self.path.startswith("/api/room_status/"):
+                raw = {"last_port": local_server.port, "tracker": "test-tracker", "players": [["Alice", "MVT Test World"], ["Bob", "MVT Test World"]]}
+            elif self.path.startswith("/api/static_tracker/"):
+                raw = {"player_locations_total": [{"team": 0, "player": i, "total_locations": 11} for i in (1, 2)]}
+            else:
+                raw = {
+                    "player_items_received": [{"team": 0, "player": i, "items": []} for i in (1, 2)],
+                    "player_checks_done": [{"team": 0, "player": i, "locations": []} for i in (1, 2)],
+                    "activity_timers": [{"team": 0, "player": i, "time": None} for i in (1, 2)],
+                }
+            body = json.dumps(raw).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_port}/room/test-room"
+    server.shutdown()
+    server.server_close()
+    thread.join()
 
 
 @pytest.fixture
