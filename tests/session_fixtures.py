@@ -139,6 +139,7 @@ async def session_factory(ap_home, tmp_path):
 @pytest.fixture
 def webhost_server(local_server):
     """Recorded-shape WebHost data, pointing room resolution at the real websocket server."""
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -147,7 +148,11 @@ def webhost_server(local_server):
             if self.path.startswith("/room/"):
                 raw = {}
             elif self.path.startswith("/api/room_status/"):
-                raw = {"last_port": local_server.port, "tracker": "test-tracker", "players": [["Alice", "MVT Test World"], ["Bob", "MVT Test World"]]}
+                raw = {
+                    "last_port": local_server.port,
+                    "tracker": "test-tracker",
+                    "players": [["Alice", "MVT Test World"], ["Bob", "MVT Test World"]],
+                }
             elif self.path.startswith("/api/static_tracker/"):
                 raw = {"player_locations_total": [{"team": 0, "player": i, "total_locations": 11} for i in (1, 2)]}
             else:
@@ -161,6 +166,7 @@ def webhost_server(local_server):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

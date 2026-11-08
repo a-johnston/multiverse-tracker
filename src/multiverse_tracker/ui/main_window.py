@@ -3,33 +3,26 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import (
-    QDockWidget,
-    QMainWindow,
-    QMessageBox,
-    QToolBar,
-    QWidget,
-)
+from PySide6.QtWidgets import QDockWidget, QMainWindow, QMessageBox, QToolBar, QWidget
 
 from multiverse_tracker import settings
 from multiverse_tracker.ap.install import InstallError, read_version
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.storage import atomic_json, read_json
-from multiverse_tracker.ui.bot_pane import BotPane
 from multiverse_tracker.ui.checks_pane import ChecksPane
 from multiverse_tracker.ui.connection_bar import ConnectionBar
 from multiverse_tracker.ui.console_pane import ConsolePane
 from multiverse_tracker.ui.hints_pane import HintsPane
-from multiverse_tracker.ui.routing import route_console_input
-from multiverse_tracker.ui.session_host import BotHost, ProcessHost
+from multiverse_tracker.ui.players_pane import PlayersPane
+from multiverse_tracker.ui.session_host import ProcessHost
 from multiverse_tracker.ui.settings_dialog import SettingsDialog
 from multiverse_tracker.ui.status_strip import StatusStrip
 
-STATE_VERSION = 2
+STATE_VERSION = 3
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, host: ProcessHost, settings_path: Path, *, bot_host: ProcessHost | None = None) -> None:
+    def __init__(self, host: ProcessHost, settings_path: Path) -> None:
         super().__init__()
         self.host = host
         self.settings_path = Path(settings_path)
@@ -53,32 +46,20 @@ class MainWindow(QMainWindow):
         self.docks: dict[str, QDockWidget] = {}
         self.view_menu = self.menuBar().addMenu("View")
         self.checks, self.hints, self.console = ChecksPane(), HintsPane(), ConsolePane()
+        self.players = PlayersPane()
         self.strip = StatusStrip()
         self.statusBar().addPermanentWidget(self.strip)
-        for name, pane in [
-            ("Checks", self.checks),
-            ("Hints", self.hints),
-            ("Console", self.console),
-        ]:
+        for name, pane in [("Checks", self.checks), ("Hints", self.hints), ("Console", self.console), ("Players", self.players)]:
             self.add_pane(name, pane)
         self.checks.ignore_requested.connect(lambda code: host.send(p.Ignore(code)))
         self.checks.explain_requested.connect(lambda name: host.send(p.Input("/explain " + name)))
         self.hints.status_changed.connect(lambda player, location, status: host.send(p.SetHintStatus(player, location, status)))
-        self.bot_host = bot_host if bot_host is not None else BotHost(self)
-        self.bot = BotPane(self.bot_host)
-        self.bot.address.setText(self.settings.last_address)
-        self.bot.admin_slot.setText(self.settings.last_name)
-        self.bot.players_dir.setText(self.settings.players_dir)
-        self.bot.start_requested.connect(self._remember_players_dir)
-        self.add_pane("Bot", self.bot, hidden=True)
-        action = self.docks["Bot"].toggleViewAction()
-        action.setText("Bot tab")
-        action.triggered.connect(self._show_bot)
-        self.bot_host.message.connect(self.on_bot_message)
-        self.bot_host.crashed.connect(self._bot_crashed)
+        self.players.hint_requested.connect(lambda name: host.send(p.HintNextBest(name)))
+        self.players.assign_requested.connect(lambda name, yaml_name: host.send(p.AssignYaml(name, yaml_name)))
+        self.players.login_requested.connect(lambda password: host.send(p.Input("!admin login " + password)))
         self.console.submitted.connect(self.console_input)
-        self.tabifyDockWidget(self.docks["Checks"], self.docks["Hints"])
-        self.tabifyDockWidget(self.docks["Checks"], self.docks["Console"])
+        for name in ("Hints", "Console", "Players"):
+            self.tabifyDockWidget(self.docks["Checks"], self.docks[name])
         self.docks["Checks"].raise_()
         self.menuBar().addAction("Settings…", self.configure)
         self._restore()
@@ -90,45 +71,16 @@ class MainWindow(QMainWindow):
     def _connect(self, address: str, name: str, password: str) -> None:
         self.host.send(p.Connect(address, name, password))
 
-    def _remember_players_dir(self, path: str) -> None:
-        self.settings.players_dir = path
-        settings.save(self.settings_path, self.settings)
-
-    def _show_bot(self, visible: bool) -> None:
-        if visible:
-            self.tabifyDockWidget(self.docks["Checks"], self.docks["Bot"])
-            self.docks["Bot"].raise_()
-
     def console_input(self, text: str) -> None:
-        route = route_console_input(text, self.bot.running)
-        if route.target == "session":
-            self.host.send(p.Input(route.text))
-        elif route.target == "bot":
-            self.bot_host.send(p.BotAdmin(route.text))
-        elif route.notice:
-            self.console.append(p.Printed([{"text": route.notice, "color": "orange"}], "notice"))
+        self.host.send(p.Input(text))
 
-    def on_bot_message(self, message: p.Message) -> None:
-        self.bot.apply(message)
-        if isinstance(message, p.BotAdminOutput):
-            self.console.append(p.Printed([{"text": message.text}], "admin"))
-
-    def _bot_crashed(self, message: str) -> None:
-        self.bot.apply(p.BotStatus(False, "Bot process stopped; restart it to resume."))
-        self.bot.log.appendPlainText(message)
-
-    def add_pane(self, name: str, widget: QWidget, *, hidden: bool = False) -> None:
-        if name in self.docks:
-            self.docks[name].setWidget(widget)
-            return
+    def add_pane(self, name: str, widget: QWidget) -> None:
         dock = QDockWidget(name, self)
         dock.setObjectName(name)
         dock.setWidget(widget)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, dock)
         self.docks[name] = dock
         self.view_menu.addAction(dock.toggleViewAction())
-        if hidden:
-            dock.hide()
 
     def _restore(self) -> None:
         raw = read_json(self.state_path, {})
@@ -148,6 +100,8 @@ class MainWindow(QMainWindow):
             self.console.line.set_names(message)
         elif isinstance(message, p.Hints):
             self.hints.apply(message)
+        elif isinstance(message, (p.Players, p.AdminState)):
+            self.players.apply(message)
         elif isinstance(message, p.Printed):
             self.console.append(message)
         elif isinstance(message, p.Status):
@@ -158,19 +112,14 @@ class MainWindow(QMainWindow):
             self.hints.apply(p.Hints([]))
             self.strip.clear()
             self.console.line.set_names(p.Names([], [], [], []))
-            self.settings.last_address, self.settings.last_name = (
-                message.address,
-                message.name,
-            )
+            self.settings.last_address, self.settings.last_name = message.address, message.name
             self.bar.address.setText(message.address)
             self.bar.name.setText(message.name)
-            if not self.bot.running:
-                self.bot.address.setText(message.address)
-                self.bot.admin_slot.setText(message.name)
             settings.save(self.settings_path, self.settings)
         elif isinstance(message, p.UnapprovedVersion):
             answer = QMessageBox.question(
-                self, "Unrecognized Archipelago version",
+                self,
+                "Unrecognized Archipelago version",
                 f"Archipelago {message.version} isn't in this tracker's list of verified downloads. "
                 f"Its source archive from GitHub has SHA-256 {message.sha256}. Only continue if you trust that release.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -189,6 +138,7 @@ class MainWindow(QMainWindow):
 
     def _crashed(self, message: str) -> None:
         self.bar.set_connected(False)
+        self.players.apply(p.AdminState(False))
         self.statusBar().showMessage(message)
 
     def ensure_configured(self) -> bool:
@@ -208,10 +158,8 @@ class MainWindow(QMainWindow):
         self.settings.players_dir = dialog.players_dir()
         settings.save(self.settings_path, self.settings)
         if restart:
-            self.bot_host.stop()
             self.host.stop()
             self.host.start()
-        self.bot.players_dir.setText(self.settings.players_dir)
         self.statusBar().showMessage("Settings saved; reconnect to load worlds and YAMLs.")
         return True
 
@@ -225,6 +173,5 @@ class MainWindow(QMainWindow):
                 "hide_excluded": self.checks.hide_excluded.isChecked(),
             },
         )
-        self.bot_host.stop()
         self.host.stop()
         super().closeEvent(event)

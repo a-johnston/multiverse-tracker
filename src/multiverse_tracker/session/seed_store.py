@@ -26,7 +26,9 @@ class SeedStore:
             raw = all_data.get(self.key(seed, team, slot), {"ignored": [], "manual": []})
             ignored, manual = raw["ignored"], raw["manual"]
             assignments = all_data.get(json.dumps([seed, team]), {})
-            if not isinstance(assignments, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in assignments.items()):
+            if not isinstance(assignments, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in assignments.items()
+            ):
                 assignments = {}
             if not (
                 isinstance(ignored, list)

@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from multiverse_tracker.ap.bootstrap import APPROVED, AP_VERSION, ensure_archipelago
+from multiverse_tracker.ap.bootstrap import AP_VERSION, APPROVED, ensure_archipelago
 
 ROOT = Path(__file__).resolve().parents[1]
 

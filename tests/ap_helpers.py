@@ -14,4 +14,3 @@ def pack_world(folder):
                 info.external_attr = 0o644 << 16
                 archive.writestr(info, path.read_bytes())
     return buffer.getvalue()
-

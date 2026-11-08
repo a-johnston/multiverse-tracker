@@ -21,9 +21,11 @@ def archive_bytes():
 
 def test_unknown_version_reports_hash_and_extracts_nothing(tmp_path):
     data = archive_bytes()
+
     def fetch(url, dest):
         assert url.endswith("/9.9.9.tar.gz")
         dest.write_bytes(data)
+
     with pytest.raises(UnapprovedVersion) as raised:
         ensure_archipelago(tmp_path, "9.9.9", {}, fetch=fetch)
     assert raised.value.version == "9.9.9"
@@ -33,8 +35,9 @@ def test_unknown_version_reports_hash_and_extracts_nothing(tmp_path):
 
 def test_approved_unknown_version_extracts(tmp_path):
     data = archive_bytes()
-    target = ensure_archipelago(tmp_path, "9.9.9", {"9.9.9": hashlib.sha256(data).hexdigest()},
-                                fetch=lambda url, dest: dest.write_bytes(data))
+    target = ensure_archipelago(
+        tmp_path, "9.9.9", {"9.9.9": hashlib.sha256(data).hexdigest()}, fetch=lambda url, dest: dest.write_bytes(data)
+    )
     assert (target / "hello.txt").read_bytes() == b"hello"
 
 
@@ -47,6 +50,7 @@ def test_rejects_hash_mismatch(tmp_path):
 def test_second_call_does_not_fetch(ap_home):
     def fail(url, dest):
         raise AssertionError("fetched twice")
+
     assert ensure_archipelago(ap_home, "0.6.8", APPROVED, fetch=fail).is_dir()
 
 
@@ -66,14 +70,19 @@ def test_imports_without_kivy(ap_home):
 
 def test_worlds_load_from_archipelago_folder(activated):
     from worlds.AutoWorld import AutoWorldRegister
+
     assert "MVT Test World" in AutoWorldRegister.world_types
 
 
 def test_user_folder_untouched(activated, ap_folder):
     from multiverse_tracker.engine.logic import LogicEngine
+
     def snapshot():
-        return {str(p.relative_to(ap_folder)): (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
-                for p in ap_folder.rglob("*")}
+        return {
+            str(p.relative_to(ap_folder)): (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
+            for p in ap_folder.rglob("*")
+        }
+
     before = snapshot()
     LogicEngine(ap_folder / "Players").prepare()
     assert snapshot() == before

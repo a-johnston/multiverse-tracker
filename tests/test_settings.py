@@ -52,10 +52,10 @@ def test_wrong_types_fall_back_per_field(tmp_path):
     assert s.archipelago_dir == ""
 
 
-@pytest.mark.parametrize("value", ['[]', '{"v": 1}', '"oops"'])
+@pytest.mark.parametrize("value", ["[]", '{"v": 1}', '"oops"'])
 def test_invalid_approved_versions(tmp_path, caplog, value):
     path = tmp_path / "settings.json"
-    path.write_text('{"approved_versions": ' + value + '}')
+    path.write_text('{"approved_versions": ' + value + "}")
     assert load(path).approved_versions == {}
     assert "approved_versions" in caplog.text
 

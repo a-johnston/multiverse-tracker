@@ -51,5 +51,4 @@ def run(address: str | None = None, name: str | None = None, password: str | Non
     if address:
         QTimer.singleShot(0, window.bar.connect_clicked)
     app.aboutToQuit.connect(host.stop)
-    app.aboutToQuit.connect(window.bot_host.stop)
     return app.exec()

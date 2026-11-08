@@ -69,7 +69,9 @@ def _extract_stripped(archive: Path, dest: Path) -> None:
         tar.extractall(dest, members=members, filter="data")
 
 
-def ensure_archipelago(data: Path, version: str, approved: Mapping[str, str], fetch: Callable[[str, Path], None] = download) -> Path:
+def ensure_archipelago(
+    data: Path, version: str, approved: Mapping[str, str], fetch: Callable[[str, Path], None] = download
+) -> Path:
     if not re.fullmatch(r"\d+(?:\.\d+)+", version):
         raise BootstrapError(f"Invalid Archipelago version: {version!r}")
     target = data / f"archipelago-{version}"

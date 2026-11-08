@@ -4,7 +4,7 @@ import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
-from multiverse_tracker.ap.bootstrap import AP_DIRNAME
+from multiverse_tracker.ap.bootstrap import AP_DIRNAME, AP_VERSION, APPROVED
 
 ROOT = Path(__file__).parents[1]
 spec = importlib.util.spec_from_file_location("mvt_typecheck", ROOT / "tools" / "typecheck.py")
@@ -16,7 +16,7 @@ spec.loader.exec_module(typecheck)
 def test_typecheck_bootstraps_source_and_forwards_arguments_and_status(monkeypatch):
     prepared = []
     calls = []
-    monkeypatch.setattr(typecheck, "ensure_archipelago", prepared.append)
+    monkeypatch.setattr(typecheck, "ensure_archipelago", lambda *args: prepared.append(args))
     monkeypatch.setattr(sys, "argv", ["typecheck.py", "--output-format", "concise"])
 
     def run(command, *, cwd, check):
@@ -25,7 +25,7 @@ def test_typecheck_bootstraps_source_and_forwards_arguments_and_status(monkeypat
 
     monkeypatch.setattr(typecheck.subprocess, "run", run)
     assert typecheck.main() == 7
-    assert prepared == [ROOT / ".cache"]
+    assert prepared == [(ROOT / ".cache", AP_VERSION, APPROVED)]
     assert calls == [
         (
             [

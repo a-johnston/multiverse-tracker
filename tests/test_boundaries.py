@@ -34,13 +34,13 @@ def test_qt_imports_only_in_ui():
             assert not any(m.startswith(("PySide", "PyQt")) for m in modules), path
 
 
-def test_bot_does_not_import_qt_or_archipelago_before_bootstrap():
+def test_session_does_not_import_qt_or_archipelago_before_bootstrap():
     subprocess.run(
         [
             sys.executable,
             "-c",
             (
-                "import sys; import multiverse_tracker.bot.__main__; "
+                "import sys; import multiverse_tracker.session.__main__; "
                 'assert "PySide6" not in sys.modules; assert "BaseClasses" not in sys.modules'
             ),
         ],

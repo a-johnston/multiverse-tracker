@@ -92,7 +92,15 @@ class SessionHost(QObject):
         while b"\n" in self._buffer:
             line, self._buffer = self._buffer.split(b"\n", 1)
             try:
-                self.message.emit(p.Message.from_json(line))
+                message = p.Message.from_json(line)
+                if (
+                    isinstance(message, p.UnapprovedVersion)
+                    or isinstance(message, p.Problem)
+                    and message.kind == "archipelago_folder"
+                ):
+                    # Bootstrap needs a user decision, not the crash-restart loop.
+                    self._stopping = True
+                self.message.emit(message)
             except p.ProtocolError:
                 self.crashed.emit("Invalid response from session process.")
                 self.process.kill()
@@ -131,23 +139,3 @@ class SessionHost(QObject):
             if not self.process.waitForFinished(3000):
                 self.process.kill()
                 self.process.waitForFinished(1000)
-
-
-class BotHost(SessionHost):
-    module = "multiverse_tracker.bot"
-    log_name = "bot"
-
-    def __init__(self, parent: QObject | None = None) -> None:
-        super().__init__(parent)
-        self.process.setArguments(["-m", self.module, "--ipc"])
-        self.running = False
-        self.message.connect(self._status)
-
-    def _status(self, message: p.Message) -> None:
-        if isinstance(message, p.BotStatus):
-            self.running = message.running
-
-    def _finished(self, code: int, status: QProcess.ExitStatus) -> None:
-        self.running = False
-        self.message.emit(p.BotStatus(False, "Bot process stopped"))
-        super()._finished(code, status)

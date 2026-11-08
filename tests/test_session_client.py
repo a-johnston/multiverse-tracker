@@ -65,26 +65,6 @@ async def client(ap_home, ap_folder):
     await runner.close()
 
 
-async def test_bot_tags_do_not_leak_into_session_clients(client):
-    from pathlib import Path
-
-    from multiverse_tracker.ap.observer import SlotObserver
-    from multiverse_tracker.ap.runtime import RuntimeConfig
-    from multiverse_tracker.ap.stock import StockRuntime
-
-    ctx, _engine, _ = client
-    owner = StockRuntime(RuntimeConfig("1234", "pw", Path("/players")), lambda: None, lambda *args: None)
-    bot = SlotObserver(owner, "Alice")
-    try:
-        assert ctx.tags == {"AP", "Tracker"}
-        assert bot.tags == {"AP", "Tracker", "MVTBot"}
-        bot.tags.add("extra")
-        assert ctx.tags == {"AP", "Tracker"}
-    finally:
-        await bot.close()
-        await owner.close()
-
-
 async def test_race_mode_and_unknown_race_mode_do_not_evaluate(client):
     ctx, engine, messages = client
     ctx._race_known = False

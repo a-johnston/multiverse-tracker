@@ -23,8 +23,8 @@ from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.commands import TrackerCommands
 from multiverse_tracker.session.players import PlayersMonitor
 from multiverse_tracker.session.runner import LogicRunner
-from multiverse_tracker.webhost import RoomRef, WebHostError, parse_room_url, resolve_room
 from multiverse_tracker.session.seed_store import SeedData, SeedStore
+from multiverse_tracker.webhost import RoomRef, WebHostError, parse_room_url, resolve_room
 
 # Upstream doubles the delay forever. A room can sleep for days, and it must not take as long again to notice it woke.
 MAX_RECONNECT_SECONDS = 300
@@ -290,8 +290,11 @@ class SessionClient(CommonContext):
             for key, value in keys.items():
                 prefix = f"_read_hints_{self.team}_"
                 if key.startswith(prefix):
-                    self.players.on_hints(int(key[len(prefix):]), value or [])
-            if any(key.startswith(("_read_slot_data_", "_read_client_status_", "_read_hints_")) for key in keys) or "_read_race_mode" in keys:
+                    self.players.on_hints(int(key[len(prefix) :]), value or [])
+            if (
+                any(key.startswith(("_read_slot_data_", "_read_client_status_", "_read_hints_")) for key in keys)
+                or "_read_race_mode" in keys
+            ):
                 self.players.dirty = True
                 self.runner.request_update()
             if self.hint_key in keys or "_read_race_mode" in keys:
@@ -339,9 +342,15 @@ class SessionClient(CommonContext):
         if self.slot is not None and self.team is not None:
             self._loaded = False
             self._applied_entrances = {}
-            await self._load(self._epoch, self._slot_name, self.game,
-                             copy.deepcopy(self.stored_data.get(f"_read_slot_data_{self.slot}") or {}),
-                             set(self.server_locations), self.slot, self.team)
+            await self._load(
+                self._epoch,
+                self._slot_name,
+                self.game,
+                copy.deepcopy(self.stored_data.get(f"_read_slot_data_{self.slot}") or {}),
+                set(self.server_locations),
+                self.slot,
+                self.team,
+            )
 
     def _counts(self) -> dict[str, int]:
         return {

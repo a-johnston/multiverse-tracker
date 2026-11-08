@@ -20,7 +20,7 @@ def test_not_an_install(tmp_path):
         read_version(tmp_path)
 
 
-@pytest.mark.parametrize("content", ['{"version": "0.6.8"}', '{bad json', '{"version": []}', '{"version": [true, 6, 8]}'])
+@pytest.mark.parametrize("content", ['{"version": "0.6.8"}', "{bad json", '{"version": []}', '{"version": [true, 6, 8]}'])
 def test_bad_manifest(tmp_path, content):
     (tmp_path / "manifest.json").write_text(content)
     with pytest.raises(InstallError):

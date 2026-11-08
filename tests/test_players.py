@@ -14,10 +14,21 @@ from multiverse_tracker.webhost import RoomRef
 
 class Logic:
     def __init__(self):
-        self.entries = [Entry(i, str(i), "Menu", group) for i, group in enumerate([
-            LocationGroup.default, LocationGroup.default, LocationGroup.hinted,
-            LocationGroup.excluded, LocationGroup.excluded, LocationGroup.excluded,
-            LocationGroup.glitched, LocationGroup.excluded_glitched])]
+        self.entries = [
+            Entry(i, str(i), "Menu", group)
+            for i, group in enumerate(
+                [
+                    LocationGroup.default,
+                    LocationGroup.default,
+                    LocationGroup.hinted,
+                    LocationGroup.excluded,
+                    LocationGroup.excluded,
+                    LocationGroup.excluded,
+                    LocationGroup.glitched,
+                    LocationGroup.excluded_glitched,
+                ]
+            )
+        ]
         self.assignments = {}
 
     async def yaml_names(self):
@@ -44,7 +55,9 @@ class Logic:
 class Client:
     def __init__(self):
         self.messages, self.sent = [], []
-        self.slot_info = {i: SimpleNamespace(name=name, game="Game", type=1) for i, name in enumerate(["Alice", "Bob", "Carol"], 1)}
+        self.slot_info = {
+            i: SimpleNamespace(name=name, game="Game", type=1) for i, name in enumerate(["Alice", "Bob", "Carol"], 1)
+        }
         self.slot, self.team = 1, 0
         self._loaded, self._race_known, self.admin = True, True, True
         self.stored_data = {f"_read_slot_data_{i}": {} for i in range(1, 4)}
@@ -119,8 +132,10 @@ async def test_tracker_failure_keeps_rows(monitor):
     instance, client, _ = monitor
     before = latest(client).rows
     good = instance.get
+
     def failure(url):
         raise HTTPError(url, 503, "down", None, None)
+
     instance.get = failure
     await instance._poll()
     assert latest(client).rows == before
@@ -145,8 +160,10 @@ async def test_hint_next_best_no_duplicate(monitor):
 
 async def test_hint_next_best_nothing_unlocks(monitor):
     instance, client, logic = monitor
+
     async def rank(*args):
         return [Ranked(101, "Key", 0)]
+
     logic.rank = rank
     assert await instance.hint_next_best("Alice") is None
     assert "No item would unlock new checks for Alice." in str(client.messages[-1])

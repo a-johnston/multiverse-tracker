@@ -18,7 +18,7 @@ def read_version(folder: Path) -> str:
             source = (folder / "Utils.py").read_text(encoding="utf-8")
         except (OSError, UnicodeError) as e:
             raise InstallError(message) from e
-        match = re.search(r'''^__version__\s*=\s*["']([^"']+)["']''', source, re.MULTILINE)
+        match = re.search(r"""^__version__\s*=\s*["']([^"']+)["']""", source, re.MULTILINE)
         if match and re.fullmatch(r"\d+(?:\.\d+)+", match[1]):
             return match[1]
         raise InstallError(message)

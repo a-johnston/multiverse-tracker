@@ -24,8 +24,12 @@ class LogicService:
     async def player_metadata(self, name: str, assigned: str) -> dict:
         def work():
             path = self._engine.yaml_path(assigned)
-            return {"yaml": str(path) if path else "", "options": self._engine.options_summary(name),
-                    "locations": self._engine.location_ids(name)}
+            return {
+                "yaml": str(path) if path else "",
+                "options": self._engine.options_summary(name),
+                "locations": self._engine.location_ids(name),
+            }
+
         return await self._runner.run(work)
 
     async def assign(self, name: str, yaml_name: str) -> None:

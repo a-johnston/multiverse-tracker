@@ -67,8 +67,11 @@ class PlayersMonitor:
         self.client.emit(p.Players(list(self.rows.values()), self.status, list(self.names)))
 
     def matched(self) -> dict[int, Any]:
-        return {slot: info for slot, info in self.client.slot_info.items()
-                if info.type == 1 and (info.name in self.names or info.name in self.client.assignments)}
+        return {
+            slot: info
+            for slot, info in self.client.slot_info.items()
+            if info.type == 1 and (info.name in self.names or info.name in self.client.assignments)
+        }
 
     async def _subscribe(self) -> None:
         generation = self._generation
@@ -77,8 +80,11 @@ class PlayersMonitor:
             return
         self.names = names
         slots = self.matched()
-        keys = [key for slot in slots for key in (f"_read_hints_{self.client.team}_{slot}",
-                                                  f"_read_client_status_{self.client.team}_{slot}")]
+        keys = [
+            key
+            for slot in slots
+            for key in (f"_read_hints_{self.client.team}_{slot}", f"_read_client_status_{self.client.team}_{slot}")
+        ]
         if keys:
             self.client.set_notify(*keys)
         if slots:
@@ -145,8 +151,9 @@ class PlayersMonitor:
                         if not self.client._loaded:
                             continue
                     else:
-                        result, _ = await self.logic.load(name, info.game, self.client.stored_data[key] or {}, None,
-                                                          slot, self.client.team)
+                        result, _ = await self.logic.load(
+                            name, info.game, self.client.stored_data[key] or {}, None, slot, self.client.team
+                        )
                         if result.problem is not None:
                             continue
                     metadata = await self.logic.player_metadata(name, assigned)
@@ -156,19 +163,35 @@ class PlayersMonitor:
                 meta = self.metadata[slot]
                 hints = self.hints.get(slot, [])
                 hinted = {h["location"] for h in hints if h["finding_player"] == slot and not h["found"]}
-                snap = await self.logic.evaluate(name, list(progress.received), set(meta["locations"] - progress.checked),
-                                                 set(), [], hinted, [], {}, count_excluded=False)
+                snap = await self.logic.evaluate(
+                    name,
+                    list(progress.received),
+                    set(meta["locations"] - progress.checked),
+                    set(),
+                    [],
+                    hinted,
+                    [],
+                    {},
+                    count_excluded=False,
+                )
                 if generation != self._generation:
                     return
                 in_logic = sum(entry.group in {"default", "hinted"} for entry in snap.entries)
                 glitched = sum(entry.group in {"glitched", "hinted_glitched"} for entry in snap.entries)
                 goal = self.client.stored_data.get(f"_read_client_status_{self.client.team}_{slot}") == 30
                 self.rows[slot] = {
-                    "slot": slot, "name": name, "game": info.game, "yaml": meta["yaml"], "options": meta["options"],
-                    "in_logic": in_logic, "glitched": glitched, "checked": len(progress.checked),
+                    "slot": slot,
+                    "name": name,
+                    "game": info.game,
+                    "yaml": meta["yaml"],
+                    "options": meta["options"],
+                    "in_logic": in_logic,
+                    "glitched": glitched,
+                    "checked": len(progress.checked),
                     "total": (self.totals or {}).get(slot, len(meta["locations"])),
                     "last_check": progress.last_check.timestamp() if progress.last_check else None,
-                    "state": "Goal" if goal else "BK" if in_logic == 0 else "Going", "assigned": assigned,
+                    "state": "Goal" if goal else "BK" if in_logic == 0 else "Going",
+                    "assigned": assigned,
                 }
             except Exception as error:  # noqa: BLE001 — one broken apworld must not stop other players.
                 if generation != self._generation:
@@ -186,9 +209,12 @@ class PlayersMonitor:
             generation = self._generation
             progress = self.progress[slot]
             pending = self.pending.setdefault(slot, set())
-            open_items = {h["item"] for h in self.hints.get(slot, []) if h["receiving_player"] == slot and not h["found"]} | pending
-            ranked = await self.logic.rank(slot_name, list(progress.received),
-                                           set(self.metadata[slot]["locations"] - progress.checked), open_items)
+            open_items = {
+                h["item"] for h in self.hints.get(slot, []) if h["receiving_player"] == slot and not h["found"]
+            } | pending
+            ranked = await self.logic.rank(
+                slot_name, list(progress.received), set(self.metadata[slot]["locations"] - progress.checked), open_items
+            )
             if generation != self._generation or not self.client.admin:
                 return None
             best = next((item for item in ranked if item.unlock > 0), None)

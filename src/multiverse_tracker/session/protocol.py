@@ -185,88 +185,11 @@ class UnapprovedVersion(Message):
     sha256: str
 
 
-@dataclass(frozen=True)
-class BotStart(Message):
-    address: str
-    password: str = field(repr=False)
-    players_dir: str
-    admin_slot: str | None = None
-    room_password: str = field(default="", repr=False)
-
-
-@dataclass(frozen=True)
-class BotStop(Message):
-    pass
-
-
-@dataclass(frozen=True)
-class BotAdmin(Message):
-    command: str = field(repr=False)
-
-
-@dataclass(frozen=True)
-class BotRunPass(Message):
-    slots: list[str] = field(default_factory=list)
-    only_stuck: bool = True
-    hints_per_player: int = 1
-    allowance: int = 10
-    allow_unvalidated: bool = False
-    include_go_mode: bool = False
-
-
-@dataclass(frozen=True)
-class BotCancelPass(Message):
-    pass
-
-
-@dataclass(frozen=True)
-class BotSetOptedOut(Message):
-    slot: str
-    value: bool
-
-
-@dataclass(frozen=True)
-class BotAcknowledgePending(Message):
-    slot: str
-
-
-@dataclass(frozen=True)
-class BotPassStatus(Message):
-    running: bool
-    completed: int
-    total: int
-    confirmed: int
-    skipped: int
-    uncertain: int
-    message: str
-
-
-@dataclass(frozen=True)
-class BotStatus(Message):
-    running: bool
-    message: str
-
-
-@dataclass(frozen=True)
-class BotSlots(Message):
-    rows: list[dict]
-
-
-@dataclass(frozen=True)
-class BotLog(Message):
-    line: str
-
-
-@dataclass(frozen=True)
-class BotAdminOutput(Message):
-    text: str
-
-
 def open_pipe() -> tuple[TextIO, TextIO]:
     """Preserve stdout for IPC, redirect Python *and native* world output to stderr.
 
     Must be called before any Archipelago import (including bootstrap activation).
-    Call only once, in the session/bot process, never in the UI or a test runner.
+    Call only once, in the session process, never in the UI or a test runner.
     """
     sys.stdout.flush()
     if not isinstance(sys.stdin, TextIOWrapper):
