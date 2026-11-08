@@ -112,13 +112,34 @@ def test_two_slots_are_independent(engine):
 def test_two_engines_share_nothing(engine, empty_players):
     other = LogicEngine(empty_players)
     other.prepare()
-    assert other.slot_names() == []
-    assert set(engine.slot_names()) == {"Alice", "Bob"}
+    assert other.yaml_names() == []
+    assert set(engine.yaml_names()) == {"Alice", "Bob"}
 
 
 def test_location_mismatch_is_reported(engine):
     assert engine.load_slot("Alice", GAME, {}, {1, 2, 3}).location_mismatch is True
     assert engine.load_slot("Alice", GAME, {}, set(ALL_LOCATIONS)).location_mismatch is False
+
+
+def test_load_without_server_locations(engine):
+    assert engine.load_slot("Alice", GAME, {}, None).problem is None
+    assert engine.location_ids("Alice") == frozenset(ALL_LOCATIONS)
+
+
+def test_options_summary_lists_options(engine):
+    assert "progression_balancing:" in engine.options_summary("Alice")
+
+
+def test_assign_uses_other_yaml(engine):
+    assert engine.load_slot("Bob", GAME, {}, None).problem is None
+    expected = engine.options_summary("Bob")
+    engine.assign("Alice", "Bob")
+    assert engine.load_slot("Alice", GAME, {}, None).problem is None
+    assert engine.options_summary("Alice") == expected
+    assert engine.yaml_path("Bob").name == "bob.yaml"
+    assert engine.yaml_path("Nobody") is None
+    engine.assign("Alice", "Alice")
+    assert engine.load_slot("Alice", GAME, {}, None).problem is None
 
 
 def test_missing_yaml(engine):
@@ -127,11 +148,11 @@ def test_missing_yaml(engine):
     assert "Nobody" in result.message and "Alice" in result.message
 
 
-def test_unknown_game(engine):
+def test_unknown_game(engine, ap_folder):
     result = engine.load_slot("Alice", "No Such Game", {}, set())
     assert result.problem is LoadProblem.no_world
     assert "isn't installed" in result.message
-    assert str(Path(os.environ["MULTIVERSE_TRACKER_HOME"]) / "worlds") in result.message
+    assert str(ap_folder / "worlds") in result.message
 
 
 def test_failed_load_clears_previous_slot(engine):
@@ -285,7 +306,7 @@ def test_yamlless_slot_keeps_generic_options_from_its_yaml(world_cls, monkeypatc
     monkeypatch.setattr(world_cls, "ut_can_gen_without_yaml", True, raising=False)
     engine = LogicEngine(FIXTURES / "players")
     engine.prepare()
-    assert "Alice" in engine.slot_names()
+    assert "Alice" in engine.yaml_names()
 
     assert engine.load_slot("Alice", GAME, {}, set(ALL_LOCATIONS)).problem is None
     assert engine.world("Alice").options.non_local_items.value == {
@@ -570,7 +591,7 @@ def test_unloaded_slot_raises_clearly(engine):
 def test_no_yamls_is_recorded(empty_players, activated):
     engine = LogicEngine(empty_players)
     engine.prepare()
-    assert engine.slot_names() == []
+    assert engine.yaml_names() == []
     result = engine.load_slot("Alice", GAME, {}, set())
     assert result.problem is LoadProblem.no_yaml
     assert str(empty_players) in result.message
@@ -586,7 +607,7 @@ def test_only_bad_yaml_is_recorded(empty_players, activated):
     (empty_players / "bad.yaml").write_text("name: [unclosed\n")
     engine = LogicEngine(empty_players)
     engine.prepare()
-    assert engine.slot_names() == []
+    assert engine.yaml_names() == []
     result = engine.load_slot("Alice", GAME, {}, set())
     assert result.problem is LoadProblem.generation_failed
     assert "bad.yaml" in result.message
@@ -599,7 +620,7 @@ def test_bad_yaml_does_not_take_good_slots_down(empty_players, activated):
     engine = LogicEngine(empty_players)
     engine.prepare()
 
-    assert engine.slot_names() == ["Alice"]
+    assert engine.yaml_names() == ["Alice"]
     assert engine.load_slot("Alice", GAME, {}, set(ALL_LOCATIONS)).problem is None
     assert engine.evaluate("Alice", [], ALL_LOCATIONS).stuck_count == 2
 
@@ -623,7 +644,7 @@ def test_meta_file_is_not_a_player(empty_players, activated):
     (empty_players / "alice.yaml").write_text((FIXTURES / "players" / "alice.yaml").read_text())
     (empty_players / "meta.yaml").write_text("meta_description: test\n")
     engine = LogicEngine(empty_players)
-    assert engine.slot_names() == ["Alice"]
+    assert engine.yaml_names() == ["Alice"]
 
 
 def test_only_a_meta_file_counts_as_no_yamls(empty_players, activated):
@@ -690,7 +711,7 @@ def test_bundled_world_smoke(activated, empty_players, folder, game, slot_data):
     (empty_players / "player.yaml").write_text(f'name: Smoke\ngame: "{game}"\n"{game}": {{}}\n')
     engine = LogicEngine(empty_players)
     engine.prepare()
-    assert engine.slot_names() == ["Smoke"]
+    assert engine.yaml_names() == ["Smoke"]
 
     first = engine.load_slot("Smoke", game, slot_data, set())
     assert first.problem is None, first.message

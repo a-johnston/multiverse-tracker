@@ -126,6 +126,9 @@ class LogicEngine:
         self._yaml_problems: list[str] = []
         self._common_options: dict[str, dict[str, Any]] = {}
         self._slots: dict[str, _Slot] = {}
+        self._assignments: dict[str, str] = {}
+        self._yaml_paths: dict[str, Path] = {}
+        self._yaml_games: dict[str, str] = {}
 
     # Generation
 
@@ -173,11 +176,36 @@ class LogicEngine:
                 logger.warning("Generating the remaining YAMLs failed", exc_info=True)
                 self._yaml_problems.append(_describe(e))
 
-    def slot_names(self) -> list[str]:
+    def yaml_names(self) -> list[str]:
         self.prepare()
         if self._launch is None:
             return []
         return [self._launch.player_name[player] for player in self._launch.player_ids]
+
+    def yaml_path(self, name: str) -> Path | None:
+        self.prepare()
+        return self._yaml_paths.get(name)
+
+    def assign(self, slot_name: str, yaml_name: str) -> None:
+        if slot_name == yaml_name:
+            self._assignments.pop(slot_name, None)
+        elif yaml_name not in self.yaml_names():
+            raise EngineError(f"Unknown YAML: {yaml_name}")
+        else:
+            self._assignments[slot_name] = yaml_name
+
+    def location_ids(self, slot_name: str) -> frozenset[int]:
+        slot = self._slot(slot_name)
+        return frozenset(loc.address for loc in slot.multiworld.get_locations(slot.player) if isinstance(loc.address, int))
+
+    def options_summary(self, slot_name: str) -> str:
+        world = self.world(slot_name)
+        lines = []
+        for name in world.options_dataclass.type_hints:
+            option = getattr(world.options, name)
+            value = option.current_option_name if hasattr(option, "current_option_name") else str(option.value)
+            lines.append(f"{name}: {value}")
+        return "\n".join(lines)
 
     def _player_files(self) -> list[Path]:
         """The files Generate would read as players, leaving out its meta and weights files."""
@@ -217,6 +245,11 @@ class LogicEngine:
     def _generate_launch(self, files: list[Path]) -> MultiWorld:
         with self._staged_yamls(files) as yaml_dir:
             args, seed = _roll(yaml_dir)
+        from Generate import read_weights_yamls
+
+        paths = [file for file in files for _ in read_weights_yamls(str(file))]
+        self._yaml_paths = {args.name[player]: file for player, file in zip(sorted(args.name), paths)}
+        self._yaml_games = {args.name[player]: game for player, game in args.game.items()}
         # Worlds that regenerate from slot data on connect don't need generating now.
         args.game = {slot: "Archipelago" if _can_gen_without_yaml(game) else game for slot, game in args.game.items()}
         self._stash_generic_options(args)
@@ -251,7 +284,7 @@ class LogicEngine:
         args.multi = 1
         args.game = {1: game}
         args.player_ids = {1}
-        _move_to_player_one(args, player, self._common_options.get(slot_name, {}))
+        _move_to_player_one(args, player, self._common_options.get(self._assignments.get(slot_name, slot_name), {}))
         args.name = {1: slot_name}
         return _build_multiworld(args, seed, passthrough)
 
@@ -262,7 +295,7 @@ class LogicEngine:
         slot_name: str,
         game: str,
         slot_data: dict[str, Any],
-        server_locations: AbstractSet[int],
+        server_locations: AbstractSet[int] | None,
         *,
         slot_number: int | None = None,
     ) -> LoadResult:
@@ -285,6 +318,9 @@ class LogicEngine:
                     f"The author of {game} has asked trackers not to compute its logic.",
                 )
             self.prepare()
+            yaml_name = self._assignments.get(slot_name, slot_name)
+            if slot_name in self._assignments and self._yaml_games.get(yaml_name) != game:
+                raise _LoadFailure(LoadProblem.game_mismatch, f"The YAML for {yaml_name} is not for {game}.")
             if getattr(world_class, "ut_can_gen_without_yaml", False):
                 multiworld, player = (
                     self._load_without_yaml(world_class, slot_name, game, slot_data),
@@ -304,9 +340,9 @@ class LogicEngine:
 
         self._slots[slot_name] = _Slot(multiworld, player, slot_number)
         local_locations = {location.address for location in multiworld.get_locations(player) if isinstance(location.address, int)}
-        mismatch = local_locations != set(server_locations)
+        mismatch = server_locations is not None and local_locations != set(server_locations)
         message = ""
-        if mismatch:
+        if mismatch and server_locations is not None:
             message = (
                 f"The generated world for {slot_name} ({game}) has {len(local_locations)} locations but the "
                 f"server has {len(server_locations)}. Logic may be wrong; check for random options in the YAML."
@@ -336,7 +372,7 @@ class LogicEngine:
         launch = self._launch
         if launch is None:
             raise self._no_slot_failure(slot_name)
-        player = launch.world_name_lookup.get(slot_name)
+        player = launch.world_name_lookup.get(self._assignments.get(slot_name, slot_name))
         if player is None:
             raise self._no_slot_failure(slot_name)
         local_game = launch.worlds[player].game
@@ -358,7 +394,7 @@ class LogicEngine:
                 LoadProblem.generation_failed,
                 f"No generated world for {slot_name}, and some YAMLs in {self._players_dir} failed:\n{problems}",
             )
-        known = ", ".join(self.slot_names()) or "none"
+        known = ", ".join(self.yaml_names()) or "none"
         return _LoadFailure(
             LoadProblem.no_yaml,
             f"No YAML for {slot_name} in {self._players_dir}. Known players: {known}.",

@@ -98,7 +98,7 @@ class LogicService:
             import worlds
 
             lines = [
-                f"Known slots: {self._engine.slot_names()}",
+                f"Known slots: {self._engine.yaml_names()}",
                 f"YAML errors: {self._engine._yaml_problems}",
                 f"Failed worlds: {list(worlds.failed_world_loads)}",
                 "Reconstruction: unvalidated; matching location IDs do not verify access rules.",
