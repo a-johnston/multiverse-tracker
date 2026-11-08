@@ -43,6 +43,9 @@ def run(address: str | None = None, name: str | None = None, password: str | Non
     if name:
         window.bar.name.setText(name)
     window.password = password or ""
+    if not window.ensure_configured():
+        window.close()
+        return 0
     window.show()
     host.start()
     if address:

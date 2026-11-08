@@ -102,7 +102,7 @@ async def session_factory(ap_home, tmp_path):
                     '    def create_regions(self) -> None:\n        __import__("time").sleep(1)\n',
                 )
             init.write_text(text)
-            from conftest import pack_world
+            from ap_helpers import pack_world
 
             (folder / "worlds" / "mvt_testworld.apworld").write_bytes(pack_world(source / "mvt_testworld"))
         process = await asyncio.create_subprocess_exec(

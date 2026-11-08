@@ -119,5 +119,5 @@ def bootstrap_engine(players_dir: Path | None = None) -> LogicEngine:
     config = load(data / "settings.json")
     folder = Path(config.archipelago_dir)
     version = read_version(folder)
-    activate(ensure_archipelago(data, version, APPROVED | config.approved_versions), data, folder)
+    activate(ensure_archipelago(data, version, APPROVED | config.approved_versions, fetch=download), data, folder)
     return LogicEngine(players_dir or players_path(config))

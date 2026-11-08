@@ -114,10 +114,13 @@ async def test_legacy_server_storage_cannot_certify_logic(session, local_server)
     await session.expect(p.SnapshotMsg)
     # A legacy bot's storage key is writable by any client; it must not
     # restore stale automatic-policy status or certify local reconstruction.
-    from multiverse_tracker.ap.bootstrap import activate, ensure_archipelago
+    # The activated fixture owns AP's process-global paths in this interpreter.
+    from multiverse_tracker.ap.bootstrap import APPROVED, activate, ensure_archipelago
     from multiverse_tracker.paths import data_dir
+    from multiverse_tracker.settings import load
 
-    activate(ensure_archipelago(data_dir()), data_dir())
+    data = data_dir()
+    activate(ensure_archipelago(data, "0.6.8", APPROVED), data, Path(load(data / "settings.json").archipelago_dir))
     import Utils
     from NetUtils import decode, encode
 
@@ -205,12 +208,27 @@ async def test_bootstrap_failure_produces_problem_before_exit(ap_home, tmp_path)
     stdout, stderr = await asyncio.wait_for(process.communicate(), 10)
     messages = [p.Message.from_json(line) for line in stdout.splitlines()]
     assert process.returncode == 1
-    assert any(isinstance(m, p.Problem) and m.kind == "session_error" for m in messages)
+    assert any(isinstance(m, p.Problem) and m.kind == "archipelago_folder" for m in messages)
     assert b"Traceback" not in stderr
 
 
-async def test_missing_worlds_folder_is_named_and_tracking_still_works(session_factory, local_server, tmp_path):
-    session = await session_factory(worlds_dirs=[str(tmp_path / "unplugged-drive")])
-    await session.expect(p.Problem, predicate=lambda m: "unplugged-drive" in m.message)
-    await connect(session, local_server)
-    await session.expect(p.SnapshotMsg)
+async def test_unapproved_version_is_reported_before_connect(tmp_path, monkeypatch):
+    import io
+    import json
+    from multiverse_tracker.ap import bootstrap
+    from multiverse_tracker.session.__main__ import serve
+
+    folder = tmp_path / "install"
+    folder.mkdir()
+    (folder / "manifest.json").write_text('{"version": [9, 9, 9]}')
+    (tmp_path / "settings.json").write_text(json.dumps({"archipelago_dir": str(folder)}))
+    monkeypatch.setenv(HOME_ENV, str(tmp_path))
+    def fetch(url, dest):
+        dest.write_bytes(b"unapproved archive; must not be extracted")
+    monkeypatch.setattr(bootstrap, "download", fetch)
+    writer = io.StringIO()
+    assert await serve(io.StringIO(''), writer, None) == 1
+    messages = [p.Message.from_json(line) for line in writer.getvalue().splitlines()]
+    assert any(isinstance(m, p.UnapprovedVersion) and m.version == "9.9.9" for m in messages)
+    assert not any(isinstance(m, p.Connected) for m in messages)
+    assert not (tmp_path / "archipelago-9.9.9").exists()

@@ -1,6 +1,6 @@
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QInputDialog
+from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
 
 from multiverse_tracker import cli
 from multiverse_tracker.session import protocol as p
@@ -18,12 +18,13 @@ class Host(QObject):
         super().__init__()
         self.sent = []
         self.stopped = False
+        self.starts = 0
 
     def send(self, msg: p.Message) -> None:
         self.sent.append(msg)
 
     def start(self) -> None:
-        pass
+        self.starts += 1
 
     def stop(self) -> None:
         self.stopped = True
@@ -142,20 +143,52 @@ def test_command_line_password_is_not_sent_to_later_connections(qtbot, tmp_path)
     assert host.sent[-1] == p.Connect("other.example:2", "Alice", "")
 
 
-def test_settings_dialog_picks_folders(qtbot, monkeypatch, tmp_path):
+def test_settings_dialog_validates_folder(qtbot, monkeypatch, tmp_path):
     from multiverse_tracker.ui import settings_dialog
 
-    picks = iter([str(tmp_path / "more"), str(tmp_path / "worlds"), str(tmp_path / "yamls"), ""])
+    valid = tmp_path / "valid"
+    valid.mkdir()
+    (valid / "manifest.json").write_text('{"version": [0, 6, 8]}')
+    picks = iter([str(tmp_path), str(valid)])
     monkeypatch.setattr(settings_dialog, "choose_folder", lambda *_: next(picks))
-    dialog = settings_dialog.SettingsDialog(None, [str(tmp_path / "worlds")], "old")
+    dialog = settings_dialog.SettingsDialog(None, "", "")
     qtbot.addWidget(dialog)
-    dialog.add_world_folder()
-    dialog.add_world_folder()  # already listed, so ignored
-    assert dialog.worlds_dirs() == [str(tmp_path / "worlds"), str(tmp_path / "more")]
-    dialog.worlds.item(0).setSelected(True)
-    dialog.remove_world_folders()
-    assert dialog.worlds_dirs() == [str(tmp_path / "more")]
-    dialog.browse_players()
-    assert dialog.players_dir() == str(tmp_path / "yamls")
-    dialog.browse_players()  # cancelled picker keeps the folder
-    assert dialog.players_dir() == str(tmp_path / "yamls")
+    dialog.show()
+    dialog.browse_archipelago()
+    dialog.accept()
+    assert dialog.isVisible()
+    assert "doesn't look like" in dialog.error.text()
+    dialog.browse_archipelago()
+    assert dialog.players.placeholderText() == str(valid / "Players")
+    dialog.accept()
+    assert not dialog.isVisible()
+    assert dialog.archipelago_dir() == str(valid)
+    assert dialog.players_dir() == ""
+
+
+def test_first_run_opens_settings(qtbot, monkeypatch, tmp_path):
+    from multiverse_tracker.ui.settings_dialog import SettingsDialog
+
+    calls = []
+    monkeypatch.setattr(SettingsDialog, "exec", lambda self: calls.append(self) or 0)
+    host = Host()
+    window = MainWindow(host, tmp_path / "s.json", bot_host=Host())
+    qtbot.addWidget(window)
+    assert not window.ensure_configured()
+    assert len(calls) == 1 and host.starts == 0
+
+
+def test_unapproved_version_prompt(qtbot, monkeypatch, tmp_path):
+    from multiverse_tracker.settings import load
+
+    host = Host()
+    window = MainWindow(host, tmp_path / "s.json", bot_host=Host())
+    qtbot.addWidget(window)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    host.message.emit(p.UnapprovedVersion("9.9.9", "ab" * 32))
+    assert load(window.settings_path).approved_versions == {"9.9.9": "ab" * 32}
+    assert host.stopped and host.starts == 1
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    host.message.emit(p.UnapprovedVersion("9.9.8", "cd" * 32))
+    assert "9.9.8" not in load(window.settings_path).approved_versions
+    assert "9.9.8" in window.statusBar().currentMessage()

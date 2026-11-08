@@ -8,11 +8,13 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLineEdit,
     QMainWindow,
+    QMessageBox,
     QToolBar,
     QWidget,
 )
 
 from multiverse_tracker import settings
+from multiverse_tracker.ap.install import InstallError, read_version
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.storage import atomic_json, read_json
 from multiverse_tracker.ui.bot_pane import BotPane
@@ -177,6 +179,21 @@ class MainWindow(QMainWindow):
                 self.host.send(p.SubmitPassword(password))
             else:
                 self.host.send(p.Disconnect())
+        elif isinstance(message, p.UnapprovedVersion):
+            answer = QMessageBox.question(
+                self, "Unrecognized Archipelago version",
+                f"Archipelago {message.version} isn't in this tracker's list of verified downloads. "
+                f"Its source archive from GitHub has SHA-256 {message.sha256}. Only continue if you trust that release.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                self.settings.approved_versions[message.version] = message.sha256
+                settings.save(self.settings_path, self.settings)
+                self.host.stop()
+                self.host.start()
+            else:
+                self.statusBar().showMessage(f"Archipelago {message.version} was not approved.")
         elif isinstance(message, p.Problem):
             self.statusBar().showMessage(message.message)
             self.console.append(p.Printed([{"text": message.message, "color": "red"}], "problem"))
@@ -185,17 +202,29 @@ class MainWindow(QMainWindow):
         self.bar.set_connected(False)
         self.statusBar().showMessage(message)
 
-    def configure(self) -> None:
-        dialog = SettingsDialog(self, self.settings.worlds_dirs, self.settings.players_dir)
-        if dialog.exec():
-            self.settings.worlds_dirs = dialog.worlds_dirs()
-            self.settings.players_dir = dialog.players_dir()
-            settings.save(self.settings_path, self.settings)
+    def ensure_configured(self) -> bool:
+        try:
+            if not self.settings.archipelago_dir:
+                raise InstallError("Choose an Archipelago folder.")
+            read_version(Path(self.settings.archipelago_dir))
+        except InstallError:
+            return self.configure(restart=False)
+        return True
+
+    def configure(self, *, restart: bool = True) -> bool:
+        dialog = SettingsDialog(self, self.settings.archipelago_dir, self.settings.players_dir)
+        if not dialog.exec():
+            return False
+        self.settings.archipelago_dir = dialog.archipelago_dir()
+        self.settings.players_dir = dialog.players_dir()
+        settings.save(self.settings_path, self.settings)
+        if restart:
             self.bot_host.stop()
             self.host.stop()
             self.host.start()
-            self.bot.players_dir.setText(self.settings.players_dir)
-            self.statusBar().showMessage("Settings saved; reconnect to load worlds and YAMLs.")
+        self.bot.players_dir.setText(self.settings.players_dir)
+        self.statusBar().showMessage("Settings saved; reconnect to load worlds and YAMLs.")
+        return True
 
     def closeEvent(self, event: QCloseEvent) -> None:
         atomic_json(

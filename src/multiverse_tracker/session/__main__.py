@@ -11,6 +11,8 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
+from multiverse_tracker.ap.bootstrap import UnapprovedVersion
+from multiverse_tracker.ap.install import InstallError
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.runner import LogicRunner
 
@@ -97,11 +99,9 @@ async def serve(reader: TextIO, writer: TextIO, players_dir: Path | None) -> int
         emit(p.Status("disconnected", "Preparing Archipelago"))
 
         def bootstrap() -> tuple[type[SessionClient], LogicEngine]:
-            from multiverse_tracker.ap.runtime import bootstrap_engine
+            from multiverse_tracker.ap.bootstrap import bootstrap_engine
 
-            engine, warning = bootstrap_engine(players_dir)
-            if warning:
-                emit(p.Problem("worlds", warning))
+            engine = bootstrap_engine(players_dir)
             module = importlib.import_module("multiverse_tracker.session.client")
             return module.SessionClient, engine
 
@@ -143,6 +143,12 @@ async def serve(reader: TextIO, writer: TextIO, players_dir: Path | None) -> int
                         "Unable to process session input. Check the command or connection fields.",
                     )
                 )
+    except UnapprovedVersion as exc:
+        emit(p.UnapprovedVersion(exc.version, exc.sha256))
+        result = 1
+    except InstallError as exc:
+        emit(p.Problem("archipelago_folder", str(exc)))
+        result = 1
     except (BrokenPipeError, ConnectionResetError):
         result = 1
     except Exception as exc:  # noqa: BLE001 — process boundary; emit a redacted failure before cleanup.

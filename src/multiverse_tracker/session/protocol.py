@@ -167,6 +167,12 @@ class Problem(Message):
 
 
 @dataclass(frozen=True)
+class UnapprovedVersion(Message):
+    version: str
+    sha256: str
+
+
+@dataclass(frozen=True)
 class BotStart(Message):
     address: str
     password: str = field(repr=False)
