@@ -1,4 +1,8 @@
+import io
+import json
 import os
+import shutil
+import zipfile
 import socket
 import subprocess
 import sys
@@ -7,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from multiverse_tracker.ap.bootstrap import activate, ensure_archipelago, sync_worlds
+from multiverse_tracker.ap.bootstrap import APPROVED, activate, ensure_archipelago
 from multiverse_tracker.engine.logic import LogicEngine
 from multiverse_tracker.paths import HOME_ENV
 
@@ -16,15 +20,37 @@ pytest_plugins = ["session_fixtures"]
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-@pytest.fixture(scope="session")
-def ap_home(request):
-    """A data dir with Archipelago downloaded and the test world synced in.
+def pack_world(folder):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(folder.rglob("*")):
+            if path.is_file() and "__pycache__" not in path.parts:
+                info = zipfile.ZipInfo(f"{folder.name}/{path.relative_to(folder).as_posix()}", (1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                archive.writestr(info, path.read_bytes())
+    return buffer.getvalue()
 
-    The Archipelago download is cached in pytest's cache dir, so repeated runs don't refetch it.
-    """
+
+@pytest.fixture(scope="session")
+def ap_folder(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("Archipelago")
+    (folder / "manifest.json").write_text(json.dumps({"version": [0, 6, 8]}))
+    (folder / "worlds").mkdir()
+    for world in (FIXTURES / "worlds").iterdir():
+        if world.is_dir():
+            (folder / "worlds" / f"{world.name}.apworld").write_bytes(pack_world(world))
+    shutil.copytree(FIXTURES / "players", folder / "Players")
+    (folder / "host.yaml").write_text("# sentinel")
+    return folder
+
+
+@pytest.fixture(scope="session")
+def ap_home(request, ap_folder):
+    """Cached verified AP source, with settings pointing at a separate user folder."""
     data = Path(request.config.cache.mkdir("multiverse-tracker-home"))
-    ensure_archipelago(data)
-    sync_worlds([FIXTURES / "worlds"], data)
+    ensure_archipelago(data, "0.6.8", APPROVED)
+    (data / "settings.json").write_text(json.dumps({"archipelago_dir": str(ap_folder)}))
     previous = os.environ.get(HOME_ENV)
     os.environ[HOME_ENV] = str(data)
     yield data
@@ -35,8 +61,8 @@ def ap_home(request):
 
 
 @pytest.fixture(scope="session")
-def activated(ap_home):
-    activate(ensure_archipelago(ap_home), ap_home)
+def activated(ap_home, ap_folder):
+    activate(ensure_archipelago(ap_home, "0.6.8", APPROVED), ap_home, ap_folder)
     return ap_home
 
 

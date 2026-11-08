@@ -1,16 +1,18 @@
 """Test-only subprocess entry point for real generation and servers."""
 
+import json
 import os
 import runpy
 import sys
 import zipfile
 from pathlib import Path
 
-from multiverse_tracker.ap.bootstrap import activate, ensure_archipelago
+from multiverse_tracker.ap.bootstrap import APPROVED, activate, ensure_archipelago
 
 home = Path(os.environ["MULTIVERSE_TRACKER_HOME"])
-ap = ensure_archipelago(home)
-activate(ap, home)
+ap = ensure_archipelago(home, "0.6.8", APPROVED)
+folder = Path(json.loads((home / "settings.json").read_text())["archipelago_dir"])
+activate(ap, home, folder)
 mode, *args = sys.argv[1:]
 if mode == "generate":
     from Generate import main, mystery_argparse

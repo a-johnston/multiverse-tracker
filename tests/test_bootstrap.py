@@ -1,137 +1,80 @@
+import hashlib
+import io
 import os
-import shutil
 import subprocess
 import sys
-import zipfile
+import tarfile
 
 import pytest
 
-from multiverse_tracker.ap.bootstrap import (
-    BootstrapError,
-    ensure_archipelago,
-    sync_worlds,
-)
+from multiverse_tracker.ap.bootstrap import APPROVED, BootstrapError, UnapprovedVersion, ensure_archipelago
+
+
+def archive_bytes():
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as tar:
+        info = tarfile.TarInfo("Archipelago-9.9.9/hello.txt")
+        info.size = 5
+        tar.addfile(info, io.BytesIO(b"hello"))
+    return data.getvalue()
+
+
+def test_unknown_version_reports_hash_and_extracts_nothing(tmp_path):
+    data = archive_bytes()
+    def fetch(url, dest):
+        assert url.endswith("/9.9.9.tar.gz")
+        dest.write_bytes(data)
+    with pytest.raises(UnapprovedVersion) as raised:
+        ensure_archipelago(tmp_path, "9.9.9", {}, fetch=fetch)
+    assert raised.value.version == "9.9.9"
+    assert raised.value.sha256 == hashlib.sha256(data).hexdigest()
+    assert not (tmp_path / "archipelago-9.9.9").exists()
+
+
+def test_approved_unknown_version_extracts(tmp_path):
+    data = archive_bytes()
+    target = ensure_archipelago(tmp_path, "9.9.9", {"9.9.9": hashlib.sha256(data).hexdigest()},
+                                fetch=lambda url, dest: dest.write_bytes(data))
+    assert (target / "hello.txt").read_bytes() == b"hello"
 
 
 def test_rejects_hash_mismatch(tmp_path):
-    def fake_fetch(url, dest):
-        dest.write_bytes(b"not the release")
-
     with pytest.raises(BootstrapError, match="sha256"):
-        ensure_archipelago(tmp_path, fetch=fake_fetch)
+        ensure_archipelago(tmp_path, "0.6.8", APPROVED, fetch=lambda url, dest: dest.write_bytes(b"not the release"))
     assert not list(tmp_path.glob("archipelago-*"))
 
 
 def test_second_call_does_not_fetch(ap_home):
     def fail(url, dest):
         raise AssertionError("fetched twice")
-
-    assert ensure_archipelago(ap_home, fetch=fail).is_dir()
-
-
-def test_sync_copies_changed_apworlds_only(tmp_path):
-    src = tmp_path / "src"
-    src.mkdir()
-    (src / "a.apworld").write_bytes(b"1")
-    data = tmp_path / "data"
-    sync_worlds([src], data)
-    assert (data / "worlds" / "a.apworld").read_bytes() == b"1"
-    (src / "a.apworld").write_bytes(b"22")
-    sync_worlds([src], data)
-    assert (data / "worlds" / "a.apworld").read_bytes() == b"22"
+    assert ensure_archipelago(ap_home, "0.6.8", APPROVED, fetch=fail).is_dir()
 
 
 def test_imports_without_kivy(ap_home):
     code = (
-        "import sys, multiverse_tracker.ap.bootstrap as b, pathlib, os;"
+        "import sys, multiverse_tracker.ap.bootstrap as b, pathlib, os, json;"
         "d = pathlib.Path(os.environ['MULTIVERSE_TRACKER_HOME']);"
-        "b.activate(b.ensure_archipelago(d), d);"
+        "u = pathlib.Path(json.loads((d / 'settings.json').read_text())['archipelago_dir']);"
+        "b.activate(b.ensure_archipelago(d, '0.6.8', b.APPROVED), d, u);"
         "import Generate, CommonClient, MultiServer, worlds;"
         "from worlds.AutoWorld import AutoWorldRegister as R;"
         "assert 'kivy' not in sys.modules;"
         "assert 'MVT Test World' in R.world_types, worlds.failed_world_loads"
     )
-    subprocess.run(
-        [sys.executable, "-c", code],
-        check=True,
-        env={**os.environ, "MULTIVERSE_TRACKER_HOME": str(ap_home)},
-    )
+    subprocess.run([sys.executable, "-c", code], check=True, env={**os.environ, "MULTIVERSE_TRACKER_HOME": str(ap_home)})
 
 
-def test_sync_packs_world_folders_and_skips_unchanged(tmp_path):
-    src = tmp_path / "src"
-    (src / "mygame").mkdir(parents=True)
-    (src / "mygame" / "__init__.py").write_text("x = 1\n")
-    (src / "notaworld").mkdir()
-    data = tmp_path / "data"
-
-    sync_worlds([src], data)
-    packed = data / "worlds" / "mygame.apworld"
-    assert zipfile.ZipFile(packed).namelist() == ["mygame/__init__.py"]
-    assert not (data / "worlds" / "notaworld.apworld").exists()
-
-    stamp = packed.stat().st_mtime_ns
-    sync_worlds([src], data)
-    assert packed.stat().st_mtime_ns == stamp
-
-    (src / "mygame" / "__init__.py").write_text("x = 2\n")
-    sync_worlds([src], data)
-    assert zipfile.ZipFile(packed).read("mygame/__init__.py") == b"x = 2\n"
+def test_worlds_load_from_archipelago_folder(activated):
+    from worlds.AutoWorld import AutoWorldRegister
+    assert "MVT Test World" in AutoWorldRegister.world_types
 
 
-def test_sync_skips_and_reports_a_missing_folder(tmp_path):
-    src = tmp_path / "src"
-    src.mkdir()
-    (src / "a.apworld").write_bytes(b"1")
-    gone = tmp_path / "gone"
-    data = tmp_path / "data"
-    assert sync_worlds([gone, src], data) == [gone]
-    assert (data / "worlds" / "a.apworld").read_bytes() == b"1"
-
-
-def test_sync_removes_worlds_it_installed_once_their_source_is_gone(tmp_path):
-    src = tmp_path / "src"
-    (src / "folder_world").mkdir(parents=True)
-    (src / "folder_world" / "__init__.py").write_text("x = 1\n")
-    (src / "old.apworld").write_bytes(b"1")
-    data = tmp_path / "data"
-    sync_worlds([src], data)
-    (data / "worlds" / "placed_by_hand.apworld").write_bytes(b"mine")
-
-    (src / "old.apworld").unlink()
-    shutil.rmtree(src / "folder_world")
-    sync_worlds([src], data)
-
-    assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == ["placed_by_hand.apworld"]
-
-
-def test_sync_keeps_installed_worlds_while_a_folder_is_unavailable(tmp_path):
-    src = tmp_path / "src"
-    src.mkdir()
-    (src / "a.apworld").write_bytes(b"1")
-    data = tmp_path / "data"
-    sync_worlds([src], data)
-    src.rename(tmp_path / "unplugged")
-    sync_worlds([src], data)
-    assert (data / "worlds" / "a.apworld").is_file()
-
-
-def test_sync_of_one_folder_leaves_another_folders_worlds_alone(tmp_path):
-    """The desktop app and a bot started with --worlds-dir share data/worlds but may use different folders."""
-    desktop, bot = tmp_path / "desktop", tmp_path / "bot"
-    desktop.mkdir()
-    bot.mkdir()
-    (desktop / "d.apworld").write_bytes(b"1")
-    (bot / "b.apworld").write_bytes(b"1")
-    data = tmp_path / "data"
-    sync_worlds([desktop], data)
-    sync_worlds([bot], data)
-    sync_worlds([], data)
-    sync_worlds([desktop], data)
-    assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == [
-        "b.apworld",
-        "d.apworld",
-    ]
-    (bot / "b.apworld").unlink()
-    sync_worlds([bot], data)
-    assert sorted(p.name for p in (data / "worlds").glob("*.apworld")) == ["d.apworld"]
+def test_user_folder_untouched(activated, ap_folder):
+    from multiverse_tracker.engine.logic import LogicEngine
+    def snapshot():
+        return {str(p.relative_to(ap_folder)): (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
+                for p in ap_folder.rglob("*")}
+    before = snapshot()
+    LogicEngine(ap_folder / "Players").prepare()
+    assert snapshot() == before
+    assert (ap_folder / "host.yaml").read_text() == "# sentinel"

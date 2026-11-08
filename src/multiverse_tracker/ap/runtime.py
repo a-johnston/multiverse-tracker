@@ -85,15 +85,5 @@ def stock_runtime(config: RuntimeConfig, changed: Callable[[], None], output: Ca
     return StockRuntime(config, changed, output)
 
 
-def bootstrap_engine(players_dir: Path | str | None = None):
-    """Worker-only construction shared by the desktop and stock bot adapter."""
-    from multiverse_tracker.ap.bootstrap import activate, ensure_archipelago, missing_worlds_message, sync_worlds
-    from multiverse_tracker.engine.logic import LogicEngine
-    from multiverse_tracker.paths import data_dir
-    from multiverse_tracker.settings import load
-
-    data = data_dir()
-    config = load(data / "settings.json")
-    missing = sync_worlds([Path(path) for path in config.worlds_dirs], data)
-    activate(ensure_archipelago(data), data)
-    return LogicEngine(players_dir or config.players_dir or data / "players"), missing_worlds_message(missing) if missing else ""
+# Temporary compatibility for the bot package, removed with it in Task 8.
+from multiverse_tracker.ap.bootstrap import bootstrap_engine as bootstrap_engine

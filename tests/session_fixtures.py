@@ -9,7 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from multiverse_tracker.ap.bootstrap import AP_DIRNAME, sync_worlds
+from multiverse_tracker.ap.bootstrap import AP_VERSION
+
+AP_DIRNAME = f"archipelago-{AP_VERSION}"
 from multiverse_tracker.paths import HOME_ENV
 from multiverse_tracker.session import protocol as p
 
@@ -76,8 +78,11 @@ async def session_factory(ap_home, tmp_path):
     ):
         home = tmp_path / f"home-{len(sessions)}"
         home.mkdir()
-        if worlds_dirs:
-            (home / "settings.json").write_text(json.dumps({"worlds_dirs": list(worlds_dirs)}))
+        folder = home / "Archipelago"
+        folder.mkdir()
+        (folder / "manifest.json").write_text('{"version": [0, 6, 8]}')
+        (folder / "worlds").mkdir()
+        (home / "settings.json").write_text(json.dumps({"archipelago_dir": str(folder)}))
         (home / AP_DIRNAME).symlink_to(ap_home / AP_DIRNAME, target_is_directory=True)
         if world:
             source = tmp_path / f"worlds-{len(sessions)}"
@@ -97,7 +102,9 @@ async def session_factory(ap_home, tmp_path):
                     '    def create_regions(self) -> None:\n        __import__("time").sleep(1)\n',
                 )
             init.write_text(text)
-            sync_worlds([source], home)
+            from conftest import pack_world
+
+            (folder / "worlds" / "mvt_testworld.apworld").write_bytes(pack_world(source / "mvt_testworld"))
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-m",

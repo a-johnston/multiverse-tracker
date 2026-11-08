@@ -80,9 +80,9 @@ async def collect(args: argparse.Namespace) -> SnapshotMsg:
     try:
 
         def bootstrap() -> tuple[type[SessionClient], LogicEngine]:
-            from multiverse_tracker.ap.runtime import bootstrap_engine
+            from multiverse_tracker.ap.bootstrap import bootstrap_engine
 
-            engine, _warning = bootstrap_engine(args.ours_yamls)
+            engine = bootstrap_engine(args.ours_yamls)
             from multiverse_tracker.session.client import SessionClient
 
             return SessionClient, engine
