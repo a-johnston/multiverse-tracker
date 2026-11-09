@@ -134,6 +134,71 @@ def test_filter_fuzzy_across_columns(qtbot):
     assert len(pane.model.rows) == 3
 
 
+def test_filter_applies_to_rows_that_arrive_later(qtbot):
+    pane = HintsPane()
+    qtbot.addWidget(pane)
+    pane.apply(p.Hints([hint("Bob", "Lantern")]))
+    pane.filter.setText("zoe key")
+    assert pane.model.rows == []
+    pane.apply(p.Hints([hint("Bob", "Lantern"), hint("Zoe", "Key")]))
+    assert [r["finder_name"] for r in pane.model.rows] == ["Zoe"]
+    pane.filter.setText("")
+    assert len(pane.model.rows) == 2
+
+
+def test_sorting_does_not_rebuild_filter_text(monkeypatch):
+    from multiverse_tracker.ui.models import RowsModel
+
+    model = RowsModel([("a", "A"), ("b", "B")])
+    model.set_filter("z")
+    model.replace([{"a": 1, "b": "Z"}, {"a": 2, "b": "Z"}, {"a": 2, "b": "A"}])
+    assert [r["a"] for r in model.rows] == [1, 2]
+    built = []
+    monkeypatch.setattr(model, "filter_text", lambda row: built.append(row) or "")
+    model.sort(0, Qt.SortOrder.DescendingOrder)
+    model.set_filter("zz")
+    assert built == []
+    assert [r["a"] for r in model.rows] == []
+
+
+def test_sorting_and_moving_columns_do_not_refilter(monkeypatch):
+    from multiverse_tracker import fuzzy
+    from multiverse_tracker.ui.models import RowsModel
+
+    model = RowsModel([("a", "A"), ("b", "B"), ("c", "C")])
+    model.replace([{"a": 1, "b": "Zed", "c": "A"}, {"a": 1, "b": "Zoe", "c": "B"}, {"a": 2, "b": "Amy", "c": "C"}])
+    model.set_filter("z")
+    assert [r["b"] for r in model.rows] == ["Zed", "Zoe"]
+    made = []
+    real_matcher = fuzzy.Matcher
+    monkeypatch.setattr(fuzzy, "Matcher", lambda query: made.append(query) or real_matcher(query))
+    model.sort(2, Qt.SortOrder.DescendingOrder)
+    assert [r["b"] for r in model.rows] == ["Zoe", "Zed"]
+    model.set_tiebreak([2, 1, 0])
+    model.sort(0)
+    assert [r["b"] for r in model.rows] == ["Zed", "Zoe"]  # ties on a broken by c, ascending
+    assert made == []
+    model.set_filter("")
+    assert [r["b"] for r in model.rows] == ["Zed", "Zoe", "Amy"]  # still sorted by a after unfiltering
+
+
+def test_sort_order_does_not_depend_on_how_it_was_reached():
+    # The filtered rows keep arrival order, so equal keys land the same whatever was sorted before.
+    from multiverse_tracker.ui.models import RowsModel
+
+    rows = [{"a": 1, "b": "Y"}, {"a": 1, "b": "X"}, {"a": 0, "b": "Z"}]
+    direct = RowsModel([("a", "A"), ("b", "B")])
+    direct.replace(rows)
+    direct.set_tiebreak([0])  # no tiebreak column, so stability alone decides ties
+    direct.sort(0)
+    detour = RowsModel([("a", "A"), ("b", "B")])
+    detour.replace(rows)
+    detour.set_tiebreak([0])
+    detour.sort(1)
+    detour.sort(0)
+    assert [r["b"] for r in direct.rows] == [r["b"] for r in detour.rows] == ["Z", "Y", "X"]
+
+
 def test_checks_group_rank_order(qtbot):
     pane = ChecksPane()
     qtbot.addWidget(pane)

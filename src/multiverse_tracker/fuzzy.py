@@ -13,7 +13,7 @@ from __future__ import annotations
 import heapq
 import itertools
 from bisect import bisect_left
-from collections import Counter
+from collections import Counter, OrderedDict
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -86,7 +86,7 @@ class _Info:
     bonus: bytes  # bonus value per character
     found: dict[str, list[int]]  # lowered character -> ascending indices, filled on first use
     # (token, lo, hi) -> alignment. While typing, earlier tokens repeat on every keystroke.
-    aligned: dict[tuple[str, int, int], tuple[int, tuple[int, ...]] | None]
+    aligned: _Lru[tuple[str, int, int], tuple[int, tuple[int, ...]] | None]
 
     def positions(self, ch: str) -> list[int]:
         found = self.found.get(ch)
@@ -99,23 +99,52 @@ class _Info:
         return found
 
 
+class _Lru[K, V](OrderedDict[K, V]):
+    """A bounded cache that drops its least recently used entry.
+
+    An OrderedDict rather than a dict: deleting a dict's first key leaves a hole that every later
+    `next(iter(d))` steps over until the dict resizes, so evicting from a full dict slows down the
+    longer it runs. OrderedDict evicts and refreshes in constant time.
+
+    Callers look up with `get` and refresh a hit with `move_to_end` themselves: both run in C, and the
+    name cache is consulted for every candidate on every keystroke.
+    """
+
+    def __init__(self, limit: int) -> None:
+        super().__init__()
+        self.limit = limit
+
+    def store(self, key: K, value: V) -> V:
+        self[key] = value
+        if len(self) > self.limit:
+            self.popitem(last=False)
+        return value
+
+
+class _Missing:
+    pass
+
+
+_MISSING = _Missing()  # cached values may be None, so a miss needs its own marker
+
+_ALIGNED_MAX = 64  # per name
+
+
 def _info(text: str) -> _Info:
     bonus_string = _bonus_string(text)
-    return _Info(_lower(text), bonus_string, text.casefold(), bonus_string.encode().translate(_BONUS_BYTES), {}, {})
+    bonus = bonus_string.encode().translate(_BONUS_BYTES)
+    return _Info(_lower(text), bonus_string, text.casefold(), bonus, {}, _Lru(_ALIGNED_MAX))
 
 
 # Names are reused on every keystroke, so their derived data is cached; bounded so it cannot grow forever.
-_NAME_CACHE: dict[str, _Info] = {}
-_NAME_CACHE_MAX = 500_000
-_ALIGNED_MAX = 64  # per name
+_NAME_CACHE: _Lru[str, _Info] = _Lru(500_000)
 
 
 def _name_info(text: str) -> _Info:
     info = _NAME_CACHE.get(text)
     if info is None:
-        if len(_NAME_CACHE) >= _NAME_CACHE_MAX:
-            del _NAME_CACHE[next(iter(_NAME_CACHE))]  # drop the oldest rather than everything
-        info = _NAME_CACHE[text] = _info(text)
+        return _NAME_CACHE.store(text, _info(text))
+    _NAME_CACHE.move_to_end(text)
     return info
 
 
@@ -167,8 +196,8 @@ def _sweep(prev: dict[int, int], cands: list[int], bonus: bytes) -> tuple[dict[i
 def _prune(levels: list[dict[int, int]], need: float) -> bool:
     """Drop states that cannot reach `need`, or that a state with fewer skips at the same position beats.
 
-    Returns whether any state survives. Levels are in skip order, so the first score seen for a
-    position is the best one.
+    Levels are in skip order, so a state survives only when it clears `need` and beats every state at
+    its position that used fewer skips. Returns whether any state survives.
     """
     seen: dict[int, int] = {}
     alive = False
@@ -262,35 +291,36 @@ class _Query:
 
 
 # Typing a query re-derives the same prefixes on every candidate and every keystroke, so prepared
-# queries are kept too; bounded so it cannot grow forever.
-_QUERY_CACHE: dict[str, _Query] = {}
-_QUERY_CACHE_MAX = 64
+# queries are kept too, keyed by their tokens so spacing and case variants share one entry.
+_QUERY_CACHE: _Lru[tuple[str, ...], _Query] = _Lru(64)
+
+
+def _token(index: int, chars: str) -> _Token:
+    n = len(chars)
+    # Against itself a token matches every character as one run from the start bonus, plus any word
+    # boundary inside it (only after punctuation: the token is lowercased, so there is no camelCase).
+    inner_boundaries = _bonus_string(chars).count("1")
+    ideal = n * SCORE_MATCH + BONUS_START + (n - 1) * BONUS_CONSECUTIVE + inner_boundaries * BONUS_BOUNDARY
+    ceiling = n * SCORE_MATCH + BONUS_START + (n - 1) * (BONUS_CONSECUTIVE + BONUS_BOUNDARY)
+    skips = -(-n // CHARS_PER_SKIP)
+    return _Token(index, chars, skips, Counter(chars), ideal, MIN_TOKEN_FRACTION * ideal, ceiling)
 
 
 def _prepare(query: str) -> _Query:
-    """The tokens, cutoff and memo table a query needs, computed once per query string."""
-    prepared = _QUERY_CACHE.get(query)
-    if prepared is None:
-        tokens = []
-        for index, chars in enumerate(_lower(query).split()):
-            own = _info(chars)
-            # Against itself a token matches every character, the first at the start bonus and each
-            # other one as a run, plus any word boundary inside it (camelCase).
-            ideal = len(chars) * SCORE_MATCH + BONUS_START + (len(chars) - 1) * BONUS_CONSECUTIVE + sum(own.bonus[1:])
-            ceiling = len(chars) * SCORE_MATCH + BONUS_START + (len(chars) - 1) * (BONUS_CONSECUTIVE + BONUS_BOUNDARY)
-            skips = -(-len(chars) // CHARS_PER_SKIP)
-            tokens.append(_Token(index, chars, skips, Counter(chars), ideal, MIN_TOKEN_FRACTION * ideal, ceiling))
-        tokens.sort(key=lambda t: (-len(t.chars), t.index))  # longest first, ties in query order
-        # The result depends only on where query characters sit and on the bonus pattern, so names
-        # that look the same through that lens ("Location 5 of Region 3" vs "... 17 of ...") share one
-        # scoring run. Blanking uses a tab, which no token can contain because tokens come from
-        # split(); real tabs stay distinct from blanks through the bonus pattern.
-        used = set("".join(t.chars for t in tokens))
-        table = "".join(chr(c) if chr(c) in used else "\t" for c in range(128))
-        if len(_QUERY_CACHE) >= _QUERY_CACHE_MAX:
-            del _QUERY_CACHE[next(iter(_QUERY_CACHE))]
-        prepared = _QUERY_CACHE[query] = _Query(tokens, MIN_QUERY_FRACTION * sum(t.ideal for t in tokens), table)
-    return prepared
+    """The tokens, cutoff and memo table a query needs, computed once per distinct query."""
+    words = tuple(_lower(query).split())
+    prepared = _QUERY_CACHE.get(words)
+    if prepared is not None:
+        _QUERY_CACHE.move_to_end(words)
+        return prepared
+    tokens = sorted(itertools.starmap(_token, enumerate(words)), key=lambda t: (-len(t.chars), t.index))
+    # The result depends only on where query characters sit and on the bonus pattern, so names that
+    # look the same through that lens ("Location 5 of Region 3" vs "... 17 of ...") share one scoring
+    # run. Blanking uses a tab, which no token can contain because tokens come from split().
+    used = set("".join(words))
+    table = "".join(chr(c) if chr(c) in used else "\t" for c in range(128))
+    cutoff = MIN_QUERY_FRACTION * sum(t.ideal for t in tokens)
+    return _QUERY_CACHE.store(words, _Query(tokens, cutoff, table))
 
 
 def _placeable(tokens: list[_Token], lowered: str) -> tuple[list[_Token], int]:
@@ -315,18 +345,17 @@ def _best_placement(token: _Token, info: _Info, free: list[tuple[int, int]]) -> 
     """The best alignment of `token` in any free range, with the index of the range it landed in.
 
     Alignments are cached per name and range, so a token that is unchanged between keystrokes is
-    reused. The cache is bounded per name by dropping its oldest entries.
+    reused.
     """
     aligned = info.aligned
     best: tuple[int, tuple[int, ...], int] | None = None
     for i, (lo, hi) in enumerate(free):
         key = (token.chars, lo, hi)
-        try:
-            result = aligned[key]
-        except KeyError:
-            result = aligned[key] = _align(token, info, lo, hi)
-            while len(aligned) > _ALIGNED_MAX:
-                del aligned[next(iter(aligned))]
+        result = aligned.get(key, _MISSING)
+        if isinstance(result, _Missing):
+            result = aligned.store(key, _align(token, info, lo, hi))
+        else:
+            aligned.move_to_end(key)
         if result is not None and (best is None or result[0] > best[0]):
             best = (result[0], result[1], i)
     return best
@@ -358,31 +387,59 @@ def _score(query: _Query, info: _Info) -> tuple[int, tuple[int, ...]] | None:
         starts.sort()
         if all(a[1] < b[1] for a, b in itertools.pairwise(starts)):
             total += BONUS_IN_ORDER
-    if total <= 0 or total < query.cutoff:
+    if total < query.cutoff:  # every token's ideal is positive, so the cutoff is too
         return None
     return total, tuple(sorted(matched))
+
+
+class Matcher:
+    """A query prepared once, for testing many texts one at a time: a filter rather than a ranking.
+
+    Texts that blank and bonus alike score identically, so they share one scoring run for as long as
+    the matcher lives. That memo grows with every distinct text shape it sees, so make one matcher
+    per pass over the texts rather than keeping one for a whole session.
+    """
+
+    __slots__ = ("_memo", "_query")
+
+    def __init__(self, query: str) -> None:
+        self._query = _prepare(query)
+        self._memo: dict[str, tuple[int, tuple[int, ...]] | None] = {}
+
+    def __bool__(self) -> bool:
+        """Whether the query has any tokens; an empty or blank query keeps every text."""
+        return bool(self._query.tokens)
+
+    def test(self, text: str) -> Match | None:
+        """How `text` matches, or None when it does not. Every text matches an empty query."""
+        if not self._query.tokens:
+            return Match(text, 0, ())
+        result = self._scored(_name_info(text))
+        return None if result is None else Match(text, result[0], result[1])
+
+    def _scored(self, info: _Info) -> tuple[int, tuple[int, ...]] | None:
+        key = info.lowered.translate(self._query.table) + info.bonus_string
+        try:
+            return self._memo[key]
+        except KeyError:
+            result = self._memo[key] = _score(self._query, info)
+            return result
 
 
 def match(query: str, candidates: Iterable[str], limit: int = 50) -> list[Match]:
     """Fuzzy-match query against candidates, best first.
 
     Ordering: higher score, then shorter text, then alphabetical. An empty query returns
-    the first `limit` candidates alphabetically.
+    the first `limit` candidates alphabetically. To keep or drop texts one at a time, use Matcher.
     """
-    prepared = _prepare(query)
-    if not prepared.tokens:
+    matcher = Matcher(query)
+    if not matcher:
         ordered = heapq.nsmallest(limit, candidates, key=lambda t: (t.casefold(), t))
         return [Match(t, 0, ()) for t in ordered]
-    # Names that blank and bonus alike score identically, so they share one scoring run.
-    memo: dict[str, tuple[int, tuple[int, ...]] | None] = {}
     scored = []
     for text in candidates:
         info = _name_info(text)
-        key = info.lowered.translate(prepared.table) + info.bonus_string
-        try:
-            result = memo[key]
-        except KeyError:
-            result = memo[key] = _score(prepared, info)
+        result = matcher._scored(info)
         if result is not None:
             scored.append((-result[0], len(text), info.folded, text, result[1]))
     best = heapq.nsmallest(limit, scored)

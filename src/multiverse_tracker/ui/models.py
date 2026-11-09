@@ -42,6 +42,8 @@ class RowsModel(QAbstractTableModel):
         self.columns = columns
         self.rows: list[Row] = []
         self._all_rows: list[Row] = []
+        self._texts: list[str] = []  # what the filter matches for each of _all_rows
+        self._filtered: list[Row] = []  # _all_rows that pass the filter, in arrival order
         self._tiebreak = list(range(len(columns)))
         self._query = ""
         self.sort_column: int | None = None
@@ -74,25 +76,46 @@ class RowsModel(QAbstractTableModel):
     def sort_value(self, row: Row, column: int) -> Any:
         return row.get(self.columns[column][0], "")
 
+    # Filtering and ordering are separate passes: a new filter or new rows change which rows show, but
+    # sorting and moving columns only reorder them, so they reuse the filtered rows.
+
     def set_tiebreak(self, order: list[int]) -> None:
         self._tiebreak = order
-        self._refresh()
+        self._order()
 
     def set_filter(self, query: str) -> None:
         self._query = query
-        self._refresh()
+        self._filter()
 
     def replace(self, rows: Iterable[Row]) -> None:
         self._all_rows = list(rows)
-        self._refresh()
+        # Rows only change through here, so their filter text is built once per update rather than on
+        # every keystroke.
+        self._texts = [self.filter_text(row) for row in self._all_rows]
+        self._filter()
 
-    def _refresh(self) -> None:
-        rows = [
-            row
-            for row in self._all_rows
-            if not self._query
-            or fuzzy.match(self._query, [" ".join(str(self.display_value(row, c)) for c in range(len(self.columns)))], limit=1)
-        ]
+    def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
+        self.sort_column, self.sort_order = column, order
+        self._order()
+
+    def filter_text(self, row: Row) -> str:
+        """The text the filter matches a row against: every column as displayed."""
+        return " ".join(str(self.display_value(row, c)) for c in range(len(self.columns)))
+
+    def _filter(self) -> None:
+        # One matcher per pass, so rows of the same shape share a scoring run without its memo
+        # outliving this pass.
+        matcher = fuzzy.Matcher(self._query)
+        if matcher:
+            self._filtered = [row for row, text in zip(self._all_rows, self._texts, strict=True) if matcher.test(text)]
+        else:
+            self._filtered = self._all_rows
+        self._order()
+
+    def _order(self) -> None:
+        # Always from the filtered rows in arrival order, so ties land the same however the user got
+        # to this sort.
+        rows = list(self._filtered)
         if self.sort_column is not None:
             column = self.sort_column
             rows.sort(key=lambda row: tuple(self.sort_value(row, c) for c in self._tiebreak if c != column))
@@ -102,10 +125,6 @@ class RowsModel(QAbstractTableModel):
         self.beginResetModel()
         self.rows = rows
         self.endResetModel()
-
-    def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
-        self.sort_column, self.sort_order = column, order
-        self._refresh()
 
 
 def table(model: RowsModel) -> QTableView:

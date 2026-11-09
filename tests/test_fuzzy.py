@@ -1,3 +1,4 @@
+import dataclasses
 import random
 import time
 from pathlib import Path
@@ -113,28 +114,94 @@ def test_broad_queries_over_twenty_thousand_candidates_are_fast(query, warm):
 
 
 def test_prepared_queries_are_reused():
-    # Typing derives tokens once per query string; a cleared cache means a fresh derivation.
+    # Typing derives tokens once per query; a cleared cache means a fresh derivation.
     prepared = fuzzy._prepare("chest zone")
     assert fuzzy._prepare("chest zone") is prepared
     fuzzy._QUERY_CACHE.clear()
     assert fuzzy._prepare("chest zone") is not prepared
 
 
-def test_filtering_a_table_row_by_row_is_fast():
+def test_query_spacing_and_case_share_a_prepared_query():
+    assert fuzzy._prepare(" Chest  zone ") is fuzzy._prepare("chest zone")
+
+
+def test_filtering_a_table_row_by_row_derives_the_query_once(monkeypatch):
     # Pane filters match one row per call on every keystroke, so the query must be derived once per
-    # keystroke instead of once per row. Best of three runs, so a busy machine can't fail it.
+    # keystroke instead of once per row. Counting derivations guards that without a timing limit.
     rows = [f"{loc} | finder Bob | item Lantern" for loc in OOT[:1500]]
     query = "boss key forest temple"
     _clear_caches()
-    match(query, rows)  # the names are already derived, as they are after a list loads
     expected = len(match(query, rows, limit=len(rows)))
-    best = float("inf")
-    for _ in range(3):
-        start = time.perf_counter()
-        kept = [row for row in rows if match(query, [row], limit=1)]
-        best = min(best, time.perf_counter() - start)
+    _clear_caches()
+    derived = []
+    real_token = fuzzy._token
+    monkeypatch.setattr(fuzzy, "_token", lambda index, chars: derived.append(chars) or real_token(index, chars))
+    kept = [row for row in rows if match(query, [row], limit=1)]
     assert len(kept) == expected
-    assert best < 0.05
+    assert sorted(derived) == sorted(query.split())
+
+
+@pytest.mark.parametrize("query", ["boss key forest temple", "frest tmple", "gs kak", "zz qq", "deku"])
+def test_matcher_agrees_with_match(query):
+    rows = [f"{loc} | finder Bob | item Lantern" for loc in OOT[:1500]]
+    ranked = {m.text: m for m in match(query, rows, limit=len(rows))}
+    matcher = fuzzy.Matcher(query)
+    tested = {text: m for text in rows if (m := matcher.test(text))}
+    assert tested == ranked
+
+
+def test_a_blank_matcher_keeps_everything():
+    matcher = fuzzy.Matcher("   ")
+    assert not matcher
+    assert matcher.test("anything") == fuzzy.Match("anything", 0, ())
+    assert fuzzy.Matcher("greg")
+
+
+def test_matcher_scores_each_text_shape_once(monkeypatch):
+    # Rows that differ only in characters the query doesn't use share one scoring run.
+    _clear_caches()
+    calls = []
+    real_score = fuzzy._score
+    monkeypatch.setattr(fuzzy, "_score", lambda *args: calls.append(args) or real_score(*args))
+    matcher = fuzzy.Matcher("loc reg")
+    kept = [text for text in NAMES_20K[:500] if matcher.test(text)]
+    assert len(kept) == 500
+    assert len(calls) < 50
+
+
+@pytest.mark.parametrize("chars", ["a", "greg", "aaaa", "c-3po", "deku.stick", "x_y_z", "1st"])
+def test_token_ideal_is_its_score_against_itself(chars):
+    # The ideal is arithmetic; it must equal the alignment of the token against its own text.
+    token = fuzzy._token(0, chars)
+    exact = dataclasses.replace(token, skips=0, floor=fuzzy._NEG)
+    result = fuzzy._align(exact, fuzzy._info(chars), 0, len(chars))
+    assert result is not None
+    assert result[0] == token.ideal
+
+
+def test_name_cache_keeps_recently_used_names(monkeypatch):
+    monkeypatch.setattr(fuzzy._NAME_CACHE, "limit", 2)
+    _clear_caches()
+    a = fuzzy._name_info("a")
+    fuzzy._name_info("b")
+    assert fuzzy._name_info("a") is a  # a hit refreshes "a", so "b" is now the oldest
+    fuzzy._name_info("c")
+    assert list(fuzzy._NAME_CACHE) == ["a", "c"]
+    _clear_caches()
+
+
+def test_a_failed_alignment_is_cached(monkeypatch):
+    # None means "no alignment", not "not cached", so a hopeless token is not re-aligned every keystroke.
+    # The text has a, b and c (d is within the skip allowance) but spread too far apart to place.
+    text = "a" + "x" * 20 + "b" + "x" * 20 + "c"
+    _clear_caches()
+    assert match("abcd", [text]) == []
+    assert list(fuzzy._name_info(text).aligned.values()) == [None]
+    calls = []
+    real_align = fuzzy._align
+    monkeypatch.setattr(fuzzy, "_align", lambda *args: calls.append(args) or real_align(*args))
+    assert match("abcd", [text]) == []
+    assert calls == []
 
 
 def test_tokens_match_out_of_order():
