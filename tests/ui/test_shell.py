@@ -113,11 +113,13 @@ def test_theme_keeps_every_palette_color_readable(qtbot):
         app.setPalette(previous)
 
 
-def test_cli_url_fills_name_password_and_address(monkeypatch):
+def test_cli_passes_address_name_and_password_unchanged(monkeypatch):
     calls = []
     monkeypatch.setattr("multiverse_tracker.ui.app.run", lambda *args: calls.append(args) or 0)
-    assert cli.main(["archipelago://Riley%20S:pw@archipelago.gg:57814"]) == 0
+    assert cli.main(["archipelago.gg:57814", "--name", "Riley S", "--password", "pw"]) == 0
     assert calls[-1] == ("archipelago.gg:57814", "Riley S", "pw")
+    assert cli.main(["archipelago://Riley:pw@archipelago.gg:57814"]) == 0
+    assert calls[-1] == ("archipelago://Riley:pw@archipelago.gg:57814", None, None)
     assert cli.main(["host:1234", "--name", "Bob"]) == 0
     assert calls[-1] == ("host:1234", "Bob", None)
     assert cli.main([" Archipelago.gg:38281 "]) == 0

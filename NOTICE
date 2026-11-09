@@ -6,6 +6,8 @@ This project builds on the following MIT-licensed work.
 Archipelago (https://github.com/ArchipelagoMW/Archipelago), MIT License.
 Archipelago's source (tag 0.6.8) is downloaded at runtime and embedded as a
 library. Its generation, server and client code is not redistributed here.
+The test fixture tests/fixtures/oot_locations.txt lists the location names from
+worlds/oot/LocationList.py in this source.
 
 Universal Tracker (https://github.com/FarisTheAncient/Archipelago, commit
 d923c75), MIT License. The logic engine in src/multiverse_tracker/engine/logic.py

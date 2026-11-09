@@ -1,12 +1,10 @@
 # Multiverse Tracker
 
-A desktop tracker and interactive hint assistant for [Archipelago](https://archipelago.gg) multiworlds. It shows what's in logic, along with the console and hint table you'd expect, in a window whose panes you can drag and split.
-
-One isolated session process runs each apworld's real generation and rule code using a managed copy of Archipelago that matches your installed version. Downloads are SHA-256 verified before use. The UI never imports Archipelago. See [Runtime architecture](docs/runtime-architecture.md).
+A tracker for [Archipelago](https://archipelago.gg) multiworlds heavily inspired by [Universal Tracker](https://archipelago.miraheze.org/wiki/Universal_Tracker). In addition to showing hints, checks, and the console, a players tab is also displayed showing the multiworld progress and, if the worlds and configs are available, how many in-logic and glitched checks are available for each slot. If logged in as the room admin, a button to auto-hint the most useful next item for a given slot is available.
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/). Python 3.12 or 3.13 is required, and uv fetches one if needed.
+Requires Python 3.12 or 3.13. Recommended to use [uv](https://docs.astral.sh/uv/) to build the venv, pyproject, and add to the path:
 
 ```sh
 uv tool install .
@@ -18,7 +16,7 @@ uv tool install .
 multiverse-tracker
 multiverse-tracker https://archipelago.gg/room/ROOM_ID --name Riley
 multiverse-tracker archipelago.gg:57814 --name Riley
-multiverse-tracker archipelago://Riley:password@archipelago.gg:57814
+multiverse-tracker archipelago.gg:57814 --name Riley --password secret
 ```
 
 On first run, **point at your Archipelago data folder** (for example `~/.local/share/Archipelago` for a Linux AppImage, or your Windows Archipelago install). The tracker reads its version and user worlds from `worlds/`. It never changes your `host.yaml` or copies worlds back.
@@ -27,7 +25,7 @@ Leave **Players folder** blank to use `<Archipelago folder>/Players`, or choose 
 
 The matching Archipelago source is downloaded into the tracker's data directory, so initial setup needs network access. Unknown releases require explicit approval of their SHA-256 before extraction or execution. Set `MULTIVERSE_TRACKER_HOME` to change the tracker data directory.
 
-**Paste a room URL**, enter your slot name and optional room password, and connect. A sleeping room is woken and its connection port resolved automatically. A plain `host:port` also works, but has no Players progress view. All three fields are used exactly as typed: no bare-port expansion, trimming or auto-correction. Only the last address and name are saved, never passwords. In the UI, addresses containing embedded credentials are refused; use the separate fields. The CLI still accepts `archipelago://` links and separates their credentials before launching the UI.
+**Paste a room URL**, enter your slot name and optional room password, and connect. A sleeping room is woken and its connection port resolved automatically. A plain `host:port` also works, but has no Players progress view. All three fields are used exactly as typed: no bare-port expansion, trimming or auto-correction. Only the last address and name are saved, never passwords. Addresses with embedded credentials (such as `archipelago://name:password@host:port`) are refused; use the separate fields, or `--name` and `--password` on the command line.
 
 ### Panes
 
