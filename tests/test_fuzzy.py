@@ -15,6 +15,12 @@ NAMES = [
 ]
 
 
+def _clear_caches() -> None:
+    """Start a run the way a freshly loaded list does: no derived name data, no prepared query."""
+    fuzzy._NAME_CACHE.clear()
+    fuzzy._QUERY_CACHE.clear()
+
+
 def test_greg_without_trailing_space():
     assert match("greg", NAMES)[0].text == "Greg the Green Rupee"
 
@@ -96,7 +102,7 @@ def test_broad_queries_over_twenty_thousand_candidates_are_fast(query, warm):
     # Best of three, so a busy machine can't fail it. The limit itself stays put.
     best = float("inf")
     for _ in range(3):
-        fuzzy._NAME_CACHE.clear()
+        _clear_caches()
         if warm:
             match(query, NAMES_20K)
         start = time.perf_counter()
@@ -104,6 +110,31 @@ def test_broad_queries_over_twenty_thousand_candidates_are_fast(query, warm):
         best = min(best, time.perf_counter() - start)
     assert best < 0.1
     assert len(result) == 50
+
+
+def test_prepared_queries_are_reused():
+    # Typing derives tokens once per query string; a cleared cache means a fresh derivation.
+    prepared = fuzzy._prepare("chest zone")
+    assert fuzzy._prepare("chest zone") is prepared
+    fuzzy._QUERY_CACHE.clear()
+    assert fuzzy._prepare("chest zone") is not prepared
+
+
+def test_filtering_a_table_row_by_row_is_fast():
+    # Pane filters match one row per call on every keystroke, so the query must be derived once per
+    # keystroke instead of once per row. Best of three runs, so a busy machine can't fail it.
+    rows = [f"{loc} | finder Bob | item Lantern" for loc in OOT[:1500]]
+    query = "boss key forest temple"
+    _clear_caches()
+    match(query, rows)  # the names are already derived, as they are after a list loads
+    expected = len(match(query, rows, limit=len(rows)))
+    best = float("inf")
+    for _ in range(3):
+        start = time.perf_counter()
+        kept = [row for row in rows if match(query, [row], limit=1)]
+        best = min(best, time.perf_counter() - start)
+    assert len(kept) == expected
+    assert best < 0.05
 
 
 def test_tokens_match_out_of_order():
@@ -199,7 +230,7 @@ def test_typing_into_a_real_location_list_fits_a_frame(query):
     # Best of three runs, so a busy machine can't fail it.
     best = float("inf")
     for _ in range(3):
-        fuzzy._NAME_CACHE.clear()
+        _clear_caches()
         slowest = 0.0
         for end in range(1, len(query) + 1):
             start = time.perf_counter()
