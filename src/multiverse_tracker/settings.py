@@ -1,5 +1,3 @@
-"""Persistent app settings stored as JSON."""
-
 from __future__ import annotations
 
 import json

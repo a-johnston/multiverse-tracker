@@ -1,5 +1,3 @@
-"""Small atomic JSON files; never use server data storage as authority."""
-
 import json
 import os
 import tempfile

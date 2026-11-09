@@ -1,5 +1,3 @@
-"""Hint ranking is independent of networking and policy; revise it here."""
-
 from __future__ import annotations
 
 from collections import Counter

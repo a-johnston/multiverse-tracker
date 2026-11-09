@@ -1,5 +1,3 @@
-"""AP-free WebHost room resolution and cached tracker data (team zero)."""
-
 import json
 import re
 import time

@@ -1,5 +1,3 @@
-"""Plain data the logic engine returns. No Archipelago imports, so any process can use these."""
-
 from dataclasses import dataclass, field
 from enum import StrEnum
 
