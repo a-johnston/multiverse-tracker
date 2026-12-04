@@ -65,6 +65,9 @@ class RowsModel(QAbstractTableModel):
         row = self.rows[index.row()]
         if role == Qt.ItemDataRole.DisplayRole:
             return self.display_value(row, index.column())
+        if role == Qt.ItemDataRole.ToolTipRole:
+            value = self.display_value(row, index.column())
+            return None if value is None or value == "" else str(value)
         if role == Qt.ItemDataRole.EditRole:
             return row.get(self.columns[index.column()][0], "")
         if role == Qt.ItemDataRole.ForegroundRole and row.get("group") in PALETTE:

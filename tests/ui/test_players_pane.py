@@ -40,28 +40,38 @@ def test_sort_and_dim(qtbot):
     assert pane.model.data(pane.model.index(0, 5)) == "3 / 11"
 
 
-def test_only_progress_cells_have_tooltips_and_copy_keeps_all_options(qtbot):
+def test_tooltips_show_full_cell_values_and_copy_keeps_all_options(qtbot, monkeypatch):
     pane = PlayersPane()
     qtbot.addWidget(pane)
     instant = datetime(2026, 1, 4, 5, 6, 7, tzinfo=UTC)
+    monkeypatch.setattr(time, "time", lambda: instant.timestamp() + 3600)
     options = "\n".join(f"option_{i}: value" for i in range(150))
-    player = row(last_check=instant.timestamp(), options=options)
+    player = row(game="A long game name", checked=175, total=912, last_check=instant.timestamp(), options=options)
     pane.apply(p.Players([player], "", []))
     model = pane.model
     tips = [model.index(0, col).data(Qt.ItemDataRole.ToolTipRole) for col in range(model.columnCount())]
-    assert tips == [None] * 5 + ["27.3% complete", instant.astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"), None]
+    assert tips == [
+        "Bob",
+        "A long game name",
+        "BK",
+        "0",
+        "1",
+        "175/912 (19.2%)",
+        f"1 h ago ({instant.astimezone():%Y-%m-%d %H:%M:%S %Z})",
+        None,
+    ]
     pane.assignment_menu(player).actions()[-1].trigger()
-    assert QApplication.clipboard().text() == f"Game · BK\nBob · YAML: /bob.yaml\n{options}"
+    assert QApplication.clipboard().text() == f"A long game name · BK\nBob · YAML: /bob.yaml\n{options}"
 
 
-def test_no_tooltips_for_unknown_progress_or_zero_total(qtbot):
+def test_unknown_progress_and_zero_total_tooltips_use_display_value(qtbot):
     pane = PlayersPane()
     qtbot.addWidget(pane)
     pane.apply(p.Players([row("Unknown", checked=None, total=None, last_check=None), row("Empty", checked=0, total=0)], "", []))
     model = pane.model
-    assert model.index(0, 5).data(Qt.ItemDataRole.ToolTipRole) is None
-    assert model.index(0, 6).data(Qt.ItemDataRole.ToolTipRole) is None
-    assert model.index(1, 5).data(Qt.ItemDataRole.ToolTipRole) is None
+    assert model.index(0, 5).data(Qt.ItemDataRole.ToolTipRole) == "– / –"
+    assert model.index(0, 6).data(Qt.ItemDataRole.ToolTipRole) == "–"
+    assert model.index(1, 5).data(Qt.ItemDataRole.ToolTipRole) == "0 / 0"
 
 
 def test_hint_buttons_follow_admin(qtbot):
@@ -162,7 +172,7 @@ def test_error_row_shows_reason_and_no_hint_button(qtbot):
     assert [r["name"] for r in pane.model.rows] == ["Bob", "Carol"]  # Errors sort last.
     model = pane.model
     assert model.index(1, 3).data() == "–" and model.index(1, 4).data() == "–"
-    assert model.index(1, 0).data(Qt.ItemDataRole.ToolTipRole) is None
+    assert model.index(1, 0).data(Qt.ItemDataRole.ToolTipRole) == "Carol"
     assert "Copy slot details" in pane.status.text()
     assert model.index(1, 0).data(Qt.ItemDataRole.ForegroundRole) == QColor("#EE0000")
     pane.assignment_menu(failed).actions()[-1].trigger()

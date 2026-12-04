@@ -39,33 +39,35 @@ class PlayersModel(RowsModel):
             ]
         )
 
+    def display_value(self, row: Row, column: int):
+        if column in (3, 4) and row[self.columns[column][0]] is None:
+            return "–"  # A world that didn't load has no logic counts.
+        if column == 5:
+            checked = "–" if row["checked"] is None else row["checked"]
+            total = "–" if row["total"] is None else row["total"]
+            return f"{checked} / {total}"
+        if column == 6:
+            return relative_time(row["last_check"])
+        return super().display_value(row, column)
+
     def data(self, index: ModelIndex, role: int = Qt.ItemDataRole.DisplayRole):
         if index.isValid():
             row = self.rows[index.row()]
+            column = index.column()
             if role == Qt.ItemDataRole.ToolTipRole:
-                if index.column() == 5:
+                if column == 5:
                     checked, total = row["checked"], row["total"]
                     if checked is not None and total is not None and total > 0:
-                        return f"{checked / total:.1%} complete"
-                elif index.column() == 6 and row["last_check"] is not None:
+                        return f"{checked}/{total} ({checked / total:.1%})"
+                if column == 6 and row["last_check"] is not None:
                     local = datetime.fromtimestamp(row["last_check"], UTC).astimezone()
-                    return local.strftime("%Y-%m-%d %H:%M:%S %Z")
-                return None
-            if role == Qt.ItemDataRole.TextAlignmentRole and 3 <= index.column() <= 6:
+                    return f"{self.display_value(row, column)} ({local:%Y-%m-%d %H:%M:%S %Z})"
+            if role == Qt.ItemDataRole.TextAlignmentRole and 3 <= column <= 6:
                 return Qt.AlignmentFlag.AlignCenter.value
             if role == Qt.ItemDataRole.ForegroundRole and row["state"] == "Goal":
                 return QColor("#999999")
             if role == Qt.ItemDataRole.ForegroundRole and row["state"] == "Error":
                 return QColor(PALETTE["red"])
-            if role == Qt.ItemDataRole.DisplayRole:
-                if index.column() in (3, 4) and row[self.columns[index.column()][0]] is None:
-                    return "–"  # A world that didn't load has no logic counts.
-                if index.column() == 5:
-                    checked = "–" if row["checked"] is None else row["checked"]
-                    total = "–" if row["total"] is None else row["total"]
-                    return f"{checked} / {total}"
-                if index.column() == 6:
-                    return relative_time(row["last_check"])
         return super().data(index, role)
 
 

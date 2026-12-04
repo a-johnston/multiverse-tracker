@@ -53,6 +53,27 @@ def test_checks_actions_emit_ids(qtbot):
     assert signal.args == ["Location 0"]
 
 
+def test_checks_tooltips_show_full_location_and_region(qtbot):
+    pane = ChecksPane()
+    qtbot.addWidget(pane)
+    msg = snapshot(1)
+    region = "A long region name that won't fit in a narrow column"
+    location = "A long location name that won't fit either"
+    msg.entries[0].update(region=region, name=location)
+    pane.apply(msg)
+    assert [pane.model.index(0, col).data(Qt.ItemDataRole.ToolTipRole) for col in range(3)] == ["default", region, location]
+
+
+def test_hints_tooltips_show_full_labels(qtbot):
+    pane = HintsPane()
+    qtbot.addWidget(pane)
+    item = "An item with a very long name that gets cut off in a narrow column"
+    location = "A location with an equally long name"
+    pane.apply(p.Hints([{**hint(item=item, status=10), "location_name": location}]))
+    tips = [pane.model.index(0, col).data(Qt.ItemDataRole.ToolTipRole) for col in range(6)]
+    assert tips == ["Bob", "Alice", "No priority", "In logic", location, item]
+
+
 def test_hint_edit_emits_real_ids(qtbot):
     pane = HintsPane()
     qtbot.addWidget(pane)
