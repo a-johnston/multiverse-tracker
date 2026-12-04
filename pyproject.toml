@@ -53,6 +53,7 @@ target-version = "py312"
 extra-paths = [".cache/archipelago-0.6.8"]
 
 [tool.pytest.ini_options]
+addopts = "-m 'not benchmark'"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
@@ -60,5 +61,6 @@ testpaths = ["tests"]
 # Keep other deprecations and the expected _speedups fallback warning visible.
 filterwarnings = ['ignore:.*deprecated.*:DeprecationWarning:worlds\.oot\.RuleParser']
 markers = [
-    "integration: slower tests with real worlds or a real Archipelago server (deselect with -m 'not integration')",
+    "integration: slower tests with real worlds or a real Archipelago server",
+    "benchmark: machine-dependent timing checks (opt in with -m benchmark)",
 ]

@@ -64,8 +64,10 @@ Drag column dividers to resize manually. Right-click a Checks, Hints, or Players
 ```sh
 uv run prek run --all-files   # Ruff lint/format and ty (same checks as the commit hooks)
 uv run python tools/typecheck.py  # ty only; downloads verified AP source on first run
-QT_QPA_PLATFORM=offscreen uv run pytest                 # everything
-QT_QPA_PLATFORM=offscreen uv run pytest -m integration  # integration tests
+QT_QPA_PLATFORM=offscreen uv run pytest                         # unit and integration tests
+QT_QPA_PLATFORM=offscreen uv run pytest -m 'not integration and not benchmark'  # quick feedback
+QT_QPA_PLATFORM=offscreen uv run pytest -m integration          # integration tests only
+uv run pytest -m benchmark tests/test_fuzzy.py                 # opt-in search timing checks
 ```
 
 The type-check command caches the pinned Archipelago source under `.cache/` without

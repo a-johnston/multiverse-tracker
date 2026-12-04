@@ -54,7 +54,6 @@ class SessionClient(CommonContext):
     game = ""
     items_handling = 0b111
     command_processor = TrackerCommands
-    count_excluded = False
     archipelago_version = AP_RUNTIME_VERSION
     server_seed_name: str | None = None  # Not provided by CommonContext until 0.6.8.
 
@@ -515,9 +514,7 @@ class SessionClient(CommonContext):
             return epoch == self._epoch and applied is self._applied_entrances and not self.stored_data.get("_read_race_mode")
 
         try:
-            snap = await self.logic.evaluate(
-                name, items, missing, ignored, manual, hinted, entrances, applied, count_excluded=self.count_excluded
-            )
+            snap = await self.logic.evaluate(name, items, missing, ignored, manual, hinted, entrances, applied)
         except Exception as error:  # noqa: BLE001 — world rules can fail after a successful load.
             if not current():
                 return False

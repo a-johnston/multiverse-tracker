@@ -279,7 +279,6 @@ class PlayersMonitor:
                         hinted,
                         [],
                         {},
-                        count_excluded=False,
                     )
                     if generation != self._generation or self._race_blocked():
                         return True
@@ -397,17 +396,16 @@ class PlayersMonitor:
             open_items = {
                 h["item"] for h in self.hints.get(slot, []) if h["receiving_player"] == slot and not h["found"]
             } | pending
-            ranked = await self.logic.rank(
+            item_id = await self.logic.best_hint_item(
                 slot_name, list(progress.received), set(meta["locations"] - progress.checked), open_items
             )
             if generation != self._generation or not self.client.admin or self._race_blocked():
                 return None
-            best = next((item for item in ranked if item.unlock > 0), None)
-            if best is None:
+            if item_id is None:
                 self.client.emit(p.Printed([{"text": f"No item would unlock new checks for {slot_name}."}], "tracker"))
                 return None
-            pending.add(best.item_id)
-            command = hint_command(slot_name, best.item_id)
+            pending.add(item_id)
+            command = hint_command(slot_name, item_id)
             await self.client.send_msgs([{"cmd": "Say", "text": command}])
             return command
 

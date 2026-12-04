@@ -7,7 +7,6 @@ from urllib.error import HTTPError
 
 import pytest
 
-from multiverse_tracker.engine.ranking import Ranked
 from multiverse_tracker.engine.snapshot import Entry, GoMode, LocationGroup, Snapshot
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.players import PlayersMonitor
@@ -47,13 +46,12 @@ class Logic:
     async def load(self, *args):
         return SimpleNamespace(problem=None), ()
 
-    async def evaluate(self, *args, **kwargs):
-        assert not kwargs.get("count_excluded", False)
+    async def evaluate(self, *args):
         return Snapshot(tuple(self.entries), self.in_logic, self.glitched, 0, GoMode.no, 0)
 
-    async def rank(self, name, items, missing, open_items):
+    async def best_hint_item(self, name, items, missing, open_items):
         await asyncio.sleep(0)
-        return [Ranked(i, str(i), 2) for i in (101, 102) if i not in open_items]
+        return next((i for i in (101, 102) if i not in open_items), None)
 
     async def assign(self, name, yaml_name):
         self.assignments[name] = yaml_name
@@ -210,10 +208,10 @@ async def test_hint_next_best_no_duplicate(monitor):
 async def test_hint_next_best_nothing_unlocks(monitor):
     instance, client, logic = monitor
 
-    async def rank(*args):
-        return [Ranked(101, "Key", 0)]
+    async def no_unlock(*args):
+        return None
 
-    logic.rank = rank
+    logic.best_hint_item = no_unlock
     assert await instance.hint_next_best("Alice") is None
     assert "No item would unlock new checks for Alice." in str(client.messages[-1])
 
@@ -334,14 +332,14 @@ async def test_race_enabled_during_evaluation_discards_players(monitor):
 async def test_race_enabled_during_ranking_sends_nothing(monitor):
     instance, client, logic = monitor
     started, release = asyncio.Event(), asyncio.Event()
-    original = logic.rank
+    original = logic.best_hint_item
 
-    async def rank(*args):
+    async def slow_ranking(*args):
         started.set()
         await release.wait()
         return await original(*args)
 
-    logic.rank = rank
+    logic.best_hint_item = slow_ranking
     task = asyncio.create_task(instance.hint_next_best("Alice"))
     await started.wait()
     client.stored_data["_read_race_mode"] = True

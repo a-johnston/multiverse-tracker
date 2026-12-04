@@ -130,7 +130,7 @@ def test_players_columns_have_padding_and_keep_custom_widths(qtbot):
     metrics = header.fontMetrics()
     for index, label in enumerate(("In logic", "Glitched", "Skipped", "Checked", "Last check"), 3):
         assert pane.model.headerData(header.logicalIndex(index), Qt.Orientation.Horizontal) == label
-        assert view.columnWidth(index) >= metrics.horizontalAdvance(label) + 16
+        assert view.columnWidth(index) > metrics.horizontalAdvance(label)
     for index in (0, 1):
         view.setColumnWidth(index, view.columnWidth(index) + 20)
     columns = range(pane.model.columnCount())

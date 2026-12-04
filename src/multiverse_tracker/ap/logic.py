@@ -58,10 +58,10 @@ class LogicService:
     async def restore_assignments(self, assignments: dict[str, str]) -> dict[str, str]:
         return await self._runner.run(self._engine.restore_assignments, assignments)
 
-    async def rank(self, name: str, items: list[ReceivedItem], missing: set[int], open_items: set[int]):
-        from multiverse_tracker.engine.ranking import rank
+    async def best_hint_item(self, name: str, items: list[ReceivedItem], missing: set[int], open_items: set[int]) -> int | None:
+        from multiverse_tracker.engine.ranking import best_hint_item
 
-        return await self._runner.run(rank, self._engine, name, items, missing, open_items)
+        return await self._runner.run(best_hint_item, self._engine, name, items, missing, open_items)
 
     async def load(self, name: str, game: str, data: dict, locations: set[int] | None, number: int, team: int):
         def work():
@@ -107,8 +107,6 @@ class LogicService:
         hinted: set[int],
         entrances: list[tuple[str, Any]],
         applied: dict[str, Any],
-        *,
-        count_excluded: bool = False,
     ):
         def work():
             for key, value in entrances:
@@ -116,8 +114,6 @@ class LogicService:
                     original = copy.deepcopy(value)
                     self._engine.apply_found_entrances(name, key, value)
                     applied[key] = original
-            if count_excluded:
-                return self._engine.evaluate(name, items, missing, ignored, manual, hinted, count_excluded=True)
             return self._engine.evaluate(name, items, missing, ignored, manual, hinted)
 
         return await self._runner.run(work)

@@ -4,7 +4,7 @@ from itertools import chain
 
 
 class LocationGroup(StrEnum):
-    """How a tracker entry is shown. Compares and sorts in declaration order, not alphabetically."""
+    """How a tracker entry is shown. Use rank for declaration-order sorting."""
 
     default = "default"
     hinted = "hinted"
@@ -19,18 +19,6 @@ class LocationGroup(StrEnum):
     @property
     def rank(self) -> int:
         return list(type(self)).index(self)
-
-    def __lt__(self, other: str) -> bool:
-        return self.rank < type(self)(other).rank
-
-    def __le__(self, other: str) -> bool:
-        return self.rank <= type(self)(other).rank
-
-    def __gt__(self, other: str) -> bool:
-        return self.rank > type(self)(other).rank
-
-    def __ge__(self, other: str) -> bool:
-        return self.rank >= type(self)(other).rank
 
 
 @dataclass(frozen=True, slots=True)

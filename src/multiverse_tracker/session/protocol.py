@@ -54,16 +54,14 @@ class Message:
             separators=(",", ":"),
         )
 
-    @classmethod
-    def from_json(cls, line: str | bytes) -> Message:
+    @staticmethod
+    def from_json(line: str | bytes) -> Message:
         try:
             data = json.loads(line)
             if not isinstance(data, dict):
                 raise TypeError
             kind = data.pop("type")
-            message_type = cls._types[kind]
-            if cls is not Message and message_type is not cls:
-                raise ValueError
+            message_type = Message._types[kind]
             hints = _field_types(message_type)
             if any(key not in hints or not _valid(value, hints[key]) for key, value in data.items()):
                 raise ValueError

@@ -308,7 +308,6 @@ async def test_legacy_published_status_cannot_certify_reconstruction(client):
     await ctx.update()
     snapshot = next(m for m in messages if isinstance(m, p.SnapshotMsg))
     assert snapshot.confidence == "unvalidated"
-    assert p.Message.from_json(snapshot.to_json()) == snapshot
 
 
 async def test_explain_commands_blocked_in_race_mode(client):

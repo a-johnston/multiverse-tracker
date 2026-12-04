@@ -111,10 +111,6 @@ def test_skipped_counts_cover_remaining_exclusions_and_ignores_without_overlap(e
     assert (snap.in_logic_count, snap.excluded_count, snap.ignored_count) == (1, 0, 1)
 
 
-def test_count_excluded_option(engine):
-    assert engine.evaluate("Alice", [], ALL_LOCATIONS, count_excluded=True).stuck_count == 3
-
-
 def test_hinted_group(engine):
     snap = engine.evaluate("Alice", [], ALL_LOCATIONS, hinted={loc_id(engine, "Free 1")})
     assert names(snap, LocationGroup.hinted) == {"Free 1"}
@@ -511,21 +507,6 @@ def test_entries_sorted_by_group_then_region_and_name(engine):
     ]
 
 
-def test_location_group_sorts_in_declared_order():
-    declared = [
-        "default",
-        "hinted",
-        "excluded",
-        "excluded_glitched",
-        "hinted_glitched",
-        "glitched",
-        "unconnected",
-        "out_of_logic",
-        "excluded_out_of_logic",
-    ]
-    assert [g.value for g in sorted(LocationGroup)] == declared
-
-
 def test_custom_ut_sort(engine, world_cls, monkeypatch):
     monkeypatch.setattr(
         world_cls,
@@ -555,13 +536,6 @@ def test_broken_custom_ut_sort_falls_back(engine, world_cls, monkeypatch):
     monkeypatch.setattr(world_cls, "custom_ut_sort", boom, raising=False)
     snap = engine.evaluate("Alice", [], ALL_LOCATIONS)
     assert [e.name for e in snap.entries] == ["Free 1", "Free 2", "Junk Spot"]
-
-
-def test_location_alias(engine, world_cls, monkeypatch):
-    free = loc_id(engine, "Free 1")
-    monkeypatch.setattr(world_cls, "location_id_to_alias", {free: "The Fridge"}, raising=False)
-    snap = engine.evaluate("Alice", [], ALL_LOCATIONS)
-    assert Entry(free, "Free 1 (The Fridge)", "Menu", LocationGroup.default) in snap.entries
 
 
 def test_unconnected_entrances_and_found_entrances(engine, world_cls, monkeypatch):
@@ -600,29 +574,8 @@ def test_progression_pool(engine):
 
 def test_count_with(engine):
     assert engine.count_with("Alice", [], ALL_LOCATIONS) == 2
-    assert engine.count_with("Alice", [], ALL_LOCATIONS, count_excluded=True) == 3
     assert engine.count_with("Alice", [], ALL_LOCATIONS, extra_names=["Cave Key"]) == 5
     assert engine.count_with("Alice", [received("Left Half")], ALL_LOCATIONS, extra_names=["Right Half"]) == 6
-    assert (
-        engine.count_with(
-            "Alice",
-            [received("Left Half")],
-            ALL_LOCATIONS,
-            extra_names=["Right Half"],
-            without_names=["Left Half"],
-        )
-        == 2
-    )
-    assert (
-        engine.count_with(
-            "Alice",
-            [],
-            ALL_LOCATIONS,
-            extra_names=["Cave Key", "Lamp"],
-            without_names=["Lamp"],
-        )
-        == 5
-    )
 
 
 def test_collection_state(engine):

@@ -471,7 +471,6 @@ class LogicEngine:
         ignored: Collection[int] = frozenset(),
         manual: Iterable[str] = (),
         hinted: Collection[int] = frozenset(),
-        count_excluded: bool = False,
     ) -> Snapshot:
         """What's in logic for these items. Stuck count ignores `ignored` and `manual`, so players can't sway it."""
         from BaseClasses import LocationProgressType
@@ -556,7 +555,7 @@ class LogicEngine:
             glitched_ids=glitched_ids,
             hinted_in_logic=sum(entry.group is LocationGroup.hinted for entry in entries),
             go_mode=go_mode,
-            stuck_count=_stuck_count(slot, base_state, missing, count_excluded),
+            stuck_count=_stuck_count(slot, base_state, missing),
             out_of_logic=_sorted_entries(
                 slot.world,
                 list(entries_from(outside, LocationGroup.out_of_logic, LocationGroup.excluded_out_of_logic)),
@@ -579,17 +578,10 @@ class LogicEngine:
         items: Iterable[ReceivedItem],
         missing: AbstractSet[int],
         extra_names: Iterable[str] = (),
-        without_names: Iterable[str] = (),
-        count_excluded: bool = False,
     ) -> int:
-        """Stuck count as if extra_names had been received. without_names removes every copy of an item,
-        received or extra, and wins over extra_names."""
+        """Stuck count as if extra_names had been received."""
         slot = self._slot(slot_name)
-        without = set(without_names)
-        id_to_name = slot.world.item_id_to_name
-        kept = [item for item in items if id_to_name.get(item.item) not in without]
-        extras = [name for name in extra_names if name not in without]
-        return _stuck_count(slot, self._state(slot, kept, extras), missing, count_excluded)
+        return _stuck_count(slot, self._state(slot, items, extra_names), missing)
 
     def apply_found_entrances(self, slot_name: str, key: str, value: Any) -> None:
         """Pass a data storage update for one of the world's found_entrances_datastorage_key to the world."""
@@ -779,12 +771,11 @@ def _unconnected_entrances(slot: _Slot, state: CollectionState) -> list[Entrance
     ]
 
 
-def _stuck_count(slot: _Slot, state: CollectionState, missing: AbstractSet[int], count_excluded: bool) -> int:
+def _stuck_count(slot: _Slot, state: CollectionState, missing: AbstractSet[int]) -> int:
     from BaseClasses import LocationProgressType
 
     locations = sum(
-        count_excluded or location.progress_type != LocationProgressType.EXCLUDED
-        for location in _reachable_missing(slot, state, missing)
+        location.progress_type != LocationProgressType.EXCLUDED for location in _reachable_missing(slot, state, missing)
     )
     return locations + len(_unconnected_entrances(slot, state))
 

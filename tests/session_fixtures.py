@@ -19,13 +19,6 @@ from multiverse_tracker.session import protocol as p
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-async def recv_text(socket) -> str:
-    """AP sends JSON text frames; fail explicitly if a test receives binary data."""
-    message = await socket.recv()
-    assert isinstance(message, str)
-    return message
-
-
 class SessionProcess:
     def __init__(self, process, stderr_task, errors, folder, folder_snapshot):
         self.process = process
@@ -77,6 +70,7 @@ async def session_factory(ap_home, ap_folder, ap_version, tmp_path):
         world=True,
         printing=False,
         slow=False,
+        fast_reconnect=False,
     ):
         home = tmp_path / f"home-{len(sessions)}"
         home.mkdir()
@@ -111,10 +105,14 @@ async def session_factory(ap_home, ap_folder, ap_version, tmp_path):
         folder_snapshot = {
             str(p.relative_to(folder)): (p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None) for p in folder.rglob("*")
         }
+        entry = (
+            [str(Path(__file__).with_name("ap_process.py")), "fast-reconnect-session"]
+            if fast_reconnect
+            else ["-m", "multiverse_tracker.session"]
+        )
         process = await asyncio.create_subprocess_exec(
             sys.executable,
-            "-m",
-            "multiverse_tracker.session",
+            *entry,
             "--players-dir",
             str(players),
             env={**os.environ, HOME_ENV: str(home)},
@@ -154,7 +152,7 @@ def webhost_server_factory(local_server):
         state = SimpleNamespace(ports=ports or [local_server.port], requests=0)
         server = WebHostServer(("127.0.0.1", 0), Handler)
         server.room_state = state
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
         servers.append((server, thread))
         state.url = f"http://127.0.0.1:{server.server_port}/room/test-room"
@@ -205,6 +203,11 @@ def webhost_server(webhost_server_factory):
 @pytest.fixture
 async def session(session_factory):
     return await session_factory()
+
+
+@pytest.fixture
+async def fast_reconnect_session(session_factory):
+    return await session_factory(fast_reconnect=True)
 
 
 async def connect(session, server):

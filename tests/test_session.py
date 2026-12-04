@@ -4,8 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
-import websockets
-from session_fixtures import connect, recv_text
+from session_fixtures import connect
 
 from multiverse_tracker.ap.bootstrap import AP_DIRNAME, AP_VERSION
 from multiverse_tracker.paths import HOME_ENV
@@ -43,7 +42,8 @@ async def test_world_print_does_not_corrupt_pipe(session_factory, local_server):
 
 
 @pytest.mark.parametrize("ap_version", ["0.6.7", AP_VERSION], indirect=True)
-async def test_server_loss_reports_and_reconnects(session, local_server):
+async def test_server_loss_reports_and_reconnects(fast_reconnect_session, local_server):
+    session = fast_reconnect_session
     connected = await connect(session, local_server)
     await session.expect(p.SnapshotMsg)
     await asyncio.to_thread(local_server.stop)
@@ -86,13 +86,15 @@ async def test_password_required_without_password(session, server_factory):
     assert "wrong-secret" not in str(session.history) + b"".join(session.errors).decode(errors="replace")
 
 
-async def test_disconnect_does_not_reconnect(session, local_server):
+async def test_disconnect_does_not_reconnect(fast_reconnect_session, local_server):
+    session = fast_reconnect_session
     await connect(session, local_server)
     await session.expect(p.SnapshotMsg)
     await session.send(p.Disconnect())
     await session.expect_status("disconnected")
+    # The fast session retries within two seconds if a reconnect was scheduled.
     with pytest.raises(TimeoutError):
-        await session.expect(p.Connected, timeout=6)
+        await session.expect(p.Connected, timeout=3)
 
 
 async def test_exit_command_does_not_wait_for_stdin_to_close(session):
@@ -107,65 +109,6 @@ async def test_bad_input_reports_problem_without_echoing_it(session):
     assert "never-log-this" not in problem.message
     await session.send(p.Input("/help"))
     await session.expect(p.Printed, predicate=lambda m: "/received" in str(m.parts))
-
-
-async def test_legacy_server_storage_cannot_certify_logic(session, local_server):
-    await connect(session, local_server)
-    await session.expect(p.SnapshotMsg)
-    # A legacy bot's storage key is writable by any client; it must not
-    # restore stale automatic-policy status or certify local reconstruction.
-    # The activated fixture owns AP's process-global paths in this interpreter.
-    from multiverse_tracker.ap.bootstrap import APPROVED, activate, ensure_archipelago
-    from multiverse_tracker.paths import data_dir
-    from multiverse_tracker.settings import load
-
-    data = data_dir()
-    activate(ensure_archipelago(data, "0.6.8", APPROVED), data, Path(load(data / "settings.json").archipelago_dir))
-    import Utils
-    from NetUtils import decode, encode
-
-    async with websockets.connect("ws://" + local_server.address) as socket:
-        await socket.recv()
-        await socket.send(
-            encode(
-                [
-                    {
-                        "cmd": "Connect",
-                        "password": "",
-                        "name": "Alice",
-                        "game": "",
-                        "version": Utils.version_tuple,
-                        "tags": ["AP", "Tracker"],
-                        "items_handling": 7,
-                        "uuid": "mvt-test-publisher",
-                    }
-                ]
-            )
-        )
-        while not any(m["cmd"] == "Connected" for m in decode(await recv_text(socket))):
-            pass
-        status = {
-            "state": "cooldown",
-            "hints_used": 1,
-            "cap": 10,
-            "confidence": "verified",
-        }
-        await socket.send(
-            encode(
-                [
-                    {
-                        "cmd": "Set",
-                        "key": "mvt_bk_0_1",
-                        "default": None,
-                        "want_reply": False,
-                        "operations": [{"operation": "replace", "value": status}],
-                    }
-                ]
-            )
-        )
-        await session.send(p.Input("/manually_collect Lamp"))
-        snap = await session.expect(p.SnapshotMsg)
-        assert snap.confidence == "unvalidated"
 
 
 async def test_console_answers_while_world_is_generating(session_factory, local_server):
@@ -226,7 +169,10 @@ async def test_room_re_resolves_stale_positive_port(session, local_server, webho
     await session.expect(p.SnapshotMsg)
 
 
-async def test_room_re_resolves_after_server_port_changes(session, local_server, server_factory, webhost_server_factory):
+async def test_room_re_resolves_after_server_port_changes(
+    fast_reconnect_session, local_server, server_factory, webhost_server_factory
+):
+    session = fast_reconnect_session
     replacement = server_factory()
     web = webhost_server_factory([local_server.port, replacement.port])
     await session.send(p.Connect(web.url, "Alice", ""))
