@@ -7,11 +7,13 @@ import sys
 import zipfile
 from pathlib import Path
 
-from multiverse_tracker.ap.bootstrap import APPROVED, activate, ensure_archipelago
+from multiverse_tracker.ap.bootstrap import activate
+from multiverse_tracker.ap.install import read_version
 
 home = Path(os.environ["MULTIVERSE_TRACKER_HOME"])
-ap = ensure_archipelago(home, "0.6.8", APPROVED)
 folder = Path(json.loads((home / "settings.json").read_text())["archipelago_dir"])
+# The parent fixture already fetched and verified this version.
+ap = home / f"archipelago-{read_version(folder)}"
 activate(ap, home, folder)
 mode, *args = sys.argv[1:]
 if mode == "generate":

@@ -20,7 +20,10 @@ if TYPE_CHECKING:
 # A development/typecheck pin only. The application reads the user's installed version.
 AP_VERSION = "0.6.8"
 AP_DIRNAME = f"archipelago-{AP_VERSION}"
-APPROVED = {"0.6.8": "2e957e6cd466d311a3db05f71d4a7525c71858ddfe0eebb7465380a1fa80c3ff"}
+APPROVED = {
+    "0.6.7": "5310385792dced7efe74ae124a49cc0ded0adfa5a1c1daa0a5f0cc7dbc4bbd4e",
+    "0.6.8": "2e957e6cd466d311a3db05f71d4a7525c71858ddfe0eebb7465380a1fa80c3ff",
+}
 
 
 class _CachedPath(Protocol):

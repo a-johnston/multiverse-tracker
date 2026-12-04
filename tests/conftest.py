@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from ap_helpers import pack_world
 
-from multiverse_tracker.ap.bootstrap import APPROVED, activate, ensure_archipelago
+from multiverse_tracker.ap.bootstrap import AP_VERSION, APPROVED, activate, ensure_archipelago
 from multiverse_tracker.engine.logic import LogicEngine
 from multiverse_tracker.paths import HOME_ENV
 
@@ -20,9 +20,14 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.fixture(scope="session")
-def ap_folder(tmp_path_factory):
+def ap_version(request):
+    return getattr(request, "param", AP_VERSION)
+
+
+@pytest.fixture(scope="session")
+def ap_folder(tmp_path_factory, ap_version):
     folder = tmp_path_factory.mktemp("Archipelago")
-    (folder / "manifest.json").write_text(json.dumps({"version": [0, 6, 8]}))
+    (folder / "manifest.json").write_text(json.dumps({"version": list(map(int, ap_version.split(".")))}))
     (folder / "worlds").mkdir()
     for world in (FIXTURES / "worlds").iterdir():
         if world.is_dir():
@@ -33,10 +38,10 @@ def ap_folder(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
-def ap_home(request, ap_folder):
+def ap_home(request, ap_folder, ap_version):
     """Cached verified AP source, with settings pointing at a separate user folder."""
     data = Path(request.config.cache.mkdir("multiverse-tracker-home"))
-    ensure_archipelago(data, "0.6.8", APPROVED)
+    ensure_archipelago(data, ap_version, APPROVED)
     (data / "settings.json").write_text(json.dumps({"archipelago_dir": str(ap_folder)}))
     previous = os.environ.get(HOME_ENV)
     os.environ[HOME_ENV] = str(data)

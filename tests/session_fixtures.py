@@ -13,9 +13,6 @@ from typing import cast
 
 import pytest
 
-from multiverse_tracker.ap.bootstrap import AP_VERSION
-
-AP_DIRNAME = f"archipelago-{AP_VERSION}"
 from multiverse_tracker.paths import HOME_ENV
 from multiverse_tracker.session import protocol as p
 
@@ -71,7 +68,7 @@ class SessionProcess:
 
 
 @pytest.fixture
-async def session_factory(ap_home, tmp_path):
+async def session_factory(ap_home, ap_folder, ap_version, tmp_path):
     sessions = []
 
     async def make(
@@ -85,10 +82,11 @@ async def session_factory(ap_home, tmp_path):
         home.mkdir()
         folder = home / "Archipelago"
         folder.mkdir()
-        (folder / "manifest.json").write_text('{"version": [0, 6, 8]}')
+        shutil.copyfile(ap_folder / "manifest.json", folder / "manifest.json")
         (folder / "worlds").mkdir()
         (home / "settings.json").write_text(json.dumps({"archipelago_dir": str(folder)}))
-        (home / AP_DIRNAME).symlink_to(ap_home / AP_DIRNAME, target_is_directory=True)
+        source_dir = f"archipelago-{ap_version}"
+        (home / source_dir).symlink_to(ap_home / source_dir, target_is_directory=True)
         if world:
             source = tmp_path / f"worlds-{len(sessions)}"
             shutil.copytree(FIXTURES / "worlds" / "mvt_testworld", source / "mvt_testworld")

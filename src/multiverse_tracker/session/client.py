@@ -54,6 +54,7 @@ class SessionClient(CommonContext):
     items_handling = 0b111
     command_processor = TrackerCommands
     count_excluded = False
+    server_seed_name: str | None = None  # Not provided by CommonContext until 0.6.8.
 
     def __init__(
         self,
@@ -92,7 +93,7 @@ class SessionClient(CommonContext):
         # Upstream's keep_alive stays on. Pings are off, so its Bounce is the only way to notice a silently dropped
         # connection. A Bounce doesn't save, and saves are what count as room activity, so it can't keep a room awake.
         super().__init__()
-        self.tags.update(self.extra_tags)
+        self.tags = self.tags | self.extra_tags  # 0.6.7 shares the base tag set between clients.
         self.processor = TrackerCommands(self)
         self.players = PlayersMonitor(self, self.logic)
 
@@ -183,6 +184,34 @@ class SessionClient(CommonContext):
         # The previous connection may have set self.game. Tracker auth must
         # always send the wildcard game so a different slot/game can connect.
         await self.send_connect(game="")
+
+    def reset_session_state(self) -> None:
+        reset = getattr(super(), "reset_session_state", None)
+        if reset is not None:
+            reset()
+            return
+
+        # Backport the session reset for 0.6.7, which keeps these across connections.
+        self.locations_checked = set()
+        self.locations_scouted = set()
+        self.locations_info = {}
+        self.items_received = []
+        self.missing_locations = set()
+        self.checked_locations = set()
+        self.server_locations = set()
+        self.finished_game = False
+        self.ready = False
+        self.stored_data = {}
+        self.stored_data_notification_keys = set()
+        self.current_energy_link_value = None
+
+    def reset_server_state(self) -> None:
+        super().reset_server_state()
+        self.server_seed_name = None
+        if not hasattr(CommonContext, "reset_session_state"):
+            # 0.6.7 doesn't detect a change of seed/slot on auto-reconnect.
+            # Discard stale data and subscriptions before the next connection.
+            self.reset_session_state()
 
     async def disconnect(self, allow_autoreconnect: bool = False) -> None:
         self._invalidate()
@@ -275,8 +304,10 @@ class SessionClient(CommonContext):
         self.emit(p.Printed(parts, args.get("type", "server")))
 
     def on_package(self, cmd: str, args: dict[str, Any]) -> None:
-        if cmd == "Connected":
-            # CommonClient sets the full identity before dispatching this package.
+        if cmd == "RoomInfo":
+            self.server_seed_name = args["seed_name"]
+        elif cmd == "Connected":
+            # CommonClient sets the team and slot before dispatching this package.
             assert self.slot is not None and self.team is not None
             assert self.server_address is not None and self.server_seed_name is not None
             self._invalidate()

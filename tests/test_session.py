@@ -7,7 +7,7 @@ import pytest
 import websockets
 from session_fixtures import connect, recv_text
 
-from multiverse_tracker.ap.bootstrap import AP_DIRNAME
+from multiverse_tracker.ap.bootstrap import AP_DIRNAME, AP_VERSION
 from multiverse_tracker.paths import HOME_ENV
 from multiverse_tracker.session import protocol as p
 
@@ -15,9 +15,11 @@ FIXTURES = Path(__file__).parent / "fixtures"
 pytestmark = pytest.mark.integration
 
 
+@pytest.mark.parametrize("ap_version", ["0.6.7", AP_VERSION], indirect=True)
 async def test_connect_gets_snapshot_and_names(session, local_server):
     connected = await connect(session, local_server)
     assert connected.game == "MVT Test World" and connected.name == "Alice"
+    assert connected.seed
     snap = await session.expect(p.SnapshotMsg)
     assert {"Free 1", "Free 2"} <= {entry["name"] for entry in snap.entries}
     assert snap.counts["total"] == 11 and snap.counts["stuck"] == 2
@@ -35,13 +37,15 @@ async def test_world_print_does_not_corrupt_pipe(session_factory, local_server):
     assert b"native generation print" in b"".join(session.errors)
 
 
+@pytest.mark.parametrize("ap_version", ["0.6.7", AP_VERSION], indirect=True)
 async def test_server_loss_reports_and_reconnects(session, local_server):
-    await connect(session, local_server)
+    connected = await connect(session, local_server)
     await session.expect(p.SnapshotMsg)
     await asyncio.to_thread(local_server.stop)
     await session.expect_status("disconnected")
     await asyncio.to_thread(local_server.start)
-    await session.expect(p.Connected, timeout=30)
+    reconnected = await session.expect(p.Connected, timeout=30)
+    assert reconnected.seed == connected.seed
     await session.expect(p.SnapshotMsg)
 
 
