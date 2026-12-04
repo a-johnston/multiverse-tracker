@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import copy
+import json
 import shlex
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Any
 
+from multiverse_tracker.ap.logic import PreviewProgress
+from multiverse_tracker.engine.snapshot import ReceivedItem
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.webhost import Get, PlayerProgress, RoomRef, WebHostError, fetch_progress, fetch_totals, http_get
 
@@ -41,6 +46,7 @@ class PlayersMonitor:
         self._task: asyncio.Task | None = None
         self._generation = 0
         self._hint_lock = asyncio.Lock()
+        self._slot_data_requests: dict[int, int] = {}  # server slot -> dialog request
 
     def start(self, room: RoomRef | None) -> None:
         self.stop()
@@ -66,6 +72,7 @@ class PlayersMonitor:
         self.snapshots.clear()
         self.names = []
         self._matches = None
+        self._slot_data_requests.clear()
         self.totals = None
         self.dirty = False
         self._failed = False
@@ -285,6 +292,90 @@ class PlayersMonitor:
         if dirty or self.rows != previous:
             self._emit()
         return dirty
+
+    def _slot_data_error(self, slot: int) -> str:
+        if not self.enabled or self.client.slot is None or slot not in self._roster():
+            return "That slot isn't in the current Players view."
+        if not self.client._race_known:
+            return "Waiting for the room's Race Mode status."
+        if self.client.stored_data.get("_read_race_mode"):
+            return "Slot data previews are disabled during Race Mode."
+        return ""
+
+    def _slot_values(self, slot: int) -> dict | None:
+        data = self.client._slot_data if slot == self.client.slot else self.client.stored_data.get(f"_read_slot_data_{slot}")
+        return data if isinstance(data, dict) else None
+
+    def _send_slot_data(self, slot: int, request: int) -> None:
+        error = self._slot_data_error(slot)
+        values = None if error else self._slot_values(slot)
+        if not values and not error:
+            error = "This slot did not publish any slot data."
+        self.client.emit(p.SlotData(request, values or {}, error))
+
+    async def request_slot_data(self, message: p.RequestSlotData) -> None:
+        slot = message.slot
+        key = f"_read_slot_data_{slot}"
+        if self._slot_data_error(slot) or slot == self.client.slot or key in self.client.stored_data:
+            self._send_slot_data(slot, message.request)
+            return
+        # Fetch even when the normal monitor skipped this slot because no YAML matched.
+        self._slot_data_requests[slot] = message.request
+        await self.client.send_msgs([{"cmd": "Get", "keys": [key]}])
+
+    def on_slot_data(self, keys: Collection[str]) -> None:
+        for slot, request in tuple(self._slot_data_requests.items()):
+            if f"_read_slot_data_{slot}" in keys:
+                del self._slot_data_requests[slot]
+                self._send_slot_data(slot, request)
+
+    async def preview_slot_data(self, message: p.PreviewSlotData) -> None:
+        slot, request = message.slot, message.request
+        error = self._slot_data_error(slot)
+        if error:
+            self.client.emit(p.SlotDataPreview(request, message=error))
+            return
+        values = self._slot_values(slot)
+        if not values or not message.overrides.keys() <= values.keys():
+            self.client.emit(
+                p.SlotDataPreview(request, message="Override only fields published by this slot. Reload its slot data.")
+            )
+            return
+        try:
+            json.dumps(message.overrides, allow_nan=False)
+        except (TypeError, ValueError, OverflowError, RecursionError):
+            self.client.emit(p.SlotDataPreview(request, message="Override values must be valid JSON."))
+            return
+        team = self.client.team
+        if team is None:
+            return
+        info = self._roster()[slot]
+        if slot == self.client.slot:
+            received = [ReceivedItem(*item) for item in self.client.items_received]
+            checked = frozenset(self.client.checked_locations)
+            locations = frozenset(self.client.server_locations)
+            entrances = {
+                key: copy.deepcopy(self.client.stored_data[key])
+                for key in self.client._entrance_keys
+                if key in self.client.stored_data
+            }
+            progress = PreviewProgress(received, checked, locations, len(locations), entrances)
+        else:
+            remote = self.progress.get(slot)
+            if remote is None:
+                self.client.emit(
+                    p.SlotDataPreview(request, message="Waiting for this player's WebHost progress. Try again after it loads.")
+                )
+                return
+            progress = PreviewProgress(list(remote.received), remote.checked, None, (self.totals or {}).get(slot), {})
+        generation = self._generation
+        try:
+            data = copy.deepcopy({**values, **message.overrides})
+            counts, note = await self.logic.preview_slot_data(info.name, info.game, data, slot, team, progress)
+        except Exception as exc:  # noqa: BLE001 — third-party world code can fail independently of the live slot.
+            counts, note = {}, f"Preview failed: {type(exc).__name__}: {exc}"
+        if generation == self._generation and not self._slot_data_error(slot):
+            self.client.emit(p.SlotDataPreview(request, counts, note))
 
     async def hint_next_best(self, slot_name: str) -> str | None:
         async with self._hint_lock:

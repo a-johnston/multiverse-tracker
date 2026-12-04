@@ -37,6 +37,11 @@ every `Connect`. While disabled, the monitor never starts, so nothing is polled 
 `ap/logic.py` serializes all world code on the existing `LogicRunner` worker.
 `engine/logic.py` jointly generates local YAMLs and evaluates matched room slots.
 Other players' found-entrance datastore keys are deliberately not applied.
+The Slot data dialog can request published values on demand even for slots without
+matching YAMLs. Its preview merges local overrides into a copy and builds a fresh
+engine on the same worker, using a snapshot of real progress and checking the
+simulated location IDs or totals against known room data. It never replaces the
+live snapshots or sends updates to the server, and is blocked in Race Mode.
 Reconstructed logic is unvalidated; a child process is not a security sandbox.
 
 Players is a read-only progress view. Admin login merely reveals a manual hint

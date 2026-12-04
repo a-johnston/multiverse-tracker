@@ -39,6 +39,12 @@ Logic is hidden if either race mode or disable_ut is set.
 
 For full options or an **Error** explanation, right-click the row and choose **Copy slot details**. Hover over a cell in Checks, Hints, or Players for its full value. In Players, **Checked** adds the completion percentage and **Last check** adds the local timestamp. The Console reports whether setup or live evaluation failed; `/debug_info` lists the selected YAML, world version, and checksums. The AP version in the footer is the local runtime; hover over it for the connected server and seed generator versions when reported. **Unvalidated** means the tracker reconstructed the logic locally, not that evaluation failed.
 
+### Preview slot data overrides
+
+In **Players**, right-click a slot and choose **Slot data…**. The server values are read-only. Enter JSON values in the **Override** column (for example, `0` for Ship of Harkinian's `no_logic` field), then click **Preview logic**. Leave a field blank to keep the server value. **Reset overrides** clears your edits; they aren't saved when you close the popup.
+
+The preview uses actual received items and completed checks, but runs in a separate local world. It never changes the room, live counts, or hint ranking. Other slots still need a WebHost room URL, but you can open their slot data without a matching YAML. Some worlds need a YAML to reconstruct logic or ignore slot-data values entirely. Matching known checks does not verify the simulated rules. Previews are unavailable in Race Mode.
+
 ### Checks and Hints
 
 The compact **Logic** column uses color instead of text. Hover for the exact state, including when no logic data is available. Checks uses lavender for hinted, cornflower blue for glitched, and orchid for hinted + glitched. Hints uses green for found. Out-of-logic locations have no dot.

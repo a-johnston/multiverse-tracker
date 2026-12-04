@@ -83,6 +83,7 @@ class LoadResult:
     problem: LoadProblem | None
     message: str
     location_mismatch: bool
+    used_slot_data: bool = False
 
 
 class _LoadFailure(Exception):
@@ -339,6 +340,12 @@ class LogicEngine:
 
     # Loading
 
+    def fork(self) -> LogicEngine:
+        """A scratch engine with the same source YAMLs and assignments, but no shared world instances."""
+        engine = LogicEngine(self._players_dir)
+        engine._assignments = self._assignments.copy()
+        return engine
+
     def load_slot(
         self,
         slot_name: str,
@@ -378,13 +385,11 @@ class LogicEngine:
                 candidate = None  # Display labels of duplicate entries are not automatic matches.
             if yaml_name is not None and (candidate is None or candidate.game != game):
                 raise _LoadFailure(LoadProblem.game_mismatch, f"The YAML for {yaml_name} is not for {game}.")
-            if getattr(world_class, "ut_can_gen_without_yaml", False):
-                multiworld, player = (
-                    self._load_without_yaml(world_class, slot_name, game, slot_data),
-                    1,
-                )
+            if _can_gen_without_yaml(game):
+                multiworld, player = self._load_without_yaml(world_class, slot_name, game, slot_data), 1
+                used_slot_data = True
             else:
-                multiworld, player = self._load_from_yaml(candidate, slot_name, game, slot_data)
+                multiworld, player, used_slot_data = self._load_from_yaml(candidate, slot_name, game, slot_data)
         except _LoadFailure as e:
             return LoadResult(e.problem, e.message, False)
         except Exception as e:
@@ -405,7 +410,7 @@ class LogicEngine:
                 f"server has {len(server_locations)}. Logic may be wrong; check for random options in the YAML."
             )
             logger.warning(message)
-        return LoadResult(None, message, mismatch)
+        return LoadResult(None, message, mismatch, used_slot_data)
 
     def _load_without_yaml(self, world_class: type[World], slot_name: str, game: str, slot_data: Any) -> MultiWorld:
         with tempfile.TemporaryDirectory(prefix="mvt-yamlless-") as tmp:
@@ -427,7 +432,7 @@ class LogicEngine:
 
     def _load_from_yaml(
         self, candidate: _YamlCandidate | None, slot_name: str, game: str, slot_data: Any
-    ) -> tuple[MultiWorld, int]:
+    ) -> tuple[MultiWorld, int, bool]:
         if candidate is None:
             raise self._no_slot_failure(slot_name)
         launch, player = candidate.slot.multiworld, candidate.slot.player
@@ -440,8 +445,8 @@ class LogicEngine:
         interpreted = _interpret_slot_data(launch.worlds[player], slot_data)
         if interpreted:
             with self._staged_yamls(candidate.files) as yaml_dir:
-                return self._generate_single(yaml_dir, player, slot_name, game, {game: interpreted}), 1
-        return launch, player
+                return self._generate_single(yaml_dir, player, slot_name, game, {game: interpreted}), 1, True
+        return launch, player, False
 
     def _no_slot_failure(self, slot_name: str) -> _LoadFailure:
         if self._yaml_problems:

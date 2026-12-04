@@ -61,6 +61,7 @@ class MainWindow(QMainWindow):
         self.players.hint_requested.connect(lambda name: host.send(p.HintNextBest(name)))
         self.players.assign_requested.connect(lambda name, yaml_name: host.send(p.AssignYaml(name, yaml_name)))
         self.players.login_requested.connect(lambda password: host.send(p.Input("!admin login " + password)))
+        self.players.slot_data_command.connect(host.send)
         self.console.submitted.connect(self.console_input)
         for name in ("Hints", "Console", "Players"):
             self.tabifyDockWidget(self.docks["Checks"], self.docks[name])
@@ -82,6 +83,8 @@ class MainWindow(QMainWindow):
     def _players_toggled(self, on: bool) -> None:
         # Showing the window also checks the action once; only real changes reach the session.
         if on != self._players_sent:
+            if not on:
+                self.players.close_slot_data()
             self._players_sent = on
             self.host.send(p.SetPlayersEnabled(on))
 
@@ -129,6 +132,8 @@ class MainWindow(QMainWindow):
             self.hints.apply(message)
         elif isinstance(message, (p.Players, p.AdminState)):
             self.players.apply(message)
+        elif isinstance(message, (p.SlotData, p.SlotDataPreview)):
+            self.players.apply_slot_data(message)
         elif isinstance(message, p.Printed):
             self.console.append(message)
         elif isinstance(message, p.RuntimeInfo):
@@ -137,10 +142,12 @@ class MainWindow(QMainWindow):
         elif isinstance(message, p.Status):
             self.bar.set_connected(message.state in ("connected", "connecting"))
             if message.state != "connected":
+                self.players.close_slot_data()
                 self.ap_version.setToolTip("")
                 self.hints.disable_priority_editing()
             self.statusBar().showMessage(message.message)
         elif isinstance(message, p.Connected):
+            self.players.close_slot_data()
             versions = [self.ap_version.text() + " (local runtime)"] if self.ap_version.text() else []
             if message.server_version:
                 versions.append(f"Server: AP {message.server_version}")
@@ -172,6 +179,8 @@ class MainWindow(QMainWindow):
             else:
                 self.statusBar().showMessage(f"Archipelago {message.version} was not approved.")
         elif isinstance(message, p.Problem):
+            if message.kind == "race_mode":
+                self.players.close_slot_data()
             self.statusBar().showMessage(message.message)
             self.console.append(p.Printed([{"text": message.message, "color": "red"}], "problem"))
             if message.kind == "archipelago_folder":
@@ -179,6 +188,7 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(0, lambda: self.configure(restart=True))
 
     def _crashed(self, message: str) -> None:
+        self.players.close_slot_data()
         self.ap_version.clear()
         self.ap_version.setToolTip("")
         self.bar.set_connected(False)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from collections import Counter
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from multiverse_tracker.engine import explain
@@ -12,6 +13,24 @@ from multiverse_tracker.engine.snapshot import ReceivedItem
 if TYPE_CHECKING:
     from multiverse_tracker.engine.logic import LogicEngine
     from multiverse_tracker.session.runner import LogicRunner
+
+
+@dataclass(frozen=True, slots=True)
+class PreviewProgress:
+    items: list[ReceivedItem]
+    checked: frozenset[int]
+    locations: frozenset[int] | None
+    total: int | None
+    entrances: dict[str, Any]
+
+
+def _entrance_keys(engine: LogicEngine, name: str, number: int, team: int) -> tuple[str, ...]:
+    world = engine.world(name)
+    if not callable(getattr(world, "reconnect_found_entrances", None)):
+        return ()
+    raw = getattr(world, "found_entrances_datastorage_key", ()) or ()
+    keys = (raw,) if isinstance(raw, str) else tuple(raw)
+    return tuple(key.format(player=number, team=team) for key in keys)
 
 
 class LogicService:
@@ -47,14 +66,34 @@ class LogicService:
     async def load(self, name: str, game: str, data: dict, locations: set[int] | None, number: int, team: int):
         def work():
             result = self._engine.load_slot(name, game, data, locations, slot_number=number)
-            keys = ()
-            if result.problem is None:
-                world = self._engine.world(name)
-                if callable(getattr(world, "reconnect_found_entrances", None)):
-                    raw = getattr(world, "found_entrances_datastorage_key", ()) or ()
-                    keys = (raw,) if isinstance(raw, str) else tuple(raw)
-                    keys = tuple(key.format(player=number, team=team) for key in keys)
-            return result, keys
+            return result, _entrance_keys(self._engine, name, number, team) if result.problem is None else ()
+
+        return await self._runner.run(work)
+
+    async def preview_slot_data(
+        self, name: str, game: str, data: dict, number: int, team: int, progress: PreviewProgress
+    ) -> tuple[dict[str, int], str]:
+        def work() -> tuple[dict[str, int], str]:
+            scratch = self._engine.fork()
+            result = scratch.load_slot(name, game, data, progress.locations, slot_number=number)
+            if result.problem is not None:
+                return {}, result.message
+            if not result.used_slot_data:
+                return {}, "This world didn't use slot data to reconstruct its logic. Its YAML alone determined the result."
+            locations = scratch.location_ids(name)
+            if result.location_mismatch or not progress.checked <= locations:
+                return {}, "The simulated check IDs don't match the room's known checks. Try fewer overrides."
+            if progress.total is not None and len(locations) != progress.total:
+                return {}, f"Generated {len(locations)} checks, but the room has {progress.total}. Try fewer overrides."
+            for key in _entrance_keys(scratch, name, number, team):
+                if key not in progress.entrances:
+                    return {}, "This world needs entrance data that is not available for this preview."
+                scratch.apply_found_entrances(name, key, progress.entrances[key])
+            snap = scratch.evaluate(name, progress.items, locations - progress.checked)
+            note = "Unvalidated: worlds can ignore individual slot-data values."
+            if progress.locations is None:
+                note += " WebHost doesn't provide the full set of check IDs for this slot."
+            return {"in_logic": snap.in_logic_count, "glitched": snap.glitched_count, "excluded": snap.excluded_count}, note
 
         return await self._runner.run(work)
 

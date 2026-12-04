@@ -1,5 +1,6 @@
 import time
 from datetime import UTC, datetime
+from itertools import count
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
@@ -7,6 +8,7 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QHeaderView, QLabel, QL
 
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.ui.models import PALETTE, ModelIndex, Row, RowsModel, TrackerTable
+from multiverse_tracker.ui.slot_data_dialog import SlotDataDialog
 
 
 def relative_time(timestamp: float | None) -> str:
@@ -82,11 +84,14 @@ class PlayersPane(QWidget):
     hint_requested = Signal(str)
     assign_requested = Signal(str, str)
     login_requested = Signal(str)
+    slot_data_command = Signal(object)
 
     def __init__(self):
         super().__init__()
         self.admin = False
         self.yaml_names: list[str] = []
+        self._slot_data_dialog: SlotDataDialog | None = None
+        self._slot_data_requests = count(1)
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.password.setPlaceholderText("Admin password")
@@ -180,6 +185,23 @@ class PlayersPane(QWidget):
                 self.view.resizeColumnToContents(self._hint_column)
             self.view.fit_columns()
 
+    def _open_slot_data(self, row: Row) -> None:
+        self.close_slot_data()
+        dialog = SlotDataDialog(self, row["slot"], row["name"], lambda: next(self._slot_data_requests))
+        self._slot_data_dialog = dialog
+        dialog.command.connect(self.slot_data_command)
+        dialog.finished.connect(lambda _: setattr(self, "_slot_data_dialog", None))
+        dialog.open()
+        dialog.load()
+
+    def apply_slot_data(self, message: p.SlotData | p.SlotDataPreview) -> None:
+        if self._slot_data_dialog is not None:
+            self._slot_data_dialog.apply(message)
+
+    def close_slot_data(self) -> None:
+        if self._slot_data_dialog is not None:
+            self._slot_data_dialog.reject()
+
     def assignment_menu(self, row: Row) -> QMenu:
         menu = QMenu(self)
         choices = menu.addMenu("Assign YAML")
@@ -189,6 +211,7 @@ class PlayersPane(QWidget):
             action.setCheckable(True)
             action.setChecked(name == row["assigned"])
             action.triggered.connect(lambda checked=False, yaml_name=name: self.assign_requested.emit(row["name"], yaml_name))
+        menu.addAction("Slot data…", lambda: self._open_slot_data(row))
         copy = menu.addAction("Copy slot details")
         copy.triggered.connect(lambda: QApplication.clipboard().setText(f"{row['game']} · {row['state']}\n{row_details(row)}"))
         return menu

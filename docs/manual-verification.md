@@ -48,6 +48,7 @@ Use a room generated with `server_options.server_password` set for admin tests.
   and the next 65-second poll retries and clears the status on success.
 - [ ] Right-click a row and Assign YAML. Check its tooltip/options and that the
   assignment survives reconnect, a different main slot, and restarting the app.
+- [ ] Open Slot data for your local slot and an unmatched WebHost slot. Try a valid JSON override, invalid JSON, preview, and reset. Check that the original values, room progress, and hint ranking remain unchanged. Race Mode and disconnect must not leave a usable preview open.
 - [ ] Login via the Players password field; it clears and hint buttons appear.
   Repeat via `!admin login …` in Console. Check settings, console and logs for
   absence of room/admin passwords.

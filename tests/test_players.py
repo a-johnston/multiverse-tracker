@@ -218,6 +218,60 @@ async def test_hint_next_best_nothing_unlocks(monitor):
     assert "No item would unlock new checks for Alice." in str(client.messages[-1])
 
 
+async def test_fetch_and_preview_slot_data_for_a_player_without_yaml(monitor):
+    instance, client, logic = monitor
+    client.admin = False
+    client.stored_data.pop("_read_slot_data_3")
+    await instance.request_slot_data(p.RequestSlotData(1, 3))
+    assert client.sent[-1] == {"cmd": "Get", "keys": ["_read_slot_data_3"]}
+    server_data = {"no_logic": 1, "tricks": ["one"]}
+    client.stored_data["_read_slot_data_3"] = server_data
+    instance.on_slot_data({"_read_slot_data_3"})
+    assert client.messages[-1] == p.SlotData(1, server_data)
+    live = (instance.rows.copy(), instance.snapshots.copy(), instance.metadata.copy())
+
+    async def preview(name, game, data, slot, team, progress):
+        assert (name, game, slot, team) == ("Carol", "Game", 3, 0)
+        assert data == {"no_logic": 0, "tricks": ["one"]}
+        assert (progress.checked, progress.total) == (frozenset({9}), 11)
+        data["tricks"].clear()  # A world consuming the copy can't edit cached slot data.
+        return {"in_logic": 3}, "Unvalidated"
+
+    logic.preview_slot_data = preview
+    await instance.preview_slot_data(p.PreviewSlotData(2, 3, {"no_logic": 0}))
+    assert client.messages[-1] == p.SlotDataPreview(2, {"in_logic": 3}, "Unvalidated")
+    assert server_data == {"no_logic": 1, "tricks": ["one"]}
+    assert live == (instance.rows, instance.snapshots, instance.metadata)
+    assert all(m["cmd"] == "Get" for m in client.sent)
+    await instance.preview_slot_data(p.PreviewSlotData(3, 3, {"unknown": 0}))
+    assert "Override only" in client.messages[-1].message
+    await instance.preview_slot_data(p.PreviewSlotData(4, 3, {"no_logic": float("inf")}))
+    assert "valid JSON" in client.messages[-1].message
+
+
+async def test_slot_data_and_preview_respect_race_mode(monitor):
+    instance, client, logic = monitor
+    client.stored_data["_read_slot_data_2"] = {"mode": 0}
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def preview(*args):
+        started.set()
+        await release.wait()
+        return {"in_logic": 5}, "Unvalidated"
+
+    logic.preview_slot_data = preview
+    task = asyncio.create_task(instance.preview_slot_data(p.PreviewSlotData(1, 2, {"mode": 1})))
+    await started.wait()
+    client.stored_data["_read_race_mode"] = True
+    await instance.request_slot_data(p.RequestSlotData(2, 2))
+    assert not client.messages[-1].values and "Race Mode" in client.messages[-1].message
+    await instance.preview_slot_data(p.PreviewSlotData(3, 2, {"mode": 1}))
+    assert not client.messages[-1].counts and "Race Mode" in client.messages[-1].message
+    release.set()
+    await task
+    assert not any(isinstance(m, p.SlotDataPreview) and m.request == 1 for m in client.messages)
+
+
 async def test_plain_address_shows_live_local_row():
     client = Client()
     instance = PlayersMonitor(cast("SessionClient", client), cast("LogicService", Logic()))

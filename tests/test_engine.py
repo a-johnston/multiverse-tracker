@@ -313,6 +313,52 @@ def test_yamlless_world(world_cls, empty_players, monkeypatch):
     assert engine.evaluate("Carol", [], ALL_LOCATIONS).stuck_count == 2
 
 
+async def test_slot_data_preview_builds_a_separate_world_with_real_progress(engine, world_cls, monkeypatch):
+    from multiverse_tracker.ap.logic import LogicService, PreviewProgress
+    from multiverse_tracker.session.runner import LogicRunner
+
+    live = engine.world("Alice")
+    original = world_cls.set_rules
+
+    def set_rules(world):
+        original(world)
+        if world.multiworld.re_gen_passthrough[GAME]["close_free_check"]:
+            world.get_location("Free 2").access_rule = lambda _: False
+
+    monkeypatch.setattr(world_cls, "ut_can_gen_without_yaml", True, raising=False)
+    monkeypatch.setattr(world_cls, "set_rules", set_rules)
+    runner = LogicRunner()
+    items = [received("Cave Key")]
+    checked = frozenset({loc_id(engine, "Free 1")})
+    progress = PreviewProgress(items, checked, frozenset(ALL_LOCATIONS), len(ALL_LOCATIONS), {})
+    try:
+        service = LogicService(engine, runner)
+        data = {"close_free_check": True}
+        counts, note = await service.preview_slot_data("Alice", GAME, data, 1, 0, progress)
+        assert counts == {"in_logic": 3, "glitched": 0, "excluded": 1} and "Unvalidated" in note
+        incomplete = PreviewProgress(items, checked, None, 999, {})
+        rejected, note = await service.preview_slot_data("Alice", GAME, data, 1, 0, incomplete)
+        assert not rejected and "999" in note
+    finally:
+        await runner.close()
+    assert engine.world("Alice") is live
+    assert engine.evaluate("Alice", items, ALL_LOCATIONS - checked).in_logic_count == 4
+
+
+async def test_slot_data_preview_explains_worlds_that_use_only_yaml(engine):
+    from multiverse_tracker.ap.logic import LogicService, PreviewProgress
+    from multiverse_tracker.session.runner import LogicRunner
+
+    runner = LogicRunner()
+    try:
+        service = LogicService(engine, runner)
+        progress = PreviewProgress([], frozenset(), frozenset(ALL_LOCATIONS), len(ALL_LOCATIONS), {})
+        counts, note = await service.preview_slot_data("Alice", GAME, {"unused": 1}, 1, 0, progress)
+        assert not counts and "didn't use slot data" in note
+    finally:
+        await runner.close()
+
+
 def test_yamlless_world_regenerates_on_interpreted_data(world_cls, empty_players, monkeypatch):
     monkeypatch.setattr(world_cls, "ut_can_gen_without_yaml", True, raising=False)
     monkeypatch.setattr(

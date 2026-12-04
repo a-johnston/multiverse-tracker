@@ -188,6 +188,33 @@ class AssignYaml(Message):
 
 
 @dataclass(frozen=True)
+class RequestSlotData(Message):
+    request: int
+    slot: int
+
+
+@dataclass(frozen=True)
+class SlotData(Message):
+    request: int
+    values: dict = field(default_factory=dict)
+    message: str = ""
+
+
+@dataclass(frozen=True)
+class PreviewSlotData(Message):
+    request: int
+    slot: int
+    overrides: dict = field(repr=False)
+
+
+@dataclass(frozen=True)
+class SlotDataPreview(Message):
+    request: int
+    counts: dict[str, int] = field(default_factory=dict)
+    message: str = ""
+
+
+@dataclass(frozen=True)
 class SetPlayersEnabled(Message):
     enabled: bool
 

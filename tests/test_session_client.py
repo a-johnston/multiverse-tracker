@@ -351,6 +351,28 @@ async def test_hint_priority_sends_real_ids_only_for_unfound_recipient_hints(cli
     ]
 
 
+async def test_local_slot_data_preview_uses_live_connection_without_webhost(client):
+    from NetUtils import NetworkSlot, SlotType
+
+    ctx, _, messages = client
+    ctx.slot_info[1] = NetworkSlot("Alice", ctx.game, SlotType.player)
+    ctx._slot_data = {"no_logic": 1}
+
+    async def preview(name, game, data, slot, team, progress):
+        assert (name, game, data, slot, team) == ("Alice", ctx.game, {"no_logic": 0}, 1, 0)
+        assert progress.locations == frozenset(ctx.server_locations)
+        assert progress.checked == frozenset(ctx.checked_locations)
+        return {"in_logic": 1, "glitched": 0, "excluded": 0}, "Unvalidated"
+
+    ctx.logic.preview_slot_data = preview
+    await ctx.handle(p.RequestSlotData(1, 1))
+    assert messages[-1] == p.SlotData(1, {"no_logic": 1})
+    await ctx.handle(p.PreviewSlotData(2, 1, {"no_logic": 0}))
+    await asyncio.sleep(0)
+    assert isinstance(messages[-1], p.SlotDataPreview) and messages[-1].counts["in_logic"] == 1
+    assert ctx._slot_data == {"no_logic": 1}
+
+
 async def test_keep_alive_keeps_running_so_dead_links_are_noticed(client):
     ctx, _, _ = client
     await asyncio.sleep(0)

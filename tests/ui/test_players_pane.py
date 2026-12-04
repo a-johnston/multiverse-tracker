@@ -9,6 +9,7 @@ from test_shell import Host
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.ui.main_window import MainWindow
 from multiverse_tracker.ui.players_pane import PlayersPane
+from multiverse_tracker.ui.slot_data_dialog import SlotDataDialog
 
 
 def row(name="Bob", state="BK", age=0, **extra):
@@ -167,6 +168,44 @@ def test_assign_menu_emits(qtbot):
     with qtbot.waitSignal(pane.assign_requested) as signal:
         submenu.actions()[0].trigger()
     assert signal.args == ["Bob", "Alice (old.yaml)"]
+
+
+def test_slot_data_dialog_preview_reset_and_disconnect(qtbot, tmp_path):
+    host = Host()
+    window = MainWindow(host, tmp_path / "s.json")
+    qtbot.addWidget(window)
+    pane = window.players
+    player = row(state="No YAML", can_hint=False)
+    pane.apply(p.Players([player], "", []))
+    menu = pane.assignment_menu(player)
+    next(action for action in menu.actions() if action.text() == "Slot data…").trigger()
+    (dialog,) = pane.findChildren(SlotDataDialog)
+    request = host.sent[-1]
+    assert isinstance(request, p.RequestSlotData) and request.slot == 2
+    assert not dialog.preview.isEnabled()
+    host.message.emit(p.SlotData(request.request, {"no_logic": 1, "tricks": ["one"]}))
+    assert dialog.table.rowCount() == 2
+    server_value = dialog.table.item(0, 1)
+    assert server_value is not None and server_value.text() == "1" and not (server_value.flags() & Qt.ItemFlag.ItemIsEditable)
+    tricks = dialog.table.item(1, 1)
+    assert tricks is not None and tricks.toolTip() == '["one"]'
+
+    override = dialog.table.item(0, 2)
+    assert override is not None
+    override.setText("not JSON")
+    dialog.preview.click()
+    assert host.sent[-1] == request and "valid JSON" in dialog.preview_status.text()
+    override.setText("0")
+    dialog.preview.click()
+    preview = host.sent[-1]
+    assert isinstance(preview, p.PreviewSlotData) and preview.overrides == {"no_logic": 0}
+    host.message.emit(p.SlotDataPreview(preview.request, {"in_logic": 37, "glitched": 5, "excluded": 1}, "Unvalidated"))
+    assert "Simulated — In logic: 37" in dialog.preview_status.text()
+    assert pane.model.rows == [player]
+    dialog.reset.click()
+    assert not override.text() and not dialog.preview_status.text() and server_value.text() == "1"
+    host.message.emit(p.Status("disconnected", "Disconnected"))
+    assert not dialog.isVisible()
 
 
 def test_status_line(qtbot):

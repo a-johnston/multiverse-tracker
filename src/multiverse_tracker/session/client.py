@@ -364,6 +364,7 @@ class SessionClient(CommonContext):
                 if self.stored_data.get("_read_race_mode"):
                     self.emit(p.Problem("race_mode", "Logic tracking is disabled during Race Mode."))
                     self.emit(p.SnapshotMsg([], self._counts(), "no", "unavailable"))
+            self.players.on_slot_data(keys)
             if any(key.startswith("_read_item_name_groups_") for key in keys):
                 self._send_names()
             if self._entrance_keys and any(key in keys for key in self._entrance_keys):
@@ -644,6 +645,10 @@ class SessionClient(CommonContext):
             self.spawn(self.players.hint_next_best(message.slot))
         elif isinstance(message, p.AssignYaml):
             self.spawn(self.players.assign(message.slot, message.yaml_name))
+        elif isinstance(message, p.RequestSlotData):
+            await self.players.request_slot_data(message)
+        elif isinstance(message, p.PreviewSlotData):
+            self.spawn(self.players.preview_slot_data(message))
         elif isinstance(message, p.SetPlayersEnabled):
             self.set_players_enabled(message.enabled)
         elif isinstance(message, p.SetHintStatus):
