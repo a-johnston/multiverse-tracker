@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+from PySide6.QtWidgets import QInputDialog
 
 from multiverse_tracker.ap.bootstrap import AP_DIRNAME
 from multiverse_tracker.paths import HOME_ENV
@@ -34,8 +35,12 @@ def test_tracker_players_share_one_clean_console(qtbot, ap_home, ap_folder, webh
             lambda: len(window.players.model.rows) == 2 and all(r["can_hint"] for r in window.players.model.rows), timeout=15000
         )
         assert "Checks 0/11" in window.strip.text()
-        window.console_input("!admin login testpass")
+        window.admin_login.click()
+        (dialog,) = window.findChildren(QInputDialog)
+        dialog.setTextValue("testpass")
+        dialog.accept()
         qtbot.waitUntil(lambda: window.players.admin, timeout=15000)
+        assert window.admin_login.text() == "Admin logged in"
         window.docks["Players"].raise_()
         hint_column = window.players.model.columnCount() - 1
         qtbot.waitUntil(lambda: window.players.view.indexWidget(window.players.model.index(0, hint_column)).isVisible())

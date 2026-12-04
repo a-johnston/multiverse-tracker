@@ -4,7 +4,7 @@ from itertools import count
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHeaderView, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from multiverse_tracker.fuzzy import DEFAULT_SEARCH, SearchOptions
 from multiverse_tracker.session import protocol as p
@@ -84,7 +84,6 @@ class PlayersModel(RowsModel):
 class PlayersPane(QWidget):
     hint_requested = Signal(str)
     assign_requested = Signal(str, str)
-    login_requested = Signal(str)
     slot_data_command = Signal(object)
 
     def __init__(self):
@@ -94,15 +93,6 @@ class PlayersPane(QWidget):
         self._slot_data_dialog: SlotDataDialog | None = None
         self._search_options = DEFAULT_SEARCH
         self._slot_data_requests = count(1)
-        self.password = QLineEdit()
-        self.password.setEchoMode(QLineEdit.EchoMode.Password)
-        self.password.setPlaceholderText("Admin password")
-        self.login = QPushButton("Log in")
-        self.login.clicked.connect(self._login)
-        self.password.returnPressed.connect(self._login)
-        admin = QHBoxLayout()
-        admin.addWidget(self.password)
-        admin.addWidget(self.login)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.model = PlayersModel()
@@ -127,7 +117,6 @@ class PlayersPane(QWidget):
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._context_menu)
         layout = QVBoxLayout(self)
-        layout.addLayout(admin)
         layout.addWidget(self.status)
         layout.addWidget(self.view)
         self.timer = QTimer(self)
@@ -142,11 +131,6 @@ class PlayersPane(QWidget):
                 self.model.index(len(self.model.rows) - 1, self._last_check_column),
                 [Qt.ItemDataRole.DisplayRole],
             )
-
-    def _login(self):
-        password = self.password.text()
-        self.password.clear()
-        self.login_requested.emit(password)
 
     def apply(self, message: p.Players | p.AdminState):
         if isinstance(message, p.AdminState):

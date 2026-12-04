@@ -1,6 +1,6 @@
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QMessageBox, QToolButton
 
 from multiverse_tracker import cli
 from multiverse_tracker.session import protocol as p
@@ -79,6 +79,74 @@ def test_footer_shows_runtime_and_connected_versions(qtbot, tmp_path):
     assert "Seed generator: AP 0.6.6" in window.ap_version.toolTip()
     host.message.emit(p.Status("disconnected", "Disconnected"))
     assert window.ap_version.text() == "AP 0.6.7" and not window.ap_version.toolTip()
+
+
+def test_top_bar_separates_view_from_dialog_buttons(qtbot, monkeypatch, tmp_path):
+    from multiverse_tracker.ui.settings_dialog import SettingsDialog
+
+    calls = []
+    monkeypatch.setattr(SettingsDialog, "exec", lambda self: calls.append(self) or 0)
+    window = MainWindow(Host(), tmp_path / "s.json")
+    qtbot.addWidget(window)
+    top = window.menuWidget()
+    assert top is not None
+    view, admin, settings = top.findChildren(QToolButton)
+    assert view.text() == "View" and view.menu() is window.view_menu
+    assert view.menu().actions() == [dock.toggleViewAction() for dock in window.docks.values()]
+    assert admin is window.admin_login and admin.menu() is None
+    assert settings.text() == "Settings…" and settings.menu() is None
+    settings.click()
+    assert len(calls) == 1
+
+
+def test_admin_login_is_available_without_players_view_and_clears_password(qtbot, tmp_path):
+    host = Host()
+    window = MainWindow(host, tmp_path / "s.json")
+    qtbot.addWidget(window)
+    window.show()
+    window.docks["Players"].toggleViewAction().trigger()
+    assert not window.players_enabled()
+    assert not window.admin_login.isEnabled()
+    host.message.emit(p.Status("connecting", "Connecting"))
+    assert not window.admin_login.isEnabled()
+    host.message.emit(p.Connected("localhost:1234", "Alice", "Game", 1, 0, "seed"))
+    assert window.admin_login.isEnabled()
+
+    window.admin_login.click()
+    (dialog,) = window.findChildren(QInputDialog)
+    password = dialog.findChild(QLineEdit)
+    assert password is not None and password.echoMode() == QLineEdit.EchoMode.Password
+    password.setText("private")
+    qtbot.keyClick(password, Qt.Key.Key_Return)
+    assert host.sent[-1] == p.Input("!admin login private")
+    assert not dialog.isVisible() and not dialog.textValue()
+    assert "private" not in window.console.view.toPlainText()
+    host.message.emit(p.AdminState(True))
+    assert window.players.admin and not window.admin_login.isEnabled()
+    assert window.admin_login.text() == "Admin logged in"
+    host.message.emit(p.AdminState(False))
+    assert window.admin_login.isEnabled()
+    window.close()
+    assert "private" not in window.settings_path.read_text()
+    assert "private" not in window.state_path.read_text()
+
+
+def test_admin_login_drops_draft_on_cancel_or_disconnect(qtbot, tmp_path):
+    host = Host()
+    window = MainWindow(host, tmp_path / "s.json")
+    qtbot.addWidget(window)
+    host.message.emit(p.Connected("localhost:1234", "Alice", "Game", 1, 0, "seed"))
+    for dismiss in (
+        lambda d: d.reject(),
+        lambda d: host.message.emit(p.Status("disconnected", "Disconnected")),
+    ):
+        window.admin_login.click()
+        (dialog,) = window.findChildren(QInputDialog)
+        dialog.setTextValue("draft")
+        dismiss(dialog)
+        assert not dialog.isVisible() and not dialog.textValue()
+        qtbot.waitUntil(lambda: not window.findChildren(QInputDialog))
+    assert not host.sent and not window.admin_login.isEnabled()
 
 
 def test_fields_are_sent_verbatim(qtbot):

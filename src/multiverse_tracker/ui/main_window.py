@@ -3,7 +3,20 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QDockWidget, QLabel, QMainWindow, QMessageBox, QToolBar, QWidget
+from PySide6.QtWidgets import (
+    QDialog,
+    QDockWidget,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMenu,
+    QMessageBox,
+    QToolBar,
+    QToolButton,
+    QWidget,
+)
 
 from multiverse_tracker import settings
 from multiverse_tracker.ap.install import InstallError, read_version
@@ -44,7 +57,9 @@ class MainWindow(QMainWindow):
         self.bar.address.setText(self.settings.last_address)
         self.bar.name.setText(self.settings.last_name)
         self.docks: dict[str, QDockWidget] = {}
-        self.view_menu = self.menuBar().addMenu("View")
+        self._room_connected = False
+        self._admin_dialog: QInputDialog | None = None
+        self._setup_top_bar()
         self.checks, self.hints, self.console = ChecksPane(), HintsPane(), ConsolePane()
         self.players = PlayersPane()
         self._update_search_options()
@@ -60,13 +75,11 @@ class MainWindow(QMainWindow):
         self.hints.status_changed.connect(lambda player, location, status: host.send(p.SetHintStatus(player, location, status)))
         self.players.hint_requested.connect(lambda name: host.send(p.HintNextBest(name)))
         self.players.assign_requested.connect(lambda name, yaml_name: host.send(p.AssignYaml(name, yaml_name)))
-        self.players.login_requested.connect(lambda password: host.send(p.Input("!admin login " + password)))
         self.players.slot_data_command.connect(host.send)
         self.console.submitted.connect(self.console_input)
         for name in ("Hints", "Console", "Players"):
             self.tabifyDockWidget(self.docks["Checks"], self.docks[name])
         self.docks["Checks"].raise_()
-        self.menuBar().addAction("Settings…", self.configure)
         self._restore()
         # Closing the Players tab (View menu or its close button) switches the feature off in the session:
         # no tracker API polling and no logic for other players. Tabbing away from it doesn't.
@@ -76,6 +89,64 @@ class MainWindow(QMainWindow):
         self.bar.disconnect_requested.connect(lambda: host.send(p.Disconnect()))
         host.message.connect(self.on_message)
         host.crashed.connect(self._crashed)
+
+    def _setup_top_bar(self) -> None:
+        top = QWidget(self)
+        layout = QHBoxLayout(top)
+        layout.setContentsMargins(6, 2, 6, 2)
+
+        view = QToolButton(top)
+        view.setText("View")
+        self.view_menu = QMenu(view)
+        view.setMenu(self.view_menu)
+        view.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.admin_login = QToolButton(top)
+        self.admin_login.setText("Admin login…")
+        self.admin_login.setEnabled(False)
+        self.admin_login.clicked.connect(self._open_admin_login)
+        settings_button = QToolButton(top)
+        settings_button.setText("Settings…")
+        settings_button.clicked.connect(self.configure)
+        for button in (view, self.admin_login, settings_button):
+            button.setAutoRaise(True)
+        layout.addWidget(view)
+        layout.addStretch()
+        layout.addWidget(self.admin_login)
+        layout.addWidget(settings_button)
+        self.setMenuWidget(top)
+
+    def _open_admin_login(self) -> None:
+        if not self.admin_login.isEnabled() or self._admin_dialog is not None:
+            return
+        dialog = QInputDialog(self)
+        dialog.setWindowTitle("Admin login")
+        dialog.setLabelText("Room admin password:")
+        dialog.setTextEchoMode(QLineEdit.EchoMode.Password)
+        dialog.setOkButtonText("Log in")
+        self._admin_dialog = dialog
+
+        def finished(result: int) -> None:
+            self._admin_dialog = None
+            password = dialog.textValue()
+            dialog.setTextValue("")
+            dialog.deleteLater()
+            if result == QDialog.DialogCode.Accepted and password and self.admin_login.isEnabled():
+                self.host.send(p.Input("!admin login " + password))
+
+        dialog.finished.connect(finished)
+        dialog.open()
+
+    def _update_admin_login(self) -> None:
+        self.admin_login.setText("Admin logged in" if self.players.admin else "Admin login…")
+        self.admin_login.setEnabled(self._room_connected and not self.players.admin)
+        if not self.admin_login.isEnabled() and self._admin_dialog is not None:
+            self._admin_dialog.reject()
+
+    def _set_room_connected(self, connected: bool) -> None:
+        self._room_connected = connected
+        if not connected and self.players.admin:
+            self.players.apply(p.AdminState(False))
+        self._update_admin_login()
 
     def players_enabled(self) -> bool:
         return self.docks["Players"].toggleViewAction().isChecked()
@@ -130,8 +201,11 @@ class MainWindow(QMainWindow):
             self.console.line.set_names(message)
         elif isinstance(message, p.Hints):
             self.hints.apply(message)
-        elif isinstance(message, (p.Players, p.AdminState)):
+        elif isinstance(message, p.Players):
             self.players.apply(message)
+        elif isinstance(message, p.AdminState):
+            self.players.apply(message)
+            self._update_admin_login()
         elif isinstance(message, (p.SlotData, p.SlotDataPreview)):
             self.players.apply_slot_data(message)
         elif isinstance(message, p.Printed):
@@ -142,11 +216,13 @@ class MainWindow(QMainWindow):
         elif isinstance(message, p.Status):
             self.bar.set_connected(message.state in ("connected", "connecting"))
             if message.state != "connected":
+                self._set_room_connected(False)
                 self.players.close_slot_data()
                 self.ap_version.setToolTip("")
                 self.hints.disable_priority_editing()
             self.statusBar().showMessage(message.message)
         elif isinstance(message, p.Connected):
+            self._set_room_connected(True)
             self.players.close_slot_data()
             versions = [self.ap_version.text() + " (local runtime)"] if self.ap_version.text() else []
             if message.server_version:
@@ -193,7 +269,7 @@ class MainWindow(QMainWindow):
         self.ap_version.setToolTip("")
         self.bar.set_connected(False)
         self.hints.disable_priority_editing()
-        self.players.apply(p.AdminState(False))
+        self._set_room_connected(False)
         self.statusBar().showMessage(message)
 
     def ensure_configured(self) -> bool:
@@ -224,6 +300,7 @@ class MainWindow(QMainWindow):
         self._update_search_options()
         should_restart = folders_changed if restart is None else restart
         if should_restart:
+            self._set_room_connected(False)
             self.ap_version.clear()
             self.ap_version.setToolTip("")
             self.host.stop()
@@ -246,5 +323,6 @@ class MainWindow(QMainWindow):
                 "hide_found": self.hints.hide_found.isChecked(),
             },
         )
+        self._set_room_connected(False)
         self.host.stop()
         super().closeEvent(event)

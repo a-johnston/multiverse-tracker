@@ -145,18 +145,6 @@ def test_players_columns_have_padding_and_keep_custom_widths(qtbot):
     assert view.isColumnHidden(hint_column) and sum(view.columnWidth(i) for i in columns) == view.viewport().width()
 
 
-def test_login_sends_and_clears(qtbot, tmp_path):
-    host = Host()
-    window = MainWindow(host, tmp_path / "s.json")
-    qtbot.addWidget(window)
-    window.players.password.setText("private")
-    window.players.login.click()
-    assert host.sent[-1] == p.Input("!admin login private")
-    assert window.players.password.text() == ""
-    window.close()
-    assert "private" not in window.settings_path.read_text() if window.settings_path.exists() else True
-
-
 def test_assign_menu_emits(qtbot):
     pane = PlayersPane()
     qtbot.addWidget(pane)
