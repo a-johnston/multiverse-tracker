@@ -19,6 +19,9 @@ def test_settings_round_trip(tmp_path):
         archipelago_dir="/ap",
         approved_versions={"9.9.9": "ab" * 32},
         players_dir="/players",
+        fuzzy_search=False,
+        fuzzy_min_score=72,
+        fuzzy_require_all_terms=True,
     )
     save(path, value)
     loaded = load(path)
@@ -58,6 +61,13 @@ def test_invalid_approved_versions(tmp_path, caplog, value):
     path.write_text('{"approved_versions": ' + value + "}")
     assert load(path).approved_versions == {}
     assert "approved_versions" in caplog.text
+
+
+@pytest.mark.parametrize("score", ["true", "10", "110", '"80"'])
+def test_invalid_fuzzy_settings_use_defaults(tmp_path, score):
+    path = tmp_path / "settings.json"
+    path.write_text(f'{{"fuzzy_min_score": {score}, "fuzzy_search": 0, "fuzzy_require_all_terms": "false"}}')
+    assert load(path).search_options == AppSettings().search_options
 
 
 def test_players_path():

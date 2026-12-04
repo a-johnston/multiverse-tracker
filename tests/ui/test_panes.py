@@ -235,8 +235,9 @@ def test_scoped_hint_filter_only_matches_its_field_and_mixes_with_free_text(qtbo
     assert pane.model.index(0, 0).data(MATCH_POSITIONS) == (0, 1, 2, 3, 5, 6, 7, 8, 9)
     assert not pane.model.index(0, 1).data(MATCH_POSITIONS)
     assert pane.model.index(0, 5).data(MATCH_POSITIONS) == (0, 1, 2, 3)
-    pane.filter.setText("finder:zoe item:lant recipient:adam")
-    assert [r["finder_name"] for r in pane.model.rows] == ["Zoe"]
+    for query in ("finder:zoe item:lant recipient:adam", 'from:zoe item:lant to:"adam smith"'):
+        pane.filter.setText(query)
+        assert [r["finder_name"] for r in pane.model.rows] == ["Zoe"]
     pane.filter.setText("finder:adam item:zzzzz")
     assert not pane.model.rows  # every scoped condition must match
 
@@ -316,7 +317,7 @@ def test_sorting_and_moving_columns_do_not_refilter(monkeypatch):
     assert [r["b"] for r in model.rows] == ["Zed", "Zoe"]
     made = []
     real_matcher = fuzzy.Matcher
-    monkeypatch.setattr(fuzzy, "Matcher", lambda query: made.append(query) or real_matcher(query))
+    monkeypatch.setattr(fuzzy, "Matcher", lambda query, **kwargs: made.append(query) or real_matcher(query, **kwargs))
     model.sort(2, Qt.SortOrder.DescendingOrder)
     assert [r["b"] for r in model.rows] == ["Zoe", "Zed"]
     model.set_tiebreak([2, 1, 0])

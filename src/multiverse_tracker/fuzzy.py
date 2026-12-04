@@ -32,7 +32,9 @@ BONUS_IN_ORDER = 1  # two or more tokens were found in the order they were typed
 
 # Filtering, as fractions of the score a token or query gets when matched against itself.
 MIN_TOKEN_FRACTION = 0.5  # weaker placements are dropped so they don't block a later token
-MIN_QUERY_FRACTION = 0.5  # weaker texts are not matches at all
+MIN_SCORE_PERCENT = 25
+MAX_SCORE_PERCENT = 100
+DEFAULT_SCORE_PERCENT = 50  # the cutoff, relative to how the query scores against itself
 
 _NEG = -(10**9)
 UNMATCHED = -1  # the last matched position before anything has matched, and the start bonus state
@@ -50,6 +52,21 @@ class Match:
     text: str
     score: int
     positions: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SearchOptions:
+    fuzzy: bool = True
+    min_score: int = DEFAULT_SCORE_PERCENT
+    require_all_terms: bool = False
+
+    def matcher(self, terms: Iterable[str]) -> Matcher | LiteralMatcher:
+        if self.fuzzy:
+            return Matcher(" ".join(terms), min_score=self.min_score, require_all_terms=self.require_all_terms)
+        return LiteralMatcher(terms)
+
+
+DEFAULT_SEARCH = SearchOptions()
 
 
 def _lower(text: str) -> str:
@@ -288,11 +305,12 @@ class _Query:
     tokens: list[_Token]
     cutoff: float
     table: str  # blanks every ASCII character that no token of the query uses
+    require_all_terms: bool
 
 
 # Typing a query re-derives the same prefixes on every candidate and every keystroke, so prepared
 # queries are kept too, keyed by their tokens so spacing and case variants share one entry.
-_QUERY_CACHE: _Lru[tuple[str, ...], _Query] = _Lru(64)
+_QUERY_CACHE: _Lru[tuple[tuple[str, ...], int, bool], _Query] = _Lru(64)
 
 
 def _token(index: int, chars: str) -> _Token:
@@ -306,12 +324,13 @@ def _token(index: int, chars: str) -> _Token:
     return _Token(index, chars, skips, Counter(chars), ideal, MIN_TOKEN_FRACTION * ideal, ceiling)
 
 
-def _prepare(query: str) -> _Query:
-    """The tokens, cutoff and memo table a query needs, computed once per distinct query."""
+def _prepare(query: str, min_score: int = DEFAULT_SCORE_PERCENT, require_all_terms: bool = False) -> _Query:
+    """The tokens, cutoff and memo table a query needs, computed once per distinct query and settings."""
     words = tuple(_lower(query).split())
-    prepared = _QUERY_CACHE.get(words)
+    key = (words, min_score, require_all_terms)
+    prepared = _QUERY_CACHE.get(key)
     if prepared is not None:
-        _QUERY_CACHE.move_to_end(words)
+        _QUERY_CACHE.move_to_end(key)
         return prepared
     tokens = sorted(itertools.starmap(_token, enumerate(words)), key=lambda t: (-len(t.chars), t.index))
     # The result depends only on where query characters sit and on the bonus pattern, so names that
@@ -319,8 +338,8 @@ def _prepare(query: str) -> _Query:
     # run. Blanking uses a tab, which no token can contain because tokens come from split().
     used = set("".join(words))
     table = "".join(chr(c) if chr(c) in used else "\t" for c in range(128))
-    cutoff = MIN_QUERY_FRACTION * sum(t.ideal for t in tokens)
-    return _QUERY_CACHE.store(words, _Query(tokens, cutoff, table))
+    cutoff = min_score * sum(t.ideal for t in tokens) / 100
+    return _QUERY_CACHE.store(key, _Query(tokens, cutoff, table, require_all_terms))
 
 
 def _placeable(tokens: list[_Token], lowered: str) -> tuple[list[_Token], int]:
@@ -365,7 +384,7 @@ def _score(query: _Query, info: _Info) -> tuple[int, tuple[int, ...]] | None:
     """Place every token it can and total the score, or None when the text falls short of the cutoff."""
     lowered = info.lowered
     placeable, remaining = _placeable(query.tokens, lowered)
-    if remaining < query.cutoff:
+    if remaining < query.cutoff or (query.require_all_terms and len(placeable) != len(query.tokens)):
         return None
     free = [(0, len(lowered))]
     total = 0
@@ -381,6 +400,8 @@ def _score(query: _Query, info: _Info) -> tuple[int, tuple[int, ...]] | None:
             total += score
             starts.append((token.index, spots[0]))
             matched.extend(spots)
+        elif query.require_all_terms:
+            return None
         if total + remaining < query.cutoff:
             return None
     if len(starts) > 1:
@@ -402,8 +423,8 @@ class Matcher:
 
     __slots__ = ("_memo", "_query")
 
-    def __init__(self, query: str) -> None:
-        self._query = _prepare(query)
+    def __init__(self, query: str, *, min_score: int = DEFAULT_SCORE_PERCENT, require_all_terms: bool = False) -> None:
+        self._query = _prepare(query, min_score, require_all_terms)
         self._memo: dict[str, tuple[int, tuple[int, ...]] | None] = {}
 
     def __bool__(self) -> bool:
@@ -426,16 +447,46 @@ class Matcher:
             return result
 
 
-def match(query: str, candidates: Iterable[str], limit: int = 50) -> list[Match]:
-    """Fuzzy-match query against candidates, best first.
+class LiteralMatcher:
+    """Every term must be a case-insensitive substring; a quoted phrase can be passed as one term."""
 
-    Ordering: higher score, then shorter text, then alphabetical. An empty query returns
-    the first `limit` candidates alphabetically. To keep or drop texts one at a time, use Matcher.
-    """
-    matcher = Matcher(query)
+    def __init__(self, terms: Iterable[str]) -> None:
+        self.terms = tuple(_lower(term.strip()) for term in terms if term.strip())
+
+    def __bool__(self) -> bool:
+        return bool(self.terms)
+
+    def test(self, text: str) -> Match | None:
+        if not self.terms:
+            return Match(text, 0, ())
+        lowered = _lower(text)
+        score = 0
+        positions: set[int] = set()
+        for term in self.terms:
+            start = lowered.find(term)
+            if start == -1:
+                return None
+            score += SCORE_MATCH * len(term)
+            if start == 0:
+                score += BONUS_START
+            elif not text[start - 1].isalnum():
+                score += BONUS_BOUNDARY
+            positions.update(range(start, start + len(term)))
+        return Match(text, score, tuple(sorted(positions)))
+
+
+def match(query: str, candidates: Iterable[str], limit: int = 50, *, options: SearchOptions = DEFAULT_SEARCH) -> list[Match]:
+    """Match query against candidates, best first: higher score, then shorter text, then alphabetical."""
+    matcher = options.matcher(query.split())
     if not matcher:
         ordered = heapq.nsmallest(limit, candidates, key=lambda t: (t.casefold(), t))
         return [Match(t, 0, ()) for t in ordered]
+    if isinstance(matcher, LiteralMatcher):
+        return heapq.nsmallest(
+            limit,
+            (hit for text in candidates if (hit := matcher.test(text)) is not None),
+            key=lambda hit: (-hit.score, len(hit.text), hit.text.casefold(), hit.text),
+        )
     scored = []
     for text in candidates:
         info = _name_info(text)

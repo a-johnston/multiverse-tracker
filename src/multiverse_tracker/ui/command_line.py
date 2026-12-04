@@ -1,4 +1,4 @@
-"""Fuzzy popup above the command line, with literal-text history."""
+"""Suggestions above the command line, with literal-text history."""
 
 import html
 import re
@@ -9,7 +9,7 @@ from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QPoint, QSi
 from PySide6.QtGui import QAbstractTextDocumentLayout, QFocusEvent, QKeyEvent, QPainter, QPalette, QTextDocument
 from PySide6.QtWidgets import QLineEdit, QListView, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QWidget
 
-from multiverse_tracker.fuzzy import Match, match
+from multiverse_tracker.fuzzy import DEFAULT_SEARCH, Match, SearchOptions, match
 from multiverse_tracker.session.protocol import Names
 from multiverse_tracker.ui.models import ModelIndex
 
@@ -104,6 +104,7 @@ class CommandLine(QLineEdit):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.names = Names([], [], [], [])
+        self._search_options = DEFAULT_SEARCH
         self.history: list[str] = []
         self._history_index = 0
         self._draft = ""
@@ -121,19 +122,24 @@ class CommandLine(QLineEdit):
         self.names = names
         self.refresh()
 
+    def set_search_options(self, options: SearchOptions) -> None:
+        if options != self._search_options:
+            self._search_options = options
+            self.refresh(show_popup=self.hasFocus())
+
     def popup_items(self) -> list[str]:
         return [value.text for value in self.model.matches]
 
-    def refresh(self, *_: str) -> None:
+    def refresh(self, *_: str, show_popup: bool = True) -> None:
         kind, query, self._offset = completion_context(self.text())
         candidates = {
             "command": self.names.commands,
             "item": self.names.items + self.names.item_groups,
             "location": self.names.locations,
         }.get(kind, [])
-        values = match(query, candidates, limit=20) if kind != "none" else []
+        values = match(query, candidates, limit=20, options=self._search_options) if kind != "none" else []
         self.model.replace(values)
-        if not values or not self.isVisible():
+        if not show_popup or not values or not self.isVisible():
             self.popup.hide()
             return
         height = min(8, len(values)) * (self.fontMetrics().height() + 10) + 8

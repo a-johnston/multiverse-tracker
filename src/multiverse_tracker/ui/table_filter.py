@@ -1,4 +1,4 @@
-"""Shared fuzzy matching for searchable tables, with optional field scopes."""
+"""Shared matching for searchable tables, with optional field scopes."""
 
 import re
 from dataclasses import dataclass
@@ -26,19 +26,19 @@ class RowMatch:
 
 
 class TableFilter:
-    def __init__(self, query: str, columns: dict[str, int]) -> None:
+    def __init__(self, query: str, columns: dict[str, int], options: fuzzy.SearchOptions) -> None:
         free = []
-        self.scoped: list[tuple[int, fuzzy.Matcher]] = []
+        self.scoped: list[tuple[int, fuzzy.Matcher | fuzzy.LiteralMatcher]] = []
         for term in _TERMS.finditer(query):
             field, quoted, unquoted, plain = term.groups()
             column = columns.get(field.casefold()) if field else None
             if column is None:
                 free.append(plain.strip('"') if plain else term[0])
             else:
-                matcher = fuzzy.Matcher(quoted if quoted is not None else unquoted)
+                matcher = options.matcher([quoted or unquoted or ""])
                 if matcher:
                     self.scoped.append((column, matcher))
-        self.general = fuzzy.Matcher(" ".join(free))
+        self.general = options.matcher(free)
 
     def __bool__(self) -> bool:
         return bool(self.scoped or self.general)

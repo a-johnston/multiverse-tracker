@@ -205,6 +205,48 @@ def test_settings_folder_pickers_start_at_current_or_effective_folder(qtbot, mon
     assert dialog.players_dir() == ""
 
 
+def test_search_settings_apply_to_existing_filters_and_suggestions_without_restarting(qtbot, monkeypatch, tmp_path):
+    from test_panes import hint, snapshot
+
+    from multiverse_tracker.settings import load
+    from multiverse_tracker.ui.settings_dialog import SettingsDialog
+
+    host = Host()
+    window = MainWindow(host, tmp_path / "s.json")
+    qtbot.addWidget(window)
+    window.hints.apply(p.Hints([hint("Adam", "Cave Map"), hint("Adam", "Cve Map")]))
+    window.hints.filter.setText("from:adam item:cave")
+    checks = snapshot(1)
+    checks.entries[0]["name"] = "Cve Map"
+    window.checks.apply(checks)
+    window.checks.filter.setText("location:cave")
+    line = window.console.line
+    line.setText("!hint cave")
+    line.set_names(p.Names(["Cave Map", "Cve Map"], [], [], ["!hint"]))
+    assert len(window.hints.model.rows) == len(line.popup_items()) == 2 and len(window.checks.model.rows) == 1
+
+    def disable_fuzzy(dialog):
+        assert dialog.fuzzy_search.isChecked() and dialog.fuzzy_min_score.isEnabled()
+        dialog.fuzzy_min_score.setValue(75)
+        dialog.fuzzy_require_all_terms.setChecked(True)
+        dialog.fuzzy_search.setChecked(False)
+        assert not dialog.fuzzy_min_score.isEnabled() and not dialog.fuzzy_require_all_terms.isEnabled()
+        return 1
+
+    monkeypatch.setattr(SettingsDialog, "exec", disable_fuzzy)
+    assert window.configure()
+    assert not host.stopped and host.starts == 0
+    assert [row["item_name"] for row in window.hints.model.rows] == line.popup_items() == ["Cave Map"]
+    assert not window.checks.model.rows
+    saved = load(window.settings_path)
+    assert not saved.fuzzy_search and saved.fuzzy_min_score == 75 and saved.fuzzy_require_all_terms
+    again = MainWindow(Host(), window.settings_path)
+    qtbot.addWidget(again)
+    again.checks.apply(checks)
+    again.checks.filter.setText("cave")
+    assert not again.checks.model.rows
+
+
 def test_first_run_opens_settings(qtbot, monkeypatch, tmp_path):
     from multiverse_tracker.ui.settings_dialog import SettingsDialog
 

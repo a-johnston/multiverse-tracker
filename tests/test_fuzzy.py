@@ -121,6 +121,31 @@ def test_prepared_queries_are_reused():
     assert fuzzy._prepare("chest zone") is not prepared
 
 
+def test_minimum_score_can_reject_typo_matches_without_changing_defaults():
+    names = ["Swird Chest", "Sword Chest"]
+    assert [m.text for m in match("sword", names)] == ["Sword Chest", "Swird Chest"]
+    assert [m.text for m in match("sword", names, options=fuzzy.SearchOptions(min_score=90))] == ["Sword Chest"]
+    assert fuzzy.Matcher("sword").test("Swird Chest")  # strict query cache doesn't affect other matchers
+
+
+def test_require_all_terms_rejects_partial_matches_but_allows_typos():
+    matcher = fuzzy.Matcher("forest sword chest", require_all_terms=True)
+    assert not matcher.test("Chest (Sword) - Lost Woods Upper")
+    assert matcher.test("Chest (Sword) - Frest Temple")
+    assert fuzzy.Matcher("forest forest").test("Forest")
+    assert not fuzzy.Matcher("forest forest", require_all_terms=True).test("Forest")
+
+
+def test_literal_matching_requires_case_insensitive_contiguous_terms_and_highlights_them():
+    options = fuzzy.SearchOptions(fuzzy=False)
+    result = match("ÉC sword", ["Sword in Éclair", "É c / sword", "Éclair", "Swird in Éclair"], options=options)
+    assert [m.text for m in result] == ["Sword in Éclair"]
+    assert result[0].positions == (0, 1, 2, 3, 4, 9, 10)
+    phrase = options.matcher(["cave key"])
+    assert phrase.test("Old Cave Key")
+    assert not phrase.test("Cave - Key")
+
+
 def test_query_spacing_and_case_share_a_prepared_query():
     assert fuzzy._prepare(" Chest  zone ") is fuzzy._prepare("chest zone")
 

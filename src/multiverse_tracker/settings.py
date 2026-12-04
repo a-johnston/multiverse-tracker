@@ -7,6 +7,8 @@ import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from multiverse_tracker.fuzzy import DEFAULT_SCORE_PERCENT, MAX_SCORE_PERCENT, MIN_SCORE_PERCENT, SearchOptions
+
 __all__ = ["AppSettings", "load", "players_path", "save"]
 
 log = logging.getLogger(__name__)
@@ -19,6 +21,19 @@ class AppSettings:
     archipelago_dir: str = ""
     players_dir: str = ""
     approved_versions: dict[str, str] = field(default_factory=dict)
+    fuzzy_search: bool = True
+    fuzzy_min_score: int = DEFAULT_SCORE_PERCENT
+    fuzzy_require_all_terms: bool = False
+
+    @property
+    def search_options(self) -> SearchOptions:
+        return SearchOptions(self.fuzzy_search, self.fuzzy_min_score, self.fuzzy_require_all_terms)
+
+    @search_options.setter
+    def search_options(self, options: SearchOptions) -> None:
+        self.fuzzy_search = options.fuzzy
+        self.fuzzy_min_score = options.min_score
+        self.fuzzy_require_all_terms = options.require_all_terms
 
 
 def players_path(s: AppSettings) -> Path:
@@ -48,6 +63,10 @@ def load(path: str | os.PathLike[str]) -> AppSettings:
             ok = isinstance(v, list) and all(isinstance(x, str) for x in v)
         elif isinstance(default, dict):
             ok = isinstance(v, dict) and all(isinstance(k, str) and isinstance(x, str) for k, x in v.items())
+        elif isinstance(default, bool):
+            ok = isinstance(v, bool)
+        elif f.name == "fuzzy_min_score":
+            ok = type(v) is int and MIN_SCORE_PERCENT <= v <= MAX_SCORE_PERCENT
         else:
             ok = isinstance(v, str)
         if ok:

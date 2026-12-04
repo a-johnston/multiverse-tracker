@@ -46,6 +46,7 @@ class MainWindow(QMainWindow):
         self.docks: dict[str, QDockWidget] = {}
         self.view_menu = self.menuBar().addMenu("View")
         self.checks, self.hints, self.console = ChecksPane(), HintsPane(), ConsolePane()
+        self._update_search_options()
         self.players = PlayersPane()
         self.strip = StatusStrip()
         self.statusBar().addPermanentWidget(self.strip)
@@ -174,7 +175,7 @@ class MainWindow(QMainWindow):
             self.console.append(p.Printed([{"text": message.message, "color": "red"}], "problem"))
             if message.kind == "archipelago_folder":
                 # The session stopped for good; let the user pick a working folder.
-                QTimer.singleShot(0, self.configure)
+                QTimer.singleShot(0, lambda: self.configure(restart=True))
 
     def _crashed(self, message: str) -> None:
         self.ap_version.clear()
@@ -192,19 +193,31 @@ class MainWindow(QMainWindow):
             return self.configure(restart=False)
         return True
 
-    def configure(self, *, restart: bool = True) -> bool:
-        dialog = SettingsDialog(self, self.settings.archipelago_dir, self.settings.players_dir)
+    def _update_search_options(self) -> None:
+        options = self.settings.search_options
+        self.checks.model.set_search_options(options)
+        self.hints.model.set_search_options(options)
+        self.console.line.set_search_options(options)
+
+    def configure(self, *, restart: bool | None = None) -> bool:
+        dialog = SettingsDialog(self, self.settings.archipelago_dir, self.settings.players_dir, self.settings.search_options)
         if not dialog.exec():
             return False
-        self.settings.archipelago_dir = dialog.archipelago_dir()
-        self.settings.players_dir = dialog.players_dir()
+        folders = dialog.archipelago_dir(), dialog.players_dir()
+        folders_changed = folders != (self.settings.archipelago_dir, self.settings.players_dir)
+        self.settings.archipelago_dir, self.settings.players_dir = folders
+        self.settings.search_options = dialog.search_options()
         settings.save(self.settings_path, self.settings)
-        if restart:
+        self._update_search_options()
+        should_restart = folders_changed if restart is None else restart
+        if should_restart:
             self.ap_version.clear()
             self.ap_version.setToolTip("")
             self.host.stop()
             self.host.start()
-        self.statusBar().showMessage("Settings saved; reconnect to load worlds and YAMLs.")
+            self.statusBar().showMessage("Settings saved; reconnect to load worlds and YAMLs.")
+        else:
+            self.statusBar().showMessage("Settings saved.")
         return True
 
     def closeEvent(self, event: QCloseEvent) -> None:

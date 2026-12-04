@@ -20,7 +20,9 @@ class HintModel(LogicModel):
     logic_column = 3
     filter_columns: ClassVar[dict[str, int]] = {
         "finder": 0,
+        "from": 0,
         "recipient": 1,
+        "to": 1,
         "player": 1,
         "priority": 2,
         "logic": 3,
@@ -100,9 +102,9 @@ class HintsPane(QWidget):
         self.view.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         self.view.setItemDelegateForColumn(2, PriorityDelegate(self.view))
         self.filter = QLineEdit()
-        self.filter.setPlaceholderText("Filter hints (e.g. finder:slot)")
+        self.filter.setPlaceholderText("Filter hints (e.g. from:slot)")
         self.filter.setToolTip(
-            "Search by relevance or use finder:, recipient:, priority:, logic:, location:, and item:. Quote multiword values."
+            "Use finder: (from:), recipient: (to:), priority:, logic:, location:, or item:. Quote multiword values."
         )
         self.filter.textChanged.connect(self._set_filter)
         self.hide_found = QCheckBox("Hide found")

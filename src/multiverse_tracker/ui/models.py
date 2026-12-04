@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QTableView,
 )
 
+from multiverse_tracker.fuzzy import DEFAULT_SEARCH, SearchOptions
 from multiverse_tracker.ui.table_filter import RowMatch, SearchText, TableFilter
 
 PALETTE = {
@@ -62,6 +63,7 @@ class RowsModel(QAbstractTableModel):
         self._matches: dict[int, RowMatch] = {}
         self._tiebreak = list(range(len(columns)))
         self._query = ""
+        self._search_options = DEFAULT_SEARCH
         self.sort_column: int | None = None
         self.sort_order = Qt.SortOrder.AscendingOrder
 
@@ -109,6 +111,12 @@ class RowsModel(QAbstractTableModel):
         self._query = query
         self._filter()
 
+    def set_search_options(self, options: SearchOptions) -> None:
+        if options != self._search_options:
+            self._search_options = options
+            if self._query.strip():
+                self._filter()
+
     def replace(self, rows: Iterable[Row]) -> None:
         self._all_rows = list(rows)
         # Rows only change through here, so their filter text is built once per update rather than on
@@ -127,7 +135,7 @@ class RowsModel(QAbstractTableModel):
         return SearchText.from_fields(tuple(str(self.filter_value(row, c)) for c in range(len(self.columns))))
 
     def _filter(self) -> None:
-        matcher = TableFilter(self._query, self.filter_columns)
+        matcher = TableFilter(self._query, self.filter_columns, self._search_options)
         self._matches.clear()
         if matcher:
             self._filtered = []

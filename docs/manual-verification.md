@@ -68,7 +68,8 @@ Use a room generated with `server_options.server_password` set for admin tests.
 - [ ] Checks defaults to logic group order, not alphabetical labels. Verify the compact column, colors, and hover labels, including a blank cell for unreachable locations and a green dot for found hints.
 - [ ] Uncheck Hide out of logic to show normally unreachable unchecked locations. Ignored locations stay hidden and Hide excluded still works. Hide found in Hints removes only found hints.
 - [ ] Filter across columns (e.g. `bob lant`) and by specific fields (e.g. `finder:bob item:"Cave Key"`). Verify the underline and that Hints ranks by relevance regardless of header order; clearing restores the column sort.
-- [ ] Restart: column order, sort, hide toggles, window layout, last address and name survive.
+- [ ] Check aliases (`from:bob to:alice`). In Settings → Search, turn fuzzy off: typos no longer match in existing table filters or Console suggestions. Re-enable fuzzy, raise the score or require every term, and check that weaker results are removed without reconnecting.
+- [ ] Restart: column order, sort, hide toggles, search preferences, window layout, last address and name survive.
 - [ ] Drag/split/float docks; verify readable dark-theme colors and smooth resizing.
 - [ ] Check Console suggestions on Wayland, macOS and Windows; they must not steal focus.
 
