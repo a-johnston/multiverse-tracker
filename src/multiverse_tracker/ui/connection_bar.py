@@ -17,6 +17,7 @@ class ConnectionBar(QWidget):
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.button = QPushButton("Connect")
         self.error = QLabel()
+        self.error.hide()
         self.connected = False
         layout = QHBoxLayout(self)
         for widget in (self.address, self.name, self.password, self.button, self.error):
@@ -34,11 +35,17 @@ class ConnectionBar(QWidget):
             self.disconnect_requested.emit()
             return
         if not self.address.text() or not self.name.text():
-            self.error.setText("Enter an address and slot name.")
+            self._set_error("Enter an address and slot name.")
             return
-        self.error.clear()
+        self._set_error("")
         self.connect_requested.emit(self.address.text(), self.name.text(), self.password.text())
+
+    def _set_error(self, text: str) -> None:
+        self.error.setText(text)
+        self.error.setVisible(bool(text))
 
     def set_connected(self, value: bool) -> None:
         self.connected = value
         self.button.setText("Disconnect" if value else "Connect")
+        if value:
+            self._set_error("")

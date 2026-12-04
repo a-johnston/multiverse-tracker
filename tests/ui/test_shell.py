@@ -161,6 +161,31 @@ def test_fields_are_sent_verbatim(qtbot):
     assert bar.password.echoMode() == bar.password.EchoMode.Password
 
 
+def test_connection_button_has_no_reserved_space_for_empty_error(qtbot):
+    bar = ConnectionBar()
+    qtbot.addWidget(bar)
+    bar.resize(600, bar.sizeHint().height())
+    bar.show()
+    layout = bar.layout()
+    assert layout is not None
+
+    def button_at_right_edge():
+        return bar.button.geometry().right() == layout.contentsRect().right()
+
+    assert bar.error.isHidden() and button_at_right_edge()
+    bar.button.click()
+    assert bar.error.isVisible() and bar.error.text() == "Enter an address and slot name."
+    bar.address.setText("localhost:1234")
+    bar.name.setText("Alice")
+    bar.button.click()
+    assert bar.error.isHidden()
+    bar.set_connected(True)
+    qtbot.waitUntil(button_at_right_edge)
+    field_width = bar.address.width()
+    bar.resize(900, bar.height())
+    assert button_at_right_edge() and bar.address.width() > field_width
+
+
 def test_enter_does_not_disconnect_a_connected_session(qtbot):
     bar = ConnectionBar()
     qtbot.addWidget(bar)
