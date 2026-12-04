@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import os
 import re
@@ -112,6 +113,37 @@ def ensure_archipelago(
     return target
 
 
+def _user_worlds_directory(archipelago_dir: Path) -> Path:
+    """Present both user folders to AP's single-directory .apworld loader."""
+    folders = [folder for name in ("worlds", "custom_worlds") if (folder := archipelago_dir / name).is_dir()]
+    if len(folders) == 1:
+        return folders[0]
+
+    # Keep the merged directory alive for lazy imports/resources inside .apworlds.
+    staging = tempfile.TemporaryDirectory(prefix="mvt-apworlds-")
+    try:
+        directory = Path(staging.name)
+        seen: set[str] = set()
+        for folder in folders:
+            for source in sorted(folder.iterdir()):
+                if source.name.startswith(("_", ".")) or not source.name.endswith(".apworld") or not source.is_file():
+                    continue
+                key = source.name.casefold()
+                if key in seen:
+                    continue  # Keep the existing worlds/ copy when both folders contain the same archive name.
+                seen.add(key)
+                target = directory / source.name
+                try:
+                    target.symlink_to(source.absolute())
+                except OSError:
+                    shutil.copyfile(source, target)  # E.g. Windows without symlink privileges.
+    except BaseException:
+        staging.cleanup()
+        raise
+    atexit.register(staging.cleanup)
+    return directory
+
+
 def activate(ap: Path, data: Path, archipelago_dir: Path) -> None:
     """Call before AP imports; read user worlds without owning the user's host.yaml."""
     os.environ["SKIP_REQUIREMENTS_UPDATE"] = "1"
@@ -125,10 +157,14 @@ def activate(ap: Path, data: Path, archipelago_dir: Path) -> None:
     cast(_CachedPath, Utils.home_path).cached_path = str(data)
     cast(_CachedPath, Utils.cache_path).cached_path = str(data / "cache")
     data.mkdir(parents=True, exist_ok=True)
+    user_worlds = _user_worlds_directory(archipelago_dir)
 
     def user_path(*path: str) -> str:
-        # CommonClient explicitly persists addresses and name groups. Keep those
-        # writes in tracker data, while AP still reads worlds/settings from the install.
+        # AP scans this directory with its normal manifest/version checks. Its bundled worlds
+        # are still loaded directly from the managed source tree.
+        if path and path[0] in {"worlds", "custom_worlds"}:
+            return str(user_worlds.joinpath(*path[1:]))
+        # CommonClient explicitly persists addresses and name groups in tracker data.
         root = data if path and path[0] == "_persistent_storage.yaml" else archipelago_dir
         return str(root.joinpath(*path))
 

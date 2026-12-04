@@ -4,10 +4,12 @@ import os
 import subprocess
 import sys
 import tarfile
+from pathlib import Path
 
 import pytest
+from ap_helpers import pack_world
 
-from multiverse_tracker.ap.bootstrap import APPROVED, BootstrapError, UnapprovedVersion, ensure_archipelago
+from multiverse_tracker.ap.bootstrap import AP_VERSION, APPROVED, BootstrapError, UnapprovedVersion, ensure_archipelago
 
 
 def archive_bytes():
@@ -77,6 +79,68 @@ def test_worlds_load_from_archipelago_folder(activated):
     from worlds.AutoWorld import AutoWorldRegister
 
     assert "MVT Test World" in AutoWorldRegister.world_types
+
+
+@pytest.mark.parametrize("ap_version", ["0.6.7", AP_VERSION], indirect=True)
+@pytest.mark.parametrize("both", [False, True], ids=["custom_only", "both_folders"])
+def test_loads_custom_worlds_alongside_worlds(ap_home, ap_folder, ap_version, tmp_path, both):
+    install = tmp_path / "Archipelago"
+    custom = install / "custom_worlds"
+    custom.mkdir(parents=True)
+    for filename in ("mvt_testworld.apworld", "mvt_brk.apworld"):
+        (custom / filename).write_bytes((ap_folder / "worlds" / filename).read_bytes())
+    if both:
+        regular = install / "worlds"
+        regular.mkdir()
+        source = tmp_path / "mvt_other"
+        source.mkdir()
+        fixture = Path(__file__).parent / "fixtures" / "worlds" / "mvt_testworld"
+        for filename in ("__init__.py", "archipelago.json"):
+            (source / filename).write_text((fixture / filename).read_text().replace("MVT Test World", "MVT Other World"))
+        (regular / "mvt_other.apworld").write_bytes(pack_world(source))
+        (custom / "mvt_other.apworld").write_bytes(b"duplicate filename from custom_worlds should not be opened")
+
+    def snapshot():
+        return {path.relative_to(install): path.read_bytes() if path.is_file() else None for path in install.rglob("*")}
+
+    before = snapshot()
+    code = """
+import sys
+from pathlib import Path
+from multiverse_tracker.ap.bootstrap import activate
+activate(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]))
+from worlds import network_data_package
+from worlds.AutoWorld import AutoWorldRegister
+from multiverse_tracker.engine.logic import LogicEngine, LoadProblem
+for game in sys.argv[4:]:
+    assert game in AutoWorldRegister.world_types, game
+    assert game in network_data_package['games'], game
+result = LogicEngine(Path(sys.argv[3]) / 'Players').load_slot('Alice', 'Broken Demo Quest', {}, None)
+assert result.problem is LoadProblem.no_world and "'mvt_brk'" in result.message, result
+"""
+    games = ["Archipelago", "MVT Test World"] + (["MVT Other World"] if both else [])
+    subprocess.run(
+        [sys.executable, "-c", code, str(ap_home / f"archipelago-{ap_version}"), str(tmp_path / "tracker"), str(install), *games],
+        check=True,
+        capture_output=True,
+    )
+    assert snapshot() == before
+
+
+def test_worlds_merge_works_without_symlinks(tmp_path, monkeypatch):
+    from multiverse_tracker.ap.bootstrap import _user_worlds_directory
+
+    def unsupported(*args):
+        raise OSError("symlinks unavailable")
+
+    (tmp_path / "worlds").mkdir()
+    custom = tmp_path / "custom_worlds"
+    custom.mkdir()
+    (custom / "sample.apworld").write_bytes(b"archive bytes")
+    monkeypatch.setattr(Path, "symlink_to", unsupported)
+    staged = _user_worlds_directory(tmp_path)
+    assert (staged / "sample.apworld").read_bytes() == b"archive bytes"
+    assert not (tmp_path / "worlds" / "sample.apworld").exists()
 
 
 def test_activate_without_host_and_persistence_leave_user_folder_untouched(ap_home, tmp_path):

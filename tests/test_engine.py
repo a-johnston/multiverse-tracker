@@ -175,6 +175,7 @@ def test_unknown_game(engine, ap_folder):
     assert result.problem is LoadProblem.no_world
     assert "isn't installed" in result.message
     assert str(ap_folder / "worlds") in result.message
+    assert str(ap_folder / "custom_worlds") in result.message
 
 
 def test_failed_load_clears_previous_slot(engine):

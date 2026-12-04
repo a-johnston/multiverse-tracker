@@ -19,7 +19,7 @@ multiverse-tracker archipelago.gg:<port> --name abc
 multiverse-tracker archipelago.gg:<port> --name abc --password secret
 ```
 
-On first run, point at your Archipelago data folder (for example `~/.local/share/Archipelago`). The tracker reads its version and user worlds from `worlds/`. It never changes your `host.yaml` or copies worlds back.
+On first run, point at your Archipelago data folder (for example `~/.local/share/Archipelago`). The tracker reads its version and looks for `.apworld` files in both `worlds/` and `custom_worlds/`. If the same archive filename appears in both, `worlds/` takes precedence. The tracker never changes your `host.yaml` or copies worlds back.
 
 Set the Players folder config option to override the default `<Archipelago folder>/Players`. Your own slot uses live server data. To see other players' progress, connect with a WebHost room URL. If a slot doesn't match a local YAML automatically, right-click it in Players and choose **Assign YAML**. YAMLs with the same player name are listed by filename so you can choose the right one.
 

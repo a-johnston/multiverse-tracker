@@ -790,15 +790,14 @@ def _describe(error: BaseException) -> str:
 
 
 def _missing_world_message(game: str) -> str:
-    import worlds
     from Utils import user_path
 
     failed = _find_failed_world(game)
     if failed is not None:
         key, reason = failed
         return f"The apworld '{key}' for {game} failed to load: {_failure_summary(reason)}."
-    folder = worlds.user_folder or user_path("worlds")
-    return f"The world for {game} isn't installed. Put its .apworld file in {folder}."
+    install = Path(user_path())
+    return f"The world for {game} isn't installed. Put its .apworld file in {install / 'worlds'} or {install / 'custom_worlds'}."
 
 
 def _failure_summary(reason: str) -> str:
@@ -822,7 +821,9 @@ def _find_failed_world(game: str) -> tuple[str, str] | None:
     """
     import worlds
 
-    failures = worlds.failed_world_loads
+    failures: dict[str, str] | list[str] = worlds.failed_world_loads
+    if isinstance(failures, list):  # AP 0.6.7 keeps names only; the reasons are logged.
+        failures = dict.fromkeys(failures, "See the session log for the Archipelago error")
     if game in failures:
         return game, failures[game]
     for key, reason in failures.items():
@@ -849,7 +850,7 @@ def _declared_game(key: str) -> str | None:
     """The game a failed world's source declares, from its manifest or else its World class."""
     import worlds
 
-    source = next((s for s in worlds.world_sources if s.name == key), None)
+    source = next((s for s in worlds.world_sources if Path(s.path).stem == key), None)
     if source is None:
         return None
 

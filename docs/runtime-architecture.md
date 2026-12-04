@@ -12,8 +12,10 @@ explicit approval before extracting anything. Unknown releases require a UI
 prompt. Existing managed source directories are reused.
 
 Activation points AP's `local_path` at managed source, `user_path` at the user's
-Archipelago data folder, and `home_path` at tracker data. AP itself loads custom
-`.apworld` files from `<Archipelago folder>/worlds`, just as that release does.
+Archipelago data folder, and `home_path` at tracker data. AP's native loader
+sees `.apworld` files from both `<Archipelago folder>/worlds` and `custom_worlds`
+through a session-local directory when needed. Duplicate filenames prefer
+`worlds`; AP still checks archive compatibility and loads its bundled worlds.
 Nothing is copied back. Settings are initialized without AP's create-on-missing
 fallback; host-settings autosave is disabled. AP persistence and caches are routed
 to tracker data, so neither connecting nor loading settings changes user files.
