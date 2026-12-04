@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 
 from multiverse_tracker.engine.snapshot import LocationGroup
 from multiverse_tracker.session.protocol import SnapshotMsg
-from multiverse_tracker.ui.models import Row, RowsModel, refresh, table
+from multiverse_tracker.ui.models import Row, RowsModel, TrackerTable, refresh
 
 
 class ChecksModel(RowsModel):
@@ -30,7 +30,7 @@ class ChecksPane(QWidget):
         super().__init__()
         self._entries: list[Row] = []
         self.model = ChecksModel([("group", "Group"), ("region", "Region"), ("name", "Location")])
-        self.view = table(self.model)
+        self.view = TrackerTable(self.model, ("Hinted glitched", "A longer region name", "A longer location name"))
         self.view.setSortingEnabled(True)
         self.view.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         layout = QVBoxLayout(self)

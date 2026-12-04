@@ -3,9 +3,9 @@
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QPersistentModelIndex, Qt
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QAbstractItemView, QTableView
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QPersistentModelIndex, Qt, QTimer
+from PySide6.QtGui import QColor, QShowEvent
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableView
 
 from multiverse_tracker import fuzzy
 
@@ -127,17 +127,87 @@ class RowsModel(QAbstractTableModel):
         self.endResetModel()
 
 
-def table(model: RowsModel) -> QTableView:
-    view = QTableView()
-    view.setModel(model)
-    view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-    view.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-    view.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
-    header = view.horizontalHeader()
-    header.setStretchLastSection(True)
-    header.setSectionsMovable(True)
-    header.sectionMoved.connect(lambda *_: model.set_tiebreak([header.logicalIndex(i) for i in range(header.count())]))
-    return view
+class TrackerTable(QTableView):
+    """Fit readable defaults on first show; then leave widths alone until asked."""
+
+    def __init__(self, model: RowsModel, samples: Sequence[str] = ()) -> None:
+        super().__init__()
+        self.setModel(model)
+        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        header = self.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setSectionsMovable(True)
+        header.sectionMoved.connect(lambda *_: model.set_tiebreak([header.logicalIndex(i) for i in range(header.count())]))
+        header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        header.customContextMenuRequested.connect(lambda _: self.fit_columns())
+        header.setToolTip("Right-click to fit columns to the pane. Drag column dividers to resize manually.")
+        metrics = header.fontMetrics()
+        self._minimums = [max(header.minimumSectionSize(), metrics.horizontalAdvance(label) + 16) for _, label in model.columns]
+        self._defaults = [
+            max(self._minimums[i], metrics.horizontalAdvance(samples[i] if i < len(samples) else label) + 26)
+            for i, (_, label) in enumerate(model.columns)
+        ]
+        self._initial_fit = True
+        self._use_defaults()
+
+    def _use_defaults(self) -> None:
+        for index, width in enumerate(self._defaults):
+            self.setColumnWidth(index, width)
+
+    def restore_header(self, state: bytes) -> None:
+        header = self.horizontalHeader()
+        if header.restoreState(state):
+            if header.stretchLastSection():
+                # Old Hints/Checks headers gave the last column all extra space. Keep order and sort, not those widths.
+                header.setStretchLastSection(False)
+                self._use_defaults()
+            else:
+                self._initial_fit = False
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if self._initial_fit:
+            QTimer.singleShot(0, self, self._fit_on_show)
+
+    def _fit_on_show(self) -> None:
+        if self.isVisible() and self._initial_fit:
+            self._initial_fit = False
+            self.fit_columns()
+
+    def fit_columns(self) -> None:
+        """Scale visible, adjustable columns to the viewport, leaving action columns alone."""
+        header = self.horizontalHeader()
+        available = self.viewport().width()
+        widths = {}
+        for visual in range(header.count()):
+            index = header.logicalIndex(visual)
+            if self.isColumnHidden(index):
+                continue
+            if header.sectionResizeMode(index) == QHeaderView.ResizeMode.Interactive:
+                widths[index] = max(1, header.sectionSize(index))
+            else:
+                available -= header.sectionSize(index)
+        if not widths:
+            return
+        available = max(available, sum(self._minimums[i] for i in widths))
+        # Pin columns that would be too narrow before scaling the rest (or scroll if even the minima don't fit).
+        while widths:
+            total = sum(widths.values())
+            small = [i for i, width in widths.items() if width * available < self._minimums[i] * total]
+            if not small:
+                cumulative = previous = 0
+                for i, width in widths.items():
+                    cumulative += width * available
+                    edge = cumulative // total
+                    header.resizeSection(i, edge - previous)
+                    previous = edge
+                break
+            for i in small:
+                header.resizeSection(i, self._minimums[i])
+                available -= self._minimums[i]
+                del widths[i]
 
 
 def refresh(view: QTableView, model: RowsModel, rows: Iterable[Row], identity: Callable[[Row], object]) -> None:

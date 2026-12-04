@@ -32,6 +32,7 @@ class PlayersMonitor:
         self.snapshots: dict[int, Snapshot] = {}
         self.totals: dict[int, int] | None = None
         self.names: list[str] = []
+        self._matches: set[str] | None = None
         self.status = ""
         self.dirty = False
         # The Players tab being closed turns all of this off: no tracker polling, no other-player logic.
@@ -46,13 +47,9 @@ class PlayersMonitor:
         if not self.enabled:
             return
         self.room = room
-        if room is None:
-            self.status = "Connect with a room URL to see other players."
-            self._emit()
-        else:
-            self.status = "Loading tracker…"
-            self._emit()
-            self._task = self.client.spawn(self._run())
+        self.status = "Connect with a room URL to see other players." if room is None else "Loading tracker…"
+        self._emit()
+        self._task = self.client.spawn(self._run())
 
     def stop(self) -> None:
         self._generation += 1
@@ -68,6 +65,7 @@ class PlayersMonitor:
         self.failures.clear()
         self.snapshots.clear()
         self.names = []
+        self._matches = None
         self.totals = None
         self.dirty = False
         self._failed = False
@@ -84,20 +82,25 @@ class PlayersMonitor:
     def _emit(self) -> None:
         self.client.emit(p.Players(list(self.rows.values()), self.status, list(self.names)))
 
-    def matched(self) -> dict[int, Any]:
+    def _roster(self) -> dict[int, Any]:
         return {
             slot: info
             for slot, info in self.client.slot_info.items()
-            if info.type == 1 and (info.name in self.names or info.name in self.client.assignments)
+            if slot > 0 and info.type == 1 and (self.room is not None or slot == self.client.slot)
         }
+
+    def _has_yaml(self, name: str) -> bool:
+        return name in (self._matches or ()) or name in self.client.assignments
 
     async def _subscribe(self) -> None:
         generation = self._generation
-        names = await self.logic.yaml_names()
+        names, matches = await self.logic.yaml_catalog()
         if generation != self._generation:
             return
-        self.names = names
-        slots = self.matched()
+        self.names, self._matches = names, matches
+        self.dirty = True
+        self.client.runner.request_update()
+        slots = [slot for slot, info in self._roster().items() if slot == self.client.slot or self._has_yaml(info.name)]
         keys = [
             key
             for slot in slots
@@ -155,110 +158,129 @@ class PlayersMonitor:
         self._emit()
         return True
 
-    def _failed_row(self, slot: int, info: Any, progress: PlayerProgress, assigned: str, message: str) -> dict:
+    def _row(self, slot: int, info: Any, state: str, options: str = "", *, snap: Snapshot | None = None) -> dict:
+        progress = self.progress.get(slot)
+        meta = self.metadata.get(slot, {})
+        own = slot == self.client.slot
+        checked = len(self.client.checked_locations) if own else len(progress.checked) if progress is not None else None
+        total = len(self.client.server_locations) if own else (self.totals or {}).get(slot)
+        in_logic = glitched = None
+        if snap is not None:
+            in_logic = sum(entry.group in {"default", "hinted"} for entry in snap.entries)
+            glitched = sum(entry.group in {"glitched", "hinted_glitched"} for entry in snap.entries)
+            goal = self.client.stored_data.get(f"_read_client_status_{self.client.team}_{slot}") == 30
+            state = "Goal" if goal else "BK" if (snap.stuck_count if own else in_logic) == 0 else "Going"
+            if total is None:
+                total = len(meta["locations"])
         return {
             "slot": slot,
             "name": info.name,
             "game": info.game,
-            "yaml": "",
-            "options": f"Couldn't load this world: {message}",
-            "in_logic": None,
-            "glitched": None,
-            "checked": len(progress.checked),
-            "total": (self.totals or {}).get(slot, 0),
-            "last_check": progress.last_check.timestamp() if progress.last_check else None,
-            "state": "Error",
-            "assigned": assigned,
+            "yaml": meta.get("yaml", "") if snap is not None else "",
+            "options": meta.get("options", "") if snap is not None else options,
+            "in_logic": in_logic,
+            "glitched": glitched,
+            "checked": checked,
+            "total": total,
+            "last_check": progress.last_check.timestamp() if progress and progress.last_check else None,
+            "state": state,
+            "assigned": self.client.assignments.get(info.name, info.name),
+            "can_hint": snap is not None and progress is not None,
         }
 
+    def _fail(self, slot: int, info: Any, message: str) -> None:
+        assigned = self.client.assignments.get(info.name, info.name)
+        self.failures[slot] = message
+        self.metadata.pop(slot, None)
+        self.snapshots.pop(slot, None)
+        self.rows[slot] = self._row(slot, info, "Error", message)
+        self.client.emit(p.Problem("player_logic", f"{info.name} ({info.game}, YAML: {assigned}): {message}"))
+
     async def update(self) -> bool:
-        """Evaluate dirty players. Returns True when per-player logic changed, so hints can be relabeled."""
-        if not self.room or not self.dirty or not self.client._race_known or self.client.team is None:
+        """Refresh the live local row and, when dirty, evaluate other players from WebHost."""
+        team = self.client.team
+        if self._matches is None or not self.client._race_known or team is None:
             return False
         if self._race_blocked():
             return True
-        self.dirty = False
+        dirty, self.dirty = self.dirty, False
         generation = self._generation
-        for slot, info in self.matched().items():
-            progress = self.progress.get(slot)
-            key = f"_read_slot_data_{slot}"
-            if progress is None or key not in self.client.stored_data:
+        previous = self.rows.copy()
+        for slot, info in self._roster().items():
+            own = slot == self.client.slot
+            if not own and not dirty:
                 continue
             name = info.name
             assigned = self.client.assignments.get(name, name)
-            if slot in self.failures:
-                # A failed load is not retried every poll; assigning another YAML or reconnecting retries it.
-                self.rows[slot] = self._failed_row(slot, info, progress, assigned, self.failures[slot])
+            progress = self.progress.get(slot)
+            key = f"_read_slot_data_{slot}"
+            if not own and not self._has_yaml(name):
+                self.rows[slot] = self._row(slot, info, "No YAML", "Right-click this row and choose Assign YAML.")
                 continue
+            if not own and (progress is None or key not in self.client.stored_data):
+                self.rows[slot] = self._row(slot, info, "Waiting", "Waiting for tracker progress or slot data.")
+                continue
+            if own and not self.client._loaded:
+                result = self.client.load_problem
+                self.rows[slot] = (
+                    self._row(slot, info, "Error", result.message)
+                    if result and result.problem
+                    else self._row(slot, info, "Waiting", "Loading your world.")
+                )
+                continue
+            if own and self.client.evaluation_error:
+                self.rows[slot] = self._row(slot, info, "Error", self.client.evaluation_error)
+                continue
+            if slot in self.failures:
+                self.rows[slot] = self._row(slot, info, "Error", self.failures[slot])
+                continue
+            stage = "reading world details"
             try:
                 if slot not in self.metadata:
-                    if slot == self.client.slot:
-                        own = self.client.load_problem
-                        if own is not None and own.problem is not None:
-                            self.failures[slot] = own.message
-                            self.rows[slot] = self._failed_row(slot, info, progress, assigned, own.message)
-                            continue
-                        if not self.client._loaded:
-                            continue
-                    else:
-                        result, _ = await self.logic.load(
-                            name, info.game, self.client.stored_data[key] or {}, None, slot, self.client.team
-                        )
-                        if generation != self._generation:
-                            return False
+                    if not own:
+                        stage = "world setup"
+                        result, _ = await self.logic.load(name, info.game, self.client.stored_data[key] or {}, None, slot, team)
+                        if generation != self._generation or self._race_blocked():
+                            return True
                         if result.problem is not None:
-                            self.failures[slot] = result.message
-                            self.rows[slot] = self._failed_row(slot, info, progress, assigned, result.message)
-                            self.snapshots.pop(slot, None)
+                            self._fail(slot, info, f"World setup failed: {result.message}")
                             continue
-                    metadata = await self.logic.player_metadata(name, assigned)
+                    stage = "reading world details"
+                    meta = await self.logic.player_metadata(name, assigned)
                     if generation != self._generation or self._race_blocked():
                         return True
-                    self.metadata[slot] = metadata
-                meta = self.metadata[slot]
-                hints = self.hints.get(slot, [])
-                hinted = {h["location"] for h in hints if h["finding_player"] == slot and not h["found"]}
-                snap = await self.logic.evaluate(
-                    name,
-                    list(progress.received),
-                    set(meta["locations"] - progress.checked),
-                    set(),
-                    [],
-                    hinted,
-                    [],
-                    {},
-                    count_excluded=False,
-                )
-                if generation != self._generation or self._race_blocked():
-                    return True
-                self.snapshots[slot] = snap
-                in_logic = sum(entry.group in {"default", "hinted"} for entry in snap.entries)
-                glitched = sum(entry.group in {"glitched", "hinted_glitched"} for entry in snap.entries)
-                goal = self.client.stored_data.get(f"_read_client_status_{self.client.team}_{slot}") == 30
-                self.rows[slot] = {
-                    "slot": slot,
-                    "name": name,
-                    "game": info.game,
-                    "yaml": meta["yaml"],
-                    "options": meta["options"],
-                    "in_logic": in_logic,
-                    "glitched": glitched,
-                    "checked": len(progress.checked),
-                    "total": (self.totals or {}).get(slot, len(meta["locations"])),
-                    "last_check": progress.last_check.timestamp() if progress.last_check else None,
-                    "state": "Goal" if goal else "BK" if in_logic == 0 else "Going",
-                    "assigned": assigned,
-                }
+                    self.metadata[slot] = meta
+                if own:
+                    waiting = "Waiting for live logic."
+                    if self.client._snapshot is None and (keys := self.client.pending_entrance_keys()):
+                        waiting = f"Waiting for entrance data: {', '.join(keys)}."
+                    self.rows[slot] = self._row(slot, info, "Waiting", waiting, snap=self.client._snapshot)
+                elif progress is not None:
+                    stage = "logic evaluation"
+                    hints = self.hints.get(slot, [])
+                    hinted = {h["location"] for h in hints if h["finding_player"] == slot and not h["found"]}
+                    snap = await self.logic.evaluate(
+                        name,
+                        list(progress.received),
+                        set(self.metadata[slot]["locations"] - progress.checked),
+                        set(),
+                        [],
+                        hinted,
+                        [],
+                        {},
+                        count_excluded=False,
+                    )
+                    if generation != self._generation or self._race_blocked():
+                        return True
+                    self.snapshots[slot] = snap
+                    self.rows[slot] = self._row(slot, info, "Waiting", snap=snap)
             except Exception as error:  # noqa: BLE001 — one broken apworld must not stop other players.
                 if generation != self._generation:
                     return False
-                message = f"{type(error).__name__}: {error}"
-                self.failures[slot] = message
-                self.metadata.pop(slot, None)
-                self.snapshots.pop(slot, None)
-                self.rows[slot] = self._failed_row(slot, info, progress, assigned, message)
-        self._emit()
-        return True
+                self._fail(slot, info, f"{stage.capitalize()} failed: {type(error).__name__}: {error}")
+        if dirty or self.rows != previous:
+            self._emit()
+        return dirty
 
     async def hint_next_best(self, slot_name: str) -> str | None:
         async with self._hint_lock:
@@ -306,13 +328,13 @@ class PlayersMonitor:
         else:
             self.client.assignments[slot_name] = yaml_name
         self.client.persist_seed_data()
-        for slot, info in self.matched().items():
+        self.client.emit(p.Printed([{"text": f"Selected YAML {yaml_name} for {slot_name}. Reloading logic."}], "tracker"))
+        for slot, info in self._roster().items():
             if info.name == slot_name:
                 self.metadata.pop(slot, None)
                 self.failures.pop(slot, None)
                 self.snapshots.pop(slot, None)
                 if slot == self.client.slot:
                     await self.client.reload_logic()
-        await self._subscribe()
-        self.dirty = True
-        self.client.runner.request_update()
+        if generation == self._generation:
+            await self._subscribe()

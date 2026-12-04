@@ -4,7 +4,7 @@ from PySide6.QtCore import QAbstractItemModel, Qt, Signal
 from PySide6.QtWidgets import QComboBox, QLineEdit, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget
 
 from multiverse_tracker.session.protocol import Hints
-from multiverse_tracker.ui.models import ModelIndex, Row, RowsModel, refresh, table
+from multiverse_tracker.ui.models import ModelIndex, Row, RowsModel, TrackerTable, refresh
 
 PRIORITIES = {
     0: "Unspecified",
@@ -76,7 +76,10 @@ class HintsPane(QWidget):
             ]
         )
         self.model.priority_changed.connect(self.status_changed)
-        self.view = table(self.model)
+        self.view = TrackerTable(
+            self.model,
+            ("Player name", "Player name", "Unspecified", "Not in logic", "A longer location name", "A longer item name"),
+        )
         self.view.setSortingEnabled(True)
         self.view.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         self.view.setItemDelegateForColumn(2, PriorityDelegate(self.view))

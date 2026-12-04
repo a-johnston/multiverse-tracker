@@ -2,19 +2,25 @@ import time
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from multiverse_tracker.session import protocol as p
-from multiverse_tracker.ui.models import PALETTE, ModelIndex, Row, RowsModel, table
+from multiverse_tracker.ui.models import PALETTE, ModelIndex, Row, RowsModel, TrackerTable
 
 
 def relative_time(timestamp: float | None) -> str:
     if timestamp is None:
-        return "never"
+        return "–"
     minutes = max(0, int((time.time() - timestamp) / 60))
     if minutes == 0:
         return "just now"
     return f"{minutes} min ago" if minutes < 60 else f"{minutes // 60} h ago"
+
+
+def row_details(row: Row) -> str:
+    yaml = row["yaml"] or (row["assigned"] if row["assigned"] != row["name"] else "")
+    title = f"{row['name']} · YAML: {yaml}" if yaml else row["name"]
+    return f"{title}\n{row['options']}"
 
 
 class PlayersModel(RowsModel):
@@ -28,7 +34,7 @@ class PlayersModel(RowsModel):
                 ("glitched", "Glitched"),
                 ("checked", "Checked"),
                 ("last_check", "Last check"),
-                ("hint", ""),
+                ("hint", "Hint"),
             ]
         )
 
@@ -36,9 +42,10 @@ class PlayersModel(RowsModel):
         if index.isValid():
             row = self.rows[index.row()]
             if role == Qt.ItemDataRole.ToolTipRole:
-                if not row["yaml"]:
-                    return f"{row['name']}\n{row['options']}"
-                return f"{row['name']} · YAML: {row['yaml']}\n{row['options']}"
+                details = row_details(row)
+                return f"{row['game']}\n{details}" if index.column() == 1 else details
+            if role == Qt.ItemDataRole.TextAlignmentRole and 3 <= index.column() <= 6:
+                return Qt.AlignmentFlag.AlignCenter.value
             if role == Qt.ItemDataRole.ForegroundRole and row["state"] == "Goal":
                 return QColor("#999999")
             if role == Qt.ItemDataRole.ForegroundRole and row["state"] == "Error":
@@ -47,7 +54,9 @@ class PlayersModel(RowsModel):
                 if index.column() in (3, 4) and row[self.columns[index.column()][0]] is None:
                     return "–"  # A world that didn't load has no logic counts.
                 if index.column() == 5:
-                    return f"{row['checked']} / {row['total']}"
+                    checked = "–" if row["checked"] is None else row["checked"]
+                    total = "–" if row["total"] is None else row["total"]
+                    return f"{checked} / {total}"
                 if index.column() == 6:
                     return relative_time(row["last_check"])
         return super().data(index, role)
@@ -74,7 +83,14 @@ class PlayersPane(QWidget):
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.model = PlayersModel()
-        self.view = table(self.model)
+        self.view = TrackerTable(
+            self.model,
+            ("Player nickname", "A longer game title", "No YAML", "In logic", "Glitched", "0000 / 0000", "999 min ago"),
+        )
+        header = self.view.horizontalHeader()
+        self._hint_column = self.model.columnCount() - 1
+        header.setSectionResizeMode(self._hint_column, QHeaderView.ResizeMode.ResizeToContents)
+        self.view.hideColumn(self._hint_column)
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._context_menu)
         layout = QVBoxLayout(self)
@@ -102,35 +118,51 @@ class PlayersPane(QWidget):
             self.admin = message.admin
         else:
             self.yaml_names = message.yaml_names
-            self.status.setText(message.status)
+            status = message.status
+            if message.rows and self.yaml_names:
+                status = " ".join(filter(None, (status, "Right-click a slot to assign a YAML.")))
+            elif any(row["state"] == "No YAML" for row in message.rows):
+                status = " ".join(filter(None, (status, "No usable YAMLs found. Check the Players folder in Settings.")))
+            if any(row["state"] == "Error" for row in message.rows):
+                status = " ".join(filter(None, (status, "Hover over an Error row for details.")))
+            self.status.setText(status)
             self.model.replace(
                 sorted(
                     message.rows,
                     key=lambda row: (
-                        {"BK": 0, "Going": 1, "Goal": 2, "Error": 3}[row["state"]],
+                        {"BK": 0, "Going": 1, "Goal": 2, "No YAML": 3, "Waiting": 4, "Error": 5}[row["state"]],
                         row["last_check"] if row["last_check"] is not None else float("-inf"),
                         row["name"],
                     ),
                 )
             )
-        for i, row in enumerate(self.model.rows):
-            index = self.model.index(i, 7)
-            button = self.view.indexWidget(index)
-            if button is None:
-                button = QPushButton("Hint next best")
-                button.clicked.connect(lambda checked=False, name=row["name"]: self.hint_requested.emit(name))
-                self.view.setIndexWidget(index, button)
-            button.setVisible(self.admin and row["state"] != "Error")
-        self.view.resizeColumnsToContents()
+        can_hint = self.admin and any(row["can_hint"] for row in self.model.rows)
+        changed = self.view.isColumnHidden(self._hint_column) == can_hint
+        if changed:
+            self.view.setColumnHidden(self._hint_column, not can_hint)
+        if can_hint:
+            for i, row in enumerate(self.model.rows):
+                index = self.model.index(i, self._hint_column)
+                if row["can_hint"] and self.view.indexWidget(index) is None:
+                    button = QPushButton("Hint next best")
+                    button.clicked.connect(lambda checked=False, name=row["name"]: self.hint_requested.emit(name))
+                    self.view.setIndexWidget(index, button)
+        if changed and self.view.isVisible():
+            if can_hint:
+                self.view.resizeColumnToContents(self._hint_column)
+            self.view.fit_columns()
 
     def assignment_menu(self, row: Row) -> QMenu:
         menu = QMenu(self)
         choices = menu.addMenu("Assign YAML")
+        choices.setEnabled(bool(self.yaml_names))
         for name in self.yaml_names:
             action = choices.addAction(name)
             action.setCheckable(True)
             action.setChecked(name == row["assigned"])
             action.triggered.connect(lambda checked=False, yaml_name=name: self.assign_requested.emit(row["name"], yaml_name))
+        copy = menu.addAction("Copy slot details")
+        copy.triggered.connect(lambda: QApplication.clipboard().setText(f"{row['game']} · {row['state']}\n{row_details(row)}"))
         return menu
 
     def _context_menu(self, point: QPoint):

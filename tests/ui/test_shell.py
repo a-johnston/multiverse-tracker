@@ -62,6 +62,20 @@ def test_column_order_and_sort_persist(qtbot, tmp_path):
     assert again.checks.model.sort_order == Qt.SortOrder.DescendingOrder
 
 
+def test_footer_shows_runtime_and_connected_versions(qtbot, tmp_path):
+    host = Host()
+    window = MainWindow(host, tmp_path / "s.json")
+    qtbot.addWidget(window)
+    host.message.emit(p.RuntimeInfo("0.6.7"))
+    assert window.ap_version.text() == "AP 0.6.7"
+    host.message.emit(p.Connected("localhost:1234", "Alice", "Game", 1, 0, "seed", "0.6.8", "0.6.6"))
+    host.message.emit(p.SnapshotMsg([], {}, "no", "unavailable"))
+    assert "Server: AP 0.6.8" in window.ap_version.toolTip()
+    assert "Seed generator: AP 0.6.6" in window.ap_version.toolTip()
+    host.message.emit(p.Status("disconnected", "Disconnected"))
+    assert window.ap_version.text() == "AP 0.6.7" and not window.ap_version.toolTip()
+
+
 def test_fields_are_sent_verbatim(qtbot):
     bar = ConnectionBar()
     qtbot.addWidget(bar)
@@ -156,6 +170,33 @@ def test_settings_dialog_validates_folder(qtbot, monkeypatch, tmp_path):
     dialog.accept()
     assert not dialog.isVisible()
     assert dialog.archipelago_dir() == str(valid)
+    assert dialog.players_dir() == ""
+
+
+def test_settings_folder_pickers_start_at_current_or_effective_folder(qtbot, monkeypatch, tmp_path):
+    from multiverse_tracker.ui import settings_dialog
+
+    ap = tmp_path / "Archipelago"
+    default = ap / "Players"
+    default.mkdir(parents=True)
+    override = tmp_path / "Alternate Players"
+    override.mkdir()
+    starts = []
+
+    def pick(parent, title, directory):
+        starts.append(directory)
+        return ""
+
+    monkeypatch.setattr(settings_dialog.QFileDialog, "getExistingDirectory", pick)
+    dialog = settings_dialog.SettingsDialog(None, str(ap), str(override))
+    qtbot.addWidget(dialog)
+    dialog.browse_archipelago()
+    dialog.browse_players()
+    dialog.players.clear()
+    dialog.browse_players()
+    default.rmdir()
+    dialog.browse_players()
+    assert starts == [str(ap), str(override), str(default), str(ap)]
     assert dialog.players_dir() == ""
 
 

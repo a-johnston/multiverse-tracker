@@ -18,17 +18,18 @@ class LogicService:
     def __init__(self, engine: LogicEngine, runner: LogicRunner) -> None:
         self._engine, self._runner = engine, runner
 
-    async def yaml_names(self) -> list[str]:
-        return await self._runner.run(self._engine.yaml_names)
+    async def yaml_catalog(self) -> tuple[list[str], set[str]]:
+        return await self._runner.run(self._engine.yaml_catalog)
 
     async def player_metadata(self, name: str, assigned: str) -> dict:
         def work():
             path = self._engine.yaml_path(assigned)
-            return {
-                "yaml": str(path) if path else "",
-                "options": self._engine.options_summary(name),
-                "locations": self._engine.location_ids(name),
-            }
+            locations = self._engine.location_ids(name)
+            try:
+                options = self._engine.options_summary(name)
+            except Exception as error:  # noqa: BLE001 — display-only metadata must not discard valid logic counts.
+                options = f"Options summary unavailable: {type(error).__name__}: {error}"
+            return {"yaml": str(path) if path else "", "options": options, "locations": locations}
 
         return await self._runner.run(work)
 
@@ -118,22 +119,26 @@ class LogicService:
 
         return await self._runner.run(work)
 
-    async def diagnostics(self, name: str, loaded: bool) -> str:
+    async def diagnostics(self, name: str, selected_yaml: str, loaded: bool) -> str:
         def work():
             import worlds
 
+            path = self._engine.yaml_path(selected_yaml)
             lines = [
-                f"Known slots: {self._engine.yaml_names()}",
+                f"Players folder: {self._engine._players_dir.absolute()}",
+                f"Selected YAML: {path or f'no usable file for {selected_yaml!r}'}",
+                f"YAML choices: {self._engine.yaml_names()}",
                 f"YAML errors: {self._engine._yaml_problems}",
                 f"Failed worlds: {list(worlds.failed_world_loads)}",
                 "Reconstruction: unvalidated; matching location IDs do not verify access rules.",
             ]
             if loaded:
                 world = self._engine.world(name)
-                lines += [
-                    f"Local world: {world.game}, version {world.world_version}",
-                    f"Local checksum: {world.get_data_package_data()['checksum']}",
-                ]
+                lines.append(f"Local world: {world.game}, version {world.world_version.as_simple_string()}")
+                try:
+                    lines.append(f"Local checksum: {world.get_data_package_data()['checksum']}")
+                except Exception as error:  # noqa: BLE001 — a world can load even if its data package cannot be inspected.
+                    lines.append(f"Local checksum unavailable: {type(error).__name__}: {error}")
             return "\n".join(lines)
 
         return await self._runner.run(work)

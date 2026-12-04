@@ -216,17 +216,49 @@ async def test_logic_failure_becomes_problem_and_does_not_drop_network(client):
     ctx, engine, messages = client
     from multiverse_tracker.engine.logic import EngineError
 
+    await ctx.update()
+    assert ctx._snapshot is not None
+    messages.clear()
+    ctx.assignments = {"Alice": "Alice (selected.yaml)"}
     engine.error = EngineError("unknown item id 999")
-    runner = LogicRunner(ctx.update, on_error=ctx.logic_error)
-    try:
-        # Share the client's worker for engine calls, and coalesce through this
-        # scheduler just as the real session does.
-        runner.request_update()
-        await runner.wait_idle()
-        assert any(isinstance(m, p.Problem) and "unknown item" in m.message for m in messages)
-        assert ctx.slot == 1
-    finally:
-        await runner.close()
+    await ctx.update()
+    await ctx.update()
+    (problem,) = [m for m in messages if isinstance(m, p.Problem)]
+    assert problem.kind == "logic_error" and "unknown item id 999" in problem.message
+    assert "evaluation for Alice" in problem.message and "selected.yaml" in problem.message
+    (unavailable,) = [m for m in messages if isinstance(m, p.SnapshotMsg)]
+    assert unavailable.confidence == "unavailable" and unavailable.entries == []
+    assert ctx.slot == 1 and ctx._snapshot is None
+    engine.error = None
+    await ctx.update()
+    assert ctx.evaluation_error is None and ctx._snapshot is not None
+
+
+async def test_broken_options_display_keeps_player_metadata(real_client, monkeypatch):
+    ctx, engine, _ = real_client
+
+    def fail(_):
+        raise ValueError("custom option cannot be rendered")
+
+    monkeypatch.setattr(engine, "options_summary", fail)
+    meta = await ctx.logic.player_metadata("Alice", "Alice")
+    assert meta["locations"] == engine.location_ids("Alice") and meta["yaml"].endswith("alice.yaml")
+    assert "Options summary unavailable: ValueError: custom option cannot be rendered" == meta["options"]
+
+
+async def test_broken_world_hook_reports_setup_failure(real_client, monkeypatch):
+    ctx, engine, messages = real_client
+
+    async def fail(*_):
+        raise KeyError("bad entrance key")
+
+    monkeypatch.setattr(ctx.logic, "load", fail)
+    await ctx._load(ctx._epoch, "Alice", ctx.game, {}, engine.location_ids("Alice"), 1, 0, start_monitor=False)
+    assert ctx.load_problem is not None and not ctx._loaded
+    (problem,) = [m for m in messages if isinstance(m, p.Problem)]
+    assert problem.kind == "generation_failed" and "bad entrance key" in problem.message
+    assert "Logic setup for Alice" in problem.message
+    assert not any(isinstance(m, p.Printed) and "unvalidated" in str(m.parts) for m in messages)
 
 
 async def test_admin_detection(client):

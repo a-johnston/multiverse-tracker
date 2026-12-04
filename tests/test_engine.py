@@ -129,6 +129,20 @@ def test_options_summary_lists_options(engine):
     assert "progression_balancing:" in engine.options_summary("Alice")
 
 
+def test_options_summary_displays_raw_values_and_broken_labels(engine, monkeypatch):
+    class BrokenLabel:
+        value = 17
+
+        @property
+        def current_option_name(self):
+            raise KeyError(self.value)
+
+    options = engine.world("Alice").options
+    monkeypatch.setattr(options, "progression_balancing", 32)
+    monkeypatch.setattr(options, "accessibility", BrokenLabel())
+    assert {"progression_balancing: 32", "accessibility: 17"} <= set(engine.options_summary("Alice").splitlines())
+
+
 def test_yaml_paths_skip_empty_documents(empty_players, activated):
     # An empty document before Alice's must not shift Bob onto a.yaml.
     (empty_players / "a.yaml").write_text("---\n---\n" + (FIXTURES / "players" / "alice.yaml").read_text())
@@ -637,15 +651,23 @@ def test_bad_yaml_does_not_take_good_slots_down(empty_players, activated):
     assert "bad.yaml" in result.message and "other.yaml" in result.message
 
 
-def test_duplicate_names_across_files_are_recorded(empty_players, activated):
+def test_duplicate_names_across_files_can_be_assigned(empty_players, activated):
+    (empty_players / "a.yaml").write_text((FIXTURES / "players" / "alice.yaml").read_text())
     text = (FIXTURES / "players" / "alice.yaml").read_text()
-    (empty_players / "a.yaml").write_text(text)
-    (empty_players / "b.yaml").write_text(text)
+    (empty_players / "b.yaml").write_text(text.replace("MVT Test World:\n", "MVT Test World:\n  progression_balancing: 25\n"))
     engine = LogicEngine(empty_players)
-    engine.prepare()
+    choices, matches = engine.yaml_catalog()
+    assert choices == ["Alice (a.yaml)", "Alice (b.yaml)"] and matches == {"Alice"}
     result = engine.load_slot("Alice", GAME, {}, set())
-    assert result.problem is LoadProblem.generation_failed
-    assert "unique" in result.message
+    assert result.problem is LoadProblem.ambiguous_yaml
+    assert "Assign YAML" in result.message
+    assert engine.restore_assignments({"Alice": choices[1]}) == {}
+    assert engine.yaml_path(choices[1]) == empty_players / "b.yaml"
+    assert engine.load_slot("Alice", GAME, {}, None).problem is None
+    chosen_options = engine.options_summary("Alice")
+    engine.assign("Alice", choices[0])
+    assert engine.load_slot("Alice", GAME, {}, None).problem is None
+    assert engine.options_summary("Alice") != chosen_options
 
 
 def test_meta_file_is_not_a_player(empty_players, activated):

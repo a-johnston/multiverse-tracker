@@ -16,8 +16,10 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.mark.parametrize("ap_version", ["0.6.7", AP_VERSION], indirect=True)
-async def test_connect_gets_snapshot_and_names(session, local_server):
+async def test_connect_gets_snapshot_and_names(session, local_server, ap_version):
+    runtime = await session.expect(p.RuntimeInfo)
     connected = await connect(session, local_server)
+    assert runtime.archipelago_version == connected.server_version == ap_version
     assert connected.game == "MVT Test World" and connected.name == "Alice"
     assert connected.seed
     snap = await session.expect(p.SnapshotMsg)
@@ -238,7 +240,7 @@ async def test_room_url_players_and_manual_admin_hint(session, webhost_server):
     await session.send(p.Connect(webhost_server, "Alice", ""))
     connected = await session.expect(p.Connected)
     assert connected.address == webhost_server
-    players = await session.expect(p.Players, predicate=lambda m: len(m.rows) == 2)
+    players = await session.expect(p.Players, predicate=lambda m: len(m.rows) == 2 and all(r["can_hint"] for r in m.rows))
     assert {r["name"] for r in players.rows} == {"Alice", "Bob"}
     assert all(r["in_logic"] == 2 and r["total"] == 11 for r in players.rows)
     await session.send(p.Input("!admin login testpass"))
@@ -246,6 +248,32 @@ async def test_room_url_players_and_manual_admin_hint(session, webhost_server):
     await session.send(p.HintNextBest("Alice"))
     await session.expect(p.Printed, predicate=lambda m: "Cave Key" in str(m.parts))
     assert "testpass" not in str(session.history) + b"".join(session.errors).decode(errors="replace")
+
+
+async def test_room_shows_slots_for_assignment_when_yamls_are_ambiguous(session_factory, webhost_server, tmp_path):
+    players = tmp_path / "local-yamls"
+    players.mkdir()
+    text = (FIXTURES / "players" / "alice.yaml").read_text()
+    for filename in ("a.yaml", "b.yaml"):
+        (players / filename).write_text(text)
+    session = await session_factory(players=players)
+    await session.send(p.Connect(webhost_server, "Alice", ""))
+    await session.expect(p.Connected)
+    await session.expect(p.Problem, predicate=lambda m: m.kind == "ambiguous_yaml")
+    message = await session.expect(
+        p.Players, predicate=lambda m: {row["name"]: row["state"] for row in m.rows} == {"Alice": "Error", "Bob": "No YAML"}
+    )
+    assert message.yaml_names == ["Alice (a.yaml)", "Alice (b.yaml)"]
+    await session.send(p.AssignYaml("Alice", "Alice (b.yaml)"))
+    await session.expect(p.SnapshotMsg, predicate=lambda m: m.confidence == "unvalidated")
+    await session.expect(
+        p.Players, predicate=lambda m: any(r["name"] == "Alice" and r["yaml"].endswith("b.yaml") for r in m.rows)
+    )
+    await session.send(p.Input("/debug_info"))
+    diagnostic = await session.expect(p.Printed, predicate=lambda m: "Selected YAML" in str(m.parts))
+    assert "b.yaml" in str(diagnostic.parts) and "Local world: MVT Test World" in str(diagnostic.parts)
+    await session.send(p.AssignYaml("Bob", "Alice (a.yaml)"))
+    await session.expect(p.Players, predicate=lambda m: any(r["name"] == "Bob" and r["yaml"].endswith("a.yaml") for r in m.rows))
 
 
 async def test_bootstrap_failure_produces_problem_before_exit(ap_home, tmp_path):

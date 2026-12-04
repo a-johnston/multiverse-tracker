@@ -21,7 +21,7 @@ multiverse-tracker archipelago.gg:<port> --name abc --password secret
 
 On first run, point at your Archipelago data folder (for example `~/.local/share/Archipelago`). The tracker reads its version and user worlds from `worlds/`. It never changes your `host.yaml` or copies worlds back.
 
-Set the Players folder config option to override the default `<Archipelago folder>/Players`. Local YAMLs are needed to reconstruct player logic.
+Set the Players folder config option to override the default `<Archipelago folder>/Players`. Your own slot uses live server data. To see other players' progress, connect with a WebHost room URL. If a slot doesn't match a local YAML automatically, right-click it in Players and choose **Assign YAML**. YAMLs with the same player name are listed by filename so you can choose the right one.
 
 ## Commands
 
@@ -36,6 +36,10 @@ The standard client commands and `!` server commands work as usual, plus these:
 | `/debug_info` | Show world, version and generation diagnostics |
 
 Logic is hidden if either race mode or disable_ut is set.
+
+For a slot marked **Error**, hover over the row or right-click **Copy slot details**. The Console reports whether setup or live evaluation failed; `/debug_info` lists the selected YAML, world version, and checksums. The AP version in the footer is the local runtime; hover over it for the connected server and seed generator versions when reported. **Unvalidated** means the tracker reconstructed the logic locally, not that evaluation failed.
+
+Drag column dividers to resize manually. Right-click a Checks, Hints, or Players column header to fit the visible columns to the pane while keeping their relative widths where possible.
 
 ## Development
 

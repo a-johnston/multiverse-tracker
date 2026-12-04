@@ -30,7 +30,9 @@ def test_tracker_players_share_one_clean_console(qtbot, ap_home, ap_folder, webh
         window.bar.name.setText("Alice")
         window.bar.connect_clicked()
         qtbot.waitUntil(lambda: {"Free 1", "Free 2"} <= {r["name"] for r in window.checks.model.rows}, timeout=40000)
-        qtbot.waitUntil(lambda: len(window.players.model.rows) == 2, timeout=15000)
+        qtbot.waitUntil(
+            lambda: len(window.players.model.rows) == 2 and all(r["can_hint"] for r in window.players.model.rows), timeout=15000
+        )
         assert "Checks 0/11" in window.strip.text()
         window.console_input("!admin login testpass")
         qtbot.waitUntil(lambda: window.players.admin, timeout=15000)

@@ -15,9 +15,10 @@ from urllib.parse import urlsplit
 
 from CommonClient import CommonContext, server_loop
 from NetUtils import HintStatus
+from Utils import __version__ as AP_RUNTIME_VERSION
 
 from multiverse_tracker.ap.logic import LogicService
-from multiverse_tracker.engine.logic import LoadResult, LogicEngine
+from multiverse_tracker.engine.logic import LoadProblem, LoadResult, LogicEngine
 from multiverse_tracker.engine.snapshot import ReceivedItem, Snapshot
 from multiverse_tracker.paths import data_dir
 from multiverse_tracker.session import protocol as p
@@ -54,6 +55,7 @@ class SessionClient(CommonContext):
     items_handling = 0b111
     command_processor = TrackerCommands
     count_excluded = False
+    archipelago_version = AP_RUNTIME_VERSION
     server_seed_name: str | None = None  # Not provided by CommonContext until 0.6.8.
 
     def __init__(
@@ -68,6 +70,7 @@ class SessionClient(CommonContext):
         self._epoch = 0
         self._loaded = False
         self._slot_name = ""
+        self._slot_data: dict[str, Any] = {}
         self._race_known = False
         self._entrance_keys: tuple[str, ...] = ()
         # Captured per generation and accessed only by the logic worker. Some
@@ -77,6 +80,7 @@ class SessionClient(CommonContext):
         self._last_names: p.Names | None = None
         self._snapshot: Snapshot | None = None
         self.load_problem: LoadResult | None = None
+        self.evaluation_error: str | None = None
         self.seed_store = SeedStore(data_dir() / "seeds.json")
         self.ignored: set[int] = set()
         self.manual: list[str] = []
@@ -263,6 +267,8 @@ class SessionClient(CommonContext):
         self._entrance_keys = ()
         self._applied_entrances = {}
         self._snapshot = None
+        self.load_problem = None
+        self.evaluation_error = None
 
     def handle_connection_loss(self, msg: str) -> None:
         self.admin = False
@@ -316,6 +322,7 @@ class SessionClient(CommonContext):
             self._room_ever_connected = True
             self.game = self.slot_info[self.slot].game
             self._slot_name = self.slot_info[self.slot].name
+            self._slot_data = copy.deepcopy(args.get("slot_data", {}))
             self._last_names = None
             saved = self.seed_store.load(self.server_seed_name, self.team, self.slot)
             self.ignored, self.manual, self.assignments = saved.ignored, saved.manual, saved.assignments
@@ -327,6 +334,8 @@ class SessionClient(CommonContext):
                     self.slot,
                     self.team,
                     self.server_seed_name,
+                    self.server_version.as_simple_string(),
+                    self.generator_version.as_simple_string() if any(self.generator_version) else "",
                 )
             )
             self.emit(p.Status("connected", f"Connected as {self._slot_name} ({self.game})"))
@@ -337,7 +346,7 @@ class SessionClient(CommonContext):
                     self._epoch,
                     self._slot_name,
                     self.game,
-                    copy.deepcopy(args.get("slot_data", {})),
+                    copy.deepcopy(self._slot_data),
                     set(self.server_locations),
                     self.slot,
                     self.team,
@@ -406,22 +415,25 @@ class SessionClient(CommonContext):
             )
         if start_monitor:
             self.players.start(self._room)
-        result, keys = await self.logic.load(name, game, slot_data, locations, slot, team)
+        try:
+            result, keys = await self.logic.load(name, game, slot_data, locations, slot, team)
+        except Exception as error:  # noqa: BLE001 — third-party tracker hooks may raise arbitrary exceptions.
+            result = LoadResult(LoadProblem.generation_failed, f"Could not set up logic: {type(error).__name__}: {error}", False)
+            keys = ()
         if epoch != self._epoch or self.slot is None:
             return
         self.load_problem = result
         if result.problem is not None:
-            self.emit(p.Problem(result.problem.value, result.message))
+            chosen = self.assignments.get(name, name)
+            self.emit(
+                p.Problem(result.problem.value, f"Logic setup for {name} ({game}, YAML: {chosen}) failed: {result.message}")
+            )
+            self.emit(p.SnapshotMsg([], self._counts(), "no", "unavailable"))
             self.players.dirty = True  # Show the failure as a row in Players.
             self.runner.request_update()
             return
         if result.location_mismatch:
             self.emit(p.Problem("location_mismatch", result.message))
-        self.emit(
-            p.Printed(
-                [{"text": "Logic reconstruction is unvalidated. Matching location IDs do not verify access rules."}], "tracker"
-            )
-        )
         self._entrance_keys = keys
         if keys:
             self.set_notify(*keys)
@@ -443,12 +455,16 @@ class SessionClient(CommonContext):
     async def reload_logic(self) -> None:
         if self.slot is not None and self.team is not None and self.game is not None:
             self._loaded = False
+            self._snapshot = None
+            self.evaluation_error = None
+            self.emit(p.SnapshotMsg([], self._counts(), "no", "unavailable"))
+            self._entrance_keys = ()
             self._applied_entrances = {}
             await self._load(
                 self._epoch,
                 self._slot_name,
                 self.game,
-                copy.deepcopy(self.stored_data.get(f"_read_slot_data_{self.slot}") or {}),
+                copy.deepcopy(self._slot_data),
                 set(self.server_locations),
                 self.slot,
                 self.team,
@@ -466,13 +482,23 @@ class SessionClient(CommonContext):
         }
 
     async def update(self) -> None:
-        if await self.players.update():
-            self._send_hints()  # Other players' logic labels the Hints tab's Logic column.
+        snapshot_changed = False
+        try:
+            snapshot_changed = await self._update_snapshot()
+        finally:
+            players_changed = await self.players.update()
+            if snapshot_changed or players_changed:
+                self._send_hints()
+
+    def pending_entrance_keys(self) -> tuple[str, ...]:
+        return tuple(key for key in self._entrance_keys if key not in self.stored_data)
+
+    async def _update_snapshot(self) -> bool:
         if not self._loaded or self.slot is None or not self._race_known or self.stored_data.get("_read_race_mode"):
-            return
+            return False
         # Wait for all entrance keys; an evaluation before that can be wrong.
-        if any(key not in self.stored_data for key in self._entrance_keys):
-            return
+        if self.pending_entrance_keys():
+            return False
         epoch = self._epoch
         name = self._slot_name
         items = [ReceivedItem(*item) for item in self.items_received]
@@ -484,20 +510,30 @@ class SessionClient(CommonContext):
         counts = self._counts()
         applied = self._applied_entrances
 
-        snap = await self.logic.evaluate(
-            name,
-            items,
-            missing,
-            ignored,
-            manual,
-            hinted,
-            entrances,
-            applied,
-            count_excluded=self.count_excluded,
-        )
-        if epoch != self._epoch or self.stored_data.get("_read_race_mode"):
-            return
+        def current() -> bool:
+            return epoch == self._epoch and applied is self._applied_entrances and not self.stored_data.get("_read_race_mode")
+
+        try:
+            snap = await self.logic.evaluate(
+                name, items, missing, ignored, manual, hinted, entrances, applied, count_excluded=self.count_excluded
+            )
+        except Exception as error:  # noqa: BLE001 — world rules can fail after a successful load.
+            if not current():
+                return False
+            chosen = self.assignments.get(name, name)
+            message = f"Logic evaluation for {name} ({self.game}, YAML: {chosen}) failed: {type(error).__name__}: {error}"
+            if message == self.evaluation_error:
+                return False
+            self.evaluation_error = message
+            self._snapshot = None
+            self.emit(p.Problem("logic_error", message))
+            self.emit(p.SnapshotMsg([], self._counts(), "no", "unavailable"))
+            return True
+        if not current():
+            return False
+        first = self._snapshot is None
         self._snapshot = snap
+        self.evaluation_error = None
         counts.update(
             in_logic=len(snap.in_logic_ids),
             glitched=len(snap.glitched_ids),
@@ -511,7 +547,9 @@ class SessionClient(CommonContext):
                 snap.go_mode.value,
             )
         )
-        self._send_hints()
+        if first:
+            self.emit(p.Printed([{"text": f"Logic ready for {name}. Reconstructed access rules are unvalidated."}], "tracker"))
+        return True
 
     def _send_names(self) -> None:
         if not self.game or self.slot is None:

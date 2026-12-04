@@ -107,6 +107,7 @@ async def serve(reader: TextIO, writer: TextIO, players_dir: Path | None) -> int
 
         client_class, engine = await runner.run(bootstrap)
         client = client_class(engine, emit, runner)
+        emit(p.RuntimeInfo(client.archipelago_version))
         exit_task = asyncio.create_task(client.exit_event.wait())
         while not client.exit_event.is_set():
             input_task = asyncio.create_task(incoming.get())

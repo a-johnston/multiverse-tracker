@@ -18,6 +18,7 @@ import shutil
 import sys
 import tempfile
 import zipfile
+from collections import Counter
 from collections.abc import Collection, Generator, Iterable, Iterator
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
@@ -72,6 +73,7 @@ class LoadProblem(StrEnum):
     disabled = "disabled"
     no_world = "no_world"
     no_yaml = "no_yaml"
+    ambiguous_yaml = "ambiguous_yaml"
     game_mismatch = "game_mismatch"
     generation_failed = "generation_failed"
 
@@ -101,6 +103,19 @@ class _Slot:
         return self.multiworld.worlds[self.player]
 
 
+@dataclass(frozen=True, slots=True)
+class _YamlCandidate:
+    slot: _Slot
+    game: str
+    path: Path
+    files: tuple[Path, ...]  # The original generation batch, for slot-data regeneration.
+    common_options: dict[str, Any]
+
+    @property
+    def name(self) -> str:
+        return self.slot.multiworld.player_name[self.slot.player]
+
+
 def _require_activated() -> None:
     utils = sys.modules.get("Utils")
     if not hasattr(getattr(utils, "user_path", None), "cached_path"):
@@ -121,14 +136,11 @@ class LogicEngine:
         _require_activated()
         self._players_dir = Path(players_dir)
         self._prepared = False
-        self._launch: MultiWorld | None = None
-        self._yaml_files: list[Path] = []
         self._yaml_problems: list[str] = []
-        self._common_options: dict[str, dict[str, Any]] = {}
         self._slots: dict[str, _Slot] = {}
         self._assignments: dict[str, str] = {}
-        self._yaml_paths: dict[str, Path] = {}
-        self._yaml_games: dict[str, str] = {}
+        self._yaml_candidates: dict[str, _YamlCandidate] = {}
+        self._ambiguous_yaml_names: set[str] = set()
 
     # Generation
 
@@ -142,49 +154,60 @@ class LogicEngine:
         if self._prepared:
             return
         self._prepared = True
-        files = self._player_files()
+        files = tuple(self._player_files())
         if not files:
             return
+        candidates = self._generate_candidates(files)
+        counts = Counter(candidate.name for candidate in candidates)
+        self._ambiguous_yaml_names = {name for name, count in counts.items() if count > 1}
+        used = set(counts)
+        for candidate in candidates:
+            name = candidate.name
+            if name in self._ambiguous_yaml_names:
+                label = f"{name} ({candidate.path.name})"
+                name = label
+                suffix = 1
+                while name in used:
+                    suffix += 1
+                    name = f"{label} #{suffix}"
+                used.add(name)
+            self._yaml_candidates[name] = candidate
+
+    def _generate_candidates(self, files: tuple[Path, ...]) -> list[_YamlCandidate]:
         try:
-            self._launch = self._generate_launch(files)
-            self._yaml_files = files
-            return
-        except Exception as joint_error:
-            logger.warning(
-                "Generating all YAMLs in %s failed; trying each alone",
-                self._players_dir,
-                exc_info=True,
-            )
-            joint_problem = _describe(joint_error)
+            return self._generate_launch(files)
+        except Exception:
+            logger.warning("Generating all YAMLs in %s failed; trying each alone", self._players_dir, exc_info=True)
 
         good = []
+        candidates = []
         for file in files:
             try:
-                self._generate_launch([file])
+                candidates.extend(self._generate_launch((file,)))
                 good.append(file)
             except Exception as e:
                 logger.warning("YAML %s can't be generated", file, exc_info=True)
                 self._yaml_problems.append(f"{file.name}: {_describe(e)}")
-        if len(good) == len(files):  # each is fine alone, such as two files sharing a player name
-            self._yaml_problems.append(joint_problem)
-            return
-        if good:
+        if 1 < len(good) < len(files):
             try:
-                self._launch = self._generate_launch(good)
-                self._yaml_files = good
-            except Exception as e:
-                logger.warning("Generating the remaining YAMLs failed", exc_info=True)
-                self._yaml_problems.append(_describe(e))
+                return self._generate_launch(tuple(good))
+            except Exception:
+                logger.warning("Generating the remaining YAMLs failed; keeping separate worlds", exc_info=True)
+        return candidates
 
     def yaml_names(self) -> list[str]:
         self.prepare()
-        if self._launch is None:
-            return []
-        return [self._launch.player_name[player] for player in self._launch.player_ids]
+        return list(self._yaml_candidates)
+
+    def yaml_catalog(self) -> tuple[list[str], set[str]]:
+        """Assignment choices, and literal slot names (including those requiring a choice)."""
+        choices = self.yaml_names()
+        return choices, {candidate.name for candidate in self._yaml_candidates.values()}
 
     def yaml_path(self, name: str) -> Path | None:
         self.prepare()
-        return self._yaml_paths.get(name)
+        candidate = self._yaml_candidates.get(name)
+        return candidate.path if candidate else None
 
     def assign(self, slot_name: str, yaml_name: str) -> None:
         if slot_name == yaml_name:
@@ -210,7 +233,11 @@ class LogicEngine:
         lines = []
         for name in world.options_dataclass.type_hints:
             option = getattr(world.options, name)
-            value = option.current_option_name if hasattr(option, "current_option_name") else str(option.value)
+            try:
+                value = option.current_option_name
+            except (AttributeError, KeyError, TypeError, ValueError):
+                # Tracker hooks can leave plain values, or values a custom option can't name.
+                value = getattr(option, "value", option)
             lines.append(f"{name}: {value}")
         return "\n".join(lines)
 
@@ -249,7 +276,7 @@ class LogicEngine:
                     shutil.copy(self._players_dir / name, tmp)
             yield Path(tmp)
 
-    def _generate_launch(self, files: list[Path]) -> MultiWorld:
+    def _generate_launch(self, files: tuple[Path, ...]) -> list[_YamlCandidate]:
         with self._staged_yamls(files) as yaml_dir:
             args, seed = _roll(yaml_dir)
         from Generate import read_weights_yamls
@@ -263,24 +290,30 @@ class LogicEngine:
             if doc is not None
             for _ in range(int(doc.get("quantity", 1)))
         ]
-        self._yaml_paths = {args.name[player]: file for player, file in zip(sorted(args.name), paths)}
-        self._yaml_games = {args.name[player]: game for player, game in args.game.items()}
+        games = args.game
         # Worlds that regenerate from slot data on connect don't need generating now.
-        args.game = {slot: "Archipelago" if _can_gen_without_yaml(game) else game for slot, game in args.game.items()}
-        self._stash_generic_options(args)
-        return _build_multiworld(args, seed)
+        args.game = {slot: "Archipelago" if _can_gen_without_yaml(game) else game for slot, game in games.items()}
+        common_options = self._stash_generic_options(args)
+        multiworld = _build_multiworld(args, seed)
+        return [
+            _YamlCandidate(_Slot(multiworld, player, None), games[player], path, files, common_options.get(player, {}))
+            for player, path in zip(sorted(args.name), paths, strict=True)
+        ]
 
-    def _stash_generic_options(self, args: Namespace) -> None:
+    def _stash_generic_options(self, args: Namespace) -> dict[int, dict[str, Any]]:
         """Keep the common options of slots swapped to the generic world, for their regeneration later."""
         from Options import PerGameCommonOptions
 
-        swapped = {slot: args.name[slot] for slot, game in args.game.items() if game == "Archipelago"}
-        for slot, slot_name in swapped.items():
-            self._common_options[slot_name] = {
+        common_options = {}
+        for slot, game in args.game.items():
+            if game != "Archipelago":
+                continue
+            common_options[slot] = {
                 option_name: getattr(args, option_name)[slot] for option_name in PerGameCommonOptions.type_hints
             }
             for option_name, option_class in PerGameCommonOptions.type_hints.items():
                 getattr(args, option_name)[slot] = option_class.from_any(option_class.default)
+        return common_options
 
     def _generate_single(
         self,
@@ -299,7 +332,8 @@ class LogicEngine:
         args.multi = 1
         args.game = {1: game}
         args.player_ids = {1}
-        _move_to_player_one(args, player, self._common_options.get(self._assignments.get(slot_name, slot_name), {}))
+        candidate = self._yaml_candidates.get(self._assignments.get(slot_name, slot_name))
+        _move_to_player_one(args, player, candidate.common_options if candidate else {})
         args.name = {1: slot_name}
         return _build_multiworld(args, seed, passthrough)
 
@@ -333,8 +367,16 @@ class LogicEngine:
                     f"The author of {game} has asked trackers not to compute its logic.",
                 )
             self.prepare()
-            yaml_name = self._assignments.get(slot_name, slot_name)
-            if slot_name in self._assignments and self._yaml_games.get(yaml_name) != game:
+            yaml_name = self._assignments.get(slot_name)
+            if yaml_name is None and slot_name in self._ambiguous_yaml_names:
+                raise _LoadFailure(
+                    LoadProblem.ambiguous_yaml,
+                    f"Multiple YAMLs match {slot_name}. Right-click its row in Players and choose Assign YAML.",
+                )
+            candidate = self._yaml_candidates.get(yaml_name or slot_name)
+            if yaml_name is None and candidate and candidate.name != slot_name:
+                candidate = None  # Display labels of duplicate entries are not automatic matches.
+            if yaml_name is not None and (candidate is None or candidate.game != game):
                 raise _LoadFailure(LoadProblem.game_mismatch, f"The YAML for {yaml_name} is not for {game}.")
             if getattr(world_class, "ut_can_gen_without_yaml", False):
                 multiworld, player = (
@@ -342,7 +384,7 @@ class LogicEngine:
                     1,
                 )
             else:
-                multiworld, player = self._load_from_yaml(slot_name, game, slot_data)
+                multiworld, player = self._load_from_yaml(candidate, slot_name, game, slot_data)
         except _LoadFailure as e:
             return LoadResult(e.problem, e.message, False)
         except Exception as e:
@@ -383,14 +425,13 @@ class LogicEngine:
                 return self._generate_single(yaml_dir, 1, slot_name, game, {game: interpreted})
             return multiworld
 
-    def _load_from_yaml(self, slot_name: str, game: str, slot_data: Any) -> tuple[MultiWorld, int]:
-        launch = self._launch
-        if launch is None:
+    def _load_from_yaml(
+        self, candidate: _YamlCandidate | None, slot_name: str, game: str, slot_data: Any
+    ) -> tuple[MultiWorld, int]:
+        if candidate is None:
             raise self._no_slot_failure(slot_name)
-        player = launch.world_name_lookup.get(self._assignments.get(slot_name, slot_name))
-        if player is None:
-            raise self._no_slot_failure(slot_name)
-        local_game = launch.worlds[player].game
+        launch, player = candidate.slot.multiworld, candidate.slot.player
+        local_game = candidate.slot.world.game
         if local_game != game:
             raise _LoadFailure(
                 LoadProblem.game_mismatch,
@@ -398,7 +439,7 @@ class LogicEngine:
             )
         interpreted = _interpret_slot_data(launch.worlds[player], slot_data)
         if interpreted:
-            with self._staged_yamls(self._yaml_files) as yaml_dir:
+            with self._staged_yamls(candidate.files) as yaml_dir:
                 return self._generate_single(yaml_dir, player, slot_name, game, {game: interpreted}), 1
         return launch, player
 

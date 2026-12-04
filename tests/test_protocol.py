@@ -14,7 +14,8 @@ MESSAGES = [
     p.Ignore(123),
     p.Shutdown(),
     p.Status("connected", "Ready"),
-    p.Connected("localhost:1234", "Alice", "Game", 1, 0, "seed"),
+    p.RuntimeInfo("0.6.7"),
+    p.Connected("localhost:1234", "Alice", "Game", 1, 0, "seed", "0.6.8", "0.6.7"),
     p.SnapshotMsg(
         [{"id": 1, "name": "Hi", "region": "R", "group": "default"}],
         {"in_logic": 1},

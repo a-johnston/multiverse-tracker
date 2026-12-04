@@ -1,4 +1,6 @@
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QContextMenuEvent
+from PySide6.QtWidgets import QApplication
 
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.ui.checks_pane import ChecksPane
@@ -77,10 +79,10 @@ def test_hint_edit_emits_real_ids(qtbot):
 
 
 def test_tiebreak_follows_visual_order(qtbot):
-    from multiverse_tracker.ui.models import RowsModel, table
+    from multiverse_tracker.ui.models import RowsModel, TrackerTable
 
     model = RowsModel([("a", "A"), ("b", "B"), ("c", "C")])
-    view = table(model)
+    view = TrackerTable(model)
     qtbot.addWidget(view)
     model.replace([{"a": 1, "b": "Z", "c": "A"}, {"a": 1, "b": "A", "c": "Z"}])
     model.sort(0)
@@ -88,6 +90,46 @@ def test_tiebreak_follows_visual_order(qtbot):
     view.horizontalHeader().moveSection(2, 1)
     assert model.rows[0]["c"] == "A"
     assert view.horizontalHeader().sectionsMovable()
+
+
+def test_hint_columns_fit_on_show_and_right_click_without_losing_proportions(qtbot):
+    pane = HintsPane()
+    qtbot.addWidget(pane)
+    pane.resize(950, 400)
+    pane.show()
+    view = pane.view
+    header = view.horizontalHeader()
+    qtbot.waitUntil(lambda: header.length() == view.viewport().width())
+    assert view.columnWidth(5) < view.viewport().width() / 3  # Item doesn't take all spare room.
+    view.setColumnWidth(0, 180)
+    before = [view.columnWidth(i) for i in range(header.count())]
+    pane.resize(1250, 400)
+    assert [view.columnWidth(i) for i in range(header.count())] == before
+
+    point = QPoint(30, 8)
+    event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, point, header.viewport().mapToGlobal(point))
+    QApplication.sendEvent(header.viewport(), event)
+    after = [view.columnWidth(i) for i in range(header.count())]
+    assert sum(after) == view.viewport().width()
+    assert all(abs(new - old * sum(after) / sum(before)) <= 1 for old, new in zip(before, after, strict=True))
+
+
+def test_legacy_header_keeps_order_but_not_stretched_widths(qtbot):
+    legacy = HintsPane()
+    pane = HintsPane()
+    qtbot.addWidget(legacy)
+    qtbot.addWidget(pane)
+    header = legacy.view.horizontalHeader()
+    header.moveSection(5, 1)
+    header.setStretchLastSection(True)
+    header.resizeSection(5, 700)
+    pane.view.restore_header(bytes(header.saveState().data()))
+    pane.resize(950, 400)
+    pane.show()
+    restored = pane.view.horizontalHeader()
+    qtbot.waitUntil(lambda: restored.length() == pane.view.viewport().width())
+    assert restored.logicalIndex(1) == 5 and not restored.stretchLastSection()
+    assert pane.view.columnWidth(5) < pane.view.viewport().width() / 3
 
 
 def test_descending_only_flips_clicked_column():

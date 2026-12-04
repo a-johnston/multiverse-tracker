@@ -23,8 +23,10 @@ client-status subscriptions, and personal tracking state. A room URL is resolved
 by `webhost.py`, which wakes the room page and retries its status API for a port.
 Stale startup ports trigger bounded re-resolution, and lost URL connections resolve
 the room again before reconnecting.
-`session/players.py` polls WebHost progress every 65 seconds, fetches totals once,
-and retains the last rows with a status message during API failures.
+`session/players.py` shows the connected slot from the live session snapshot. It
+polls WebHost progress for other players every 65 seconds, fetches totals once,
+and retains the last rows with a status message during API failures. Slots with
+no matching YAML remain visible for manual assignment.
 Failed world loads become cached Error rows, retried only on reassignment or reconnect.
 Its per-player snapshots also label other players' hints in the Hints Logic column.
 The UI sends `SetPlayersEnabled` when the Players dock is closed or reopened, and before

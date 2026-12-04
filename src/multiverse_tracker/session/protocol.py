@@ -114,6 +114,11 @@ class Status(Message):
 
 
 @dataclass(frozen=True)
+class RuntimeInfo(Message):
+    archipelago_version: str
+
+
+@dataclass(frozen=True)
 class Connected(Message):
     address: str
     name: str
@@ -121,6 +126,8 @@ class Connected(Message):
     slot: int
     team: int
     seed: str
+    server_version: str = ""
+    generator_version: str = ""
 
 
 @dataclass(frozen=True)

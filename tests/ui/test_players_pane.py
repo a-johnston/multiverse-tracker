@@ -1,8 +1,8 @@
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QMenu, QPushButton
+from PySide6.QtWidgets import QApplication, QMenu, QPushButton
 from test_shell import Host
 
 from multiverse_tracker.session import protocol as p
@@ -24,6 +24,7 @@ def row(name="Bob", state="BK", age=0, **extra):
         "yaml": "/bob.yaml",
         "options": "mode: normal",
         "assigned": name,
+        "can_hint": state in {"BK", "Going", "Goal"},
         **extra,
     }
 
@@ -45,19 +46,52 @@ def test_hint_buttons_follow_admin(qtbot):
     pane.show()
     pane.apply(p.Players([row()], "", ["Bob"]))
 
+    assert pane.view.isColumnHidden(7)
+    assert pane.view.indexWidget(pane.model.index(0, 7)) is None
+    pane.apply(p.AdminState(True))
+    assert not pane.view.isColumnHidden(7)
+
     def button():
         widget = pane.view.indexWidget(pane.model.index(0, 7))
         assert isinstance(widget, QPushButton)
         return widget
 
-    assert button().isHidden()
-    pane.apply(p.AdminState(True))
     assert button().isVisible()
     with qtbot.waitSignal(pane.hint_requested) as signal:
         button().click()
     assert signal.args == ["Bob"]
     pane.apply(p.AdminState(False))
-    assert button().isHidden()
+    assert pane.view.isColumnHidden(7)
+    pane.apply(p.AdminState(True))
+    qtbot.waitUntil(button().isVisible)
+
+
+def test_players_columns_have_padding_and_keep_custom_widths(qtbot):
+    pane = PlayersPane()
+    qtbot.addWidget(pane)
+    pane.resize(750, 300)
+    pane.show()
+    pane.apply(p.Players([row(game="A long game name")], "", []))
+    pane.apply(p.AdminState(True))
+    button = pane.view.indexWidget(pane.model.index(0, 7))
+    assert isinstance(button, QPushButton)
+    view = pane.view
+    header = view.horizontalHeader()
+    qtbot.waitUntil(lambda: view.columnWidth(7) >= button.sizeHint().width() and header.length() == view.viewport().width())
+    metrics = header.fontMetrics()
+    for index, label in enumerate(("In logic", "Glitched", "Checked", "Last check"), 3):
+        assert view.columnWidth(index) >= metrics.horizontalAdvance(label) + 16
+    for index in (0, 1):
+        view.setColumnWidth(index, view.columnWidth(index) + 20)
+    widths = [view.columnWidth(i) for i in range(8)]
+    pane.resize(1000, 300)
+    pane.apply(p.Players([row(game="A different game")], "", []))
+    assert [view.columnWidth(i) for i in range(8)] == widths
+    view.horizontalHeader().customContextMenuRequested.emit(QPoint())
+    assert sum(view.columnWidth(i) for i in range(8)) == view.viewport().width()
+    assert view.columnWidth(7) == widths[7]
+    pane.apply(p.AdminState(False))
+    assert view.isColumnHidden(7) and sum(view.columnWidth(i) for i in range(7)) == view.viewport().width()
 
 
 def test_login_sends_and_clears(qtbot, tmp_path):
@@ -75,14 +109,17 @@ def test_login_sends_and_clears(qtbot, tmp_path):
 def test_assign_menu_emits(qtbot):
     pane = PlayersPane()
     qtbot.addWidget(pane)
-    pane.apply(p.Players([row()], "", ["Alice", "Bob"]))
+    unmatched = row(state="No YAML", checked=None, total=None, in_logic=None, glitched=None, yaml="")
+    pane.apply(p.Players([unmatched], "", ["Alice (old.yaml)", "Alice (current.yaml)"]))
+    assert pane.model.index(0, 5).data() == "– / –"
+    assert "Right-click" in pane.status.text()
     menu = pane.assignment_menu(pane.model.rows[0])
     submenu = menu.actions()[0].menu()
     assert isinstance(submenu, QMenu)
-    assert [a.text() for a in submenu.actions()] == ["Alice", "Bob"]
+    assert [a.text() for a in submenu.actions()] == ["Alice (old.yaml)", "Alice (current.yaml)"]
     with qtbot.waitSignal(pane.assign_requested) as signal:
         submenu.actions()[0].trigger()
-    assert signal.args == ["Bob", "Alice"]
+    assert signal.args == ["Bob", "Alice (old.yaml)"]
 
 
 def test_status_line(qtbot):
@@ -103,8 +140,12 @@ def test_error_row_shows_reason_and_no_hint_button(qtbot):
     assert model.index(1, 3).data() == "–" and model.index(1, 4).data() == "–"
     assert model.index(1, 0).data(Qt.ItemDataRole.ToolTipRole) == "Carol\nCouldn't load this world: not installed"
     assert model.index(1, 0).data(Qt.ItemDataRole.ForegroundRole) == QColor("#EE0000")
-    buttons = [pane.view.indexWidget(model.index(i, 7)) for i in range(2)]
-    assert not buttons[0].isHidden() and buttons[1].isHidden()
+    pane.assignment_menu(failed).actions()[-1].trigger()
+    assert "Couldn't load this world: not installed" in QApplication.clipboard().text()
+    assert pane.view.indexWidget(model.index(0, 7)) is not None
+    assert pane.view.indexWidget(model.index(1, 7)) is None
+    pane.apply(p.Players([failed], "", []))
+    assert pane.view.isColumnHidden(7)
 
 
 def test_closing_players_tab_turns_the_feature_off(qtbot, tmp_path):

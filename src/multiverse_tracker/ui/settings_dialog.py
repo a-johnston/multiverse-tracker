@@ -1,3 +1,4 @@
+from os.path import expanduser
 from pathlib import Path
 
 from PySide6.QtWidgets import (
@@ -17,7 +18,9 @@ from multiverse_tracker.ap.install import InstallError, read_version
 
 def choose_folder(parent: QWidget, title: str, start: str = "") -> str:
     """Show the platform's folder picker; returns "" when cancelled."""
-    return QFileDialog.getExistingDirectory(parent, title, start)
+    path = Path(expanduser(start)).absolute() if start else Path.home()
+    directory = next((p for p in (path, *path.parents) if p.is_dir()), Path.home())
+    return QFileDialog.getExistingDirectory(parent, title, str(directory))
 
 
 class SettingsDialog(QDialog):
@@ -73,6 +76,9 @@ class SettingsDialog(QDialog):
             self.archipelago.setText(path)
 
     def browse_players(self) -> None:
-        path = choose_folder(self, "Players folder", self.players.text())
+        start = self.players.text()
+        if not start and self.archipelago.text():
+            start = self.players.placeholderText()  # The effective default, even with no override.
+        path = choose_folder(self, "Players folder", start)
         if path:
             self.players.setText(path)

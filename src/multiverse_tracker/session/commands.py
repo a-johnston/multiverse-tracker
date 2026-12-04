@@ -149,13 +149,30 @@ class TrackerCommands(ClientCommandProcessor):
         """Print world/version/checksum and generation errors, even when loading failed."""
         ctx = self.ctx
         name, loaded = ctx._slot_name, ctx._loaded
+        selected_yaml = ctx.assignments.get(name, name)
         problem = ctx.load_problem
 
-        self.output(f"Remote checksum: {ctx.checksums.get(ctx.game)}")
+        self.output(f"Local Archipelago runtime: {ctx.archipelago_version}")
+        if ctx.slot is not None:
+            generator = ctx.generator_version.as_simple_string() if any(ctx.generator_version) else "unknown"
+            self.output(
+                f"Slot: {name} ({ctx.game}) · AP server: {ctx.server_version.as_simple_string()} · Seed generator: {generator}"
+            )
+            self.output(f"Remote checksum: {ctx.checksums.get(ctx.game)}")
+            if ctx.stored_data.get("_read_race_mode"):
+                self.output("Live logic: blocked by Race Mode.")
+            elif not ctx._race_known:
+                self.output("Live logic: waiting for Race Mode status.")
+            elif ctx.evaluation_error:
+                self.output(ctx.evaluation_error)
+            elif loaded and (keys := ctx.pending_entrance_keys()):
+                self.output(f"Live logic: waiting for entrance data: {', '.join(keys)}.")
+            else:
+                self.output("Live logic: snapshot available." if ctx._snapshot else "Live logic: no snapshot yet.")
         if problem and problem.message:
             self.output(problem.message)
 
         async def run() -> None:
-            self.output(await ctx.logic.diagnostics(name, loaded))
+            self.output(await ctx.logic.diagnostics(name, selected_yaml, loaded))
 
         ctx.spawn(run())

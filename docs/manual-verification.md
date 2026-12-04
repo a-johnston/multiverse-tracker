@@ -12,6 +12,7 @@ server. The real-install and public-WebHost checks below have not been run.
 - [ ] First run opens Settings. Cancel exits without starting a session. An empty
   or invalid folder shows an inline error and cannot be accepted.
 - [ ] Leave Players blank to use `<Archipelago folder>/Players`; try an override.
+  Confirm each Browse button starts at the configured or default folder.
 - [ ] Confirm bundled and custom worlds load as the matching AP release expects.
   Compare the user folder before and after; `host.yaml` must never change.
 - [ ] Try an unknown AP version: the prompt names the version and SHA-256. No
@@ -29,8 +30,9 @@ Use a room generated with `server_options.server_password` set for admin tests.
   A room that cannot start gives a readable failure; port zero is never used.
 - [ ] Address, slot name and room password are sent as typed, including spaces.
   Invalid inputs are not silently repaired. The room password is never saved.
-- [ ] A plain `host:port` connects, with Players explaining that a room URL is needed.
-- [ ] Players shows only slots with both a room slot and a matching local YAML.
+- [ ] A plain `host:port` shows your live slot in Players and explains that a room URL is needed for other slots.
+- [ ] In a WebHost room, Players shows unmatched slots with progress but no logic counts. Right-click to assign a YAML.
+- [ ] If two local YAMLs use the same player name, neither is picked automatically. The assignment menu lists both filenames.
 - [ ] A slot whose apworld isn't installed shows an Error row with the reason on hover, and no hint button.
 - [ ] Hints in another evaluated player's world show In logic / Glitched / Not in logic.
 - [ ] Closing Players stops tracker requests (check the room's traffic or a proxy); reopening resumes them.

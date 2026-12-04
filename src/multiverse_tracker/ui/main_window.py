@@ -3,7 +3,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QDockWidget, QMainWindow, QMessageBox, QToolBar, QWidget
+from PySide6.QtWidgets import QDockWidget, QLabel, QMainWindow, QMessageBox, QToolBar, QWidget
 
 from multiverse_tracker import settings
 from multiverse_tracker.ap.install import InstallError, read_version
@@ -49,6 +49,9 @@ class MainWindow(QMainWindow):
         self.players = PlayersPane()
         self.strip = StatusStrip()
         self.statusBar().addPermanentWidget(self.strip)
+        self.ap_version = QLabel()
+        self.ap_version.setTextFormat(Qt.TextFormat.PlainText)
+        self.statusBar().addPermanentWidget(self.ap_version)
         for name, pane in [("Checks", self.checks), ("Hints", self.hints), ("Console", self.console), ("Players", self.players)]:
             self.add_pane(name, pane)
         self.checks.ignore_requested.connect(lambda code: host.send(p.Ignore(code)))
@@ -105,7 +108,7 @@ class MainWindow(QMainWindow):
             self.restoreState(base64.b64decode(raw.get("state", "")), STATE_VERSION)
             for name, pane in (("checks", self.checks), ("hints", self.hints)):
                 header = pane.view.horizontalHeader()
-                header.restoreState(base64.b64decode(raw.get(name + "_header", "")))
+                pane.view.restore_header(base64.b64decode(raw.get(name + "_header", "")))
                 pane.model.set_tiebreak([header.logicalIndex(i) for i in range(header.count())])
                 pane.view.sortByColumn(header.sortIndicatorSection(), header.sortIndicatorOrder())
             self.checks.hide_excluded.setChecked(bool(raw.get("hide_excluded", False)))
@@ -124,10 +127,21 @@ class MainWindow(QMainWindow):
             self.players.apply(message)
         elif isinstance(message, p.Printed):
             self.console.append(message)
+        elif isinstance(message, p.RuntimeInfo):
+            self.ap_version.setText(f"AP {message.archipelago_version}")
+            self.ap_version.setToolTip("")
         elif isinstance(message, p.Status):
             self.bar.set_connected(message.state in ("connected", "connecting"))
+            if message.state != "connected":
+                self.ap_version.setToolTip("")
             self.statusBar().showMessage(message.message)
         elif isinstance(message, p.Connected):
+            versions = [self.ap_version.text() + " (local runtime)"] if self.ap_version.text() else []
+            if message.server_version:
+                versions.append(f"Server: AP {message.server_version}")
+            if message.generator_version:
+                versions.append(f"Seed generator: AP {message.generator_version}")
+            self.ap_version.setToolTip("\n".join(versions))
             self.checks.apply(p.SnapshotMsg([], {}, "no", "unavailable"))
             self.hints.apply(p.Hints([]))
             self.strip.clear()
@@ -160,6 +174,8 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(0, self.configure)
 
     def _crashed(self, message: str) -> None:
+        self.ap_version.clear()
+        self.ap_version.setToolTip("")
         self.bar.set_connected(False)
         self.players.apply(p.AdminState(False))
         self.statusBar().showMessage(message)
@@ -181,6 +197,8 @@ class MainWindow(QMainWindow):
         self.settings.players_dir = dialog.players_dir()
         settings.save(self.settings_path, self.settings)
         if restart:
+            self.ap_version.clear()
+            self.ap_version.setToolTip("")
             self.host.stop()
             self.host.start()
         self.statusBar().showMessage("Settings saved; reconnect to load worlds and YAMLs.")
