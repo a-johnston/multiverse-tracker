@@ -337,7 +337,7 @@ class SessionClient(CommonContext):
                     self.generator_version.as_simple_string() if any(self.generator_version) else "",
                 )
             )
-            self.emit(p.Status("connected", f"Connected as {self._slot_name} ({self.game})"))
+            self.emit(p.Status("connected", f"Connected as {self._slot_name}"))
             self.set_notify("_read_race_mode")
             self._send_names()
             self.spawn(
