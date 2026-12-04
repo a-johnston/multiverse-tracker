@@ -37,7 +37,7 @@ The standard client commands and `!` server commands work as usual, plus these:
 
 Logic is hidden if either race mode or disable_ut is set.
 
-For a slot marked **Error**, hover over the row or right-click **Copy slot details**. The Console reports whether setup or live evaluation failed; `/debug_info` lists the selected YAML, world version, and checksums. The AP version in the footer is the local runtime; hover over it for the connected server and seed generator versions when reported. **Unvalidated** means the tracker reconstructed the logic locally, not that evaluation failed.
+For full options or an **Error** explanation, right-click the row and choose **Copy slot details**. Hover over **Checked** for the completion percentage or **Last check** for the local timestamp. The Console reports whether setup or live evaluation failed; `/debug_info` lists the selected YAML, world version, and checksums. The AP version in the footer is the local runtime; hover over it for the connected server and seed generator versions when reported. **Unvalidated** means the tracker reconstructed the logic locally, not that evaluation failed.
 
 Drag column dividers to resize manually. Right-click a Checks, Hints, or Players column header to fit the visible columns to the pane while keeping their relative widths where possible.
 

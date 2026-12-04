@@ -1,4 +1,5 @@
 import time
+from datetime import UTC, datetime
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
@@ -42,8 +43,14 @@ class PlayersModel(RowsModel):
         if index.isValid():
             row = self.rows[index.row()]
             if role == Qt.ItemDataRole.ToolTipRole:
-                details = row_details(row)
-                return f"{row['game']}\n{details}" if index.column() == 1 else details
+                if index.column() == 5:
+                    checked, total = row["checked"], row["total"]
+                    if checked is not None and total is not None and total > 0:
+                        return f"{checked / total:.1%} complete"
+                elif index.column() == 6 and row["last_check"] is not None:
+                    local = datetime.fromtimestamp(row["last_check"], UTC).astimezone()
+                    return local.strftime("%Y-%m-%d %H:%M:%S %Z")
+                return None
             if role == Qt.ItemDataRole.TextAlignmentRole and 3 <= index.column() <= 6:
                 return Qt.AlignmentFlag.AlignCenter.value
             if role == Qt.ItemDataRole.ForegroundRole and row["state"] == "Goal":
@@ -124,7 +131,7 @@ class PlayersPane(QWidget):
             elif any(row["state"] == "No YAML" for row in message.rows):
                 status = " ".join(filter(None, (status, "No usable YAMLs found. Check the Players folder in Settings.")))
             if any(row["state"] == "Error" for row in message.rows):
-                status = " ".join(filter(None, (status, "Hover over an Error row for details.")))
+                status = " ".join(filter(None, (status, "Right-click an Error row and choose Copy slot details.")))
             self.status.setText(status)
             self.model.replace(
                 sorted(

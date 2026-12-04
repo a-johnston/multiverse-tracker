@@ -1,4 +1,5 @@
 import time
+from datetime import UTC, datetime
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor
@@ -35,9 +36,32 @@ def test_sort_and_dim(qtbot):
     pane.apply(p.Players([row("Going", "Going", 1), row("BK10", age=10), row("Goal", "Goal"), row("BK40", age=40)], "", []))
     assert [r["name"] for r in pane.model.rows] == ["BK40", "BK10", "Going", "Goal"]
     assert pane.model.data(pane.model.index(3, 0), Qt.ItemDataRole.ForegroundRole) == QColor("#999999")
-    assert pane.model.data(pane.model.index(0, 0), Qt.ItemDataRole.ToolTipRole) == "BK40 · YAML: /bob.yaml\nmode: normal"
     assert pane.model.data(pane.model.index(1, 6)) == "10 min ago"
     assert pane.model.data(pane.model.index(0, 5)) == "3 / 11"
+
+
+def test_only_progress_cells_have_tooltips_and_copy_keeps_all_options(qtbot):
+    pane = PlayersPane()
+    qtbot.addWidget(pane)
+    instant = datetime(2026, 1, 4, 5, 6, 7, tzinfo=UTC)
+    options = "\n".join(f"option_{i}: value" for i in range(150))
+    player = row(last_check=instant.timestamp(), options=options)
+    pane.apply(p.Players([player], "", []))
+    model = pane.model
+    tips = [model.index(0, col).data(Qt.ItemDataRole.ToolTipRole) for col in range(model.columnCount())]
+    assert tips == [None] * 5 + ["27.3% complete", instant.astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"), None]
+    pane.assignment_menu(player).actions()[-1].trigger()
+    assert QApplication.clipboard().text() == f"Game · BK\nBob · YAML: /bob.yaml\n{options}"
+
+
+def test_no_tooltips_for_unknown_progress_or_zero_total(qtbot):
+    pane = PlayersPane()
+    qtbot.addWidget(pane)
+    pane.apply(p.Players([row("Unknown", checked=None, total=None, last_check=None), row("Empty", checked=0, total=0)], "", []))
+    model = pane.model
+    assert model.index(0, 5).data(Qt.ItemDataRole.ToolTipRole) is None
+    assert model.index(0, 6).data(Qt.ItemDataRole.ToolTipRole) is None
+    assert model.index(1, 5).data(Qt.ItemDataRole.ToolTipRole) is None
 
 
 def test_hint_buttons_follow_admin(qtbot):
@@ -138,7 +162,8 @@ def test_error_row_shows_reason_and_no_hint_button(qtbot):
     assert [r["name"] for r in pane.model.rows] == ["Bob", "Carol"]  # Errors sort last.
     model = pane.model
     assert model.index(1, 3).data() == "–" and model.index(1, 4).data() == "–"
-    assert model.index(1, 0).data(Qt.ItemDataRole.ToolTipRole) == "Carol\nCouldn't load this world: not installed"
+    assert model.index(1, 0).data(Qt.ItemDataRole.ToolTipRole) is None
+    assert "Copy slot details" in pane.status.text()
     assert model.index(1, 0).data(Qt.ItemDataRole.ForegroundRole) == QColor("#EE0000")
     pane.assignment_menu(failed).actions()[-1].trigger()
     assert "Couldn't load this world: not installed" in QApplication.clipboard().text()

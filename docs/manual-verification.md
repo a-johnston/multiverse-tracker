@@ -33,7 +33,7 @@ Use a room generated with `server_options.server_password` set for admin tests.
 - [ ] A plain `host:port` shows your live slot in Players and explains that a room URL is needed for other slots.
 - [ ] In a WebHost room, Players shows unmatched slots with progress but no logic counts. Right-click to assign a YAML.
 - [ ] If two local YAMLs use the same player name, neither is picked automatically. The assignment menu lists both filenames.
-- [ ] A slot whose apworld isn't installed shows an Error row with the reason on hover, and no hint button.
+- [ ] A slot whose apworld isn't installed shows an Error row with the reason in Copy slot details, and no hint button.
 - [ ] Hints in another evaluated player's world show In logic / Glitched / Not in logic.
 - [ ] Closing Players stops tracker requests (check the room's traffic or a proxy); reopening resumes them.
   A missing YAML or broken world must not block the other rows.
@@ -42,6 +42,7 @@ Use a room generated with `server_options.server_password` set for admin tests.
 - [ ] Zero in-logic checks highlights BK; completed players say Goal and sort last,
   dimmed. BK sorts first, then the oldest last check (unknown time sorts oldest).
 - [ ] Last check survives restart and its relative label updates every 30 seconds.
+  Hover over it for the local timestamp, or over Checked for the completion percentage.
   WebHost progress can lag by about two minutes; there is no manual refresh.
 - [ ] Temporarily block the tracker API or return 404/503: the status explains the
   failure, rows remain, only one console message appears per failure streak,
