@@ -233,11 +233,11 @@ async def test_fetch_and_preview_slot_data_for_a_player_without_yaml(monitor):
         assert data == {"no_logic": 0, "tricks": ["one"]}
         assert (progress.checked, progress.total) == (frozenset({9}), 11)
         data["tricks"].clear()  # A world consuming the copy can't edit cached slot data.
-        return {"in_logic": 3}, "Unvalidated"
+        return {"in_logic": 3}, "Some worlds may ignore these overrides."
 
     logic.preview_slot_data = preview
     await instance.preview_slot_data(p.PreviewSlotData(2, 3, {"no_logic": 0}))
-    assert client.messages[-1] == p.SlotDataPreview(2, {"in_logic": 3}, "Unvalidated")
+    assert client.messages[-1] == p.SlotDataPreview(2, {"in_logic": 3}, "Some worlds may ignore these overrides.")
     assert server_data == {"no_logic": 1, "tricks": ["one"]}
     assert live == (instance.rows, instance.snapshots, instance.metadata)
     assert all(m["cmd"] == "Get" for m in client.sent)
@@ -255,7 +255,7 @@ async def test_slot_data_and_preview_respect_race_mode(monitor):
     async def preview(*args):
         started.set()
         await release.wait()
-        return {"in_logic": 5}, "Unvalidated"
+        return {"in_logic": 5}, "Some worlds may ignore these overrides."
 
     logic.preview_slot_data = preview
     task = asyncio.create_task(instance.preview_slot_data(p.PreviewSlotData(1, 2, {"mode": 1})))

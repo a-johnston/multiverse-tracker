@@ -214,7 +214,7 @@ async def test_room_shows_slots_for_assignment_when_yamls_are_ambiguous(session_
     )
     assert message.yaml_names == ["Alice (a.yaml)", "Alice (b.yaml)"]
     await session.send(p.AssignYaml("Alice", "Alice (b.yaml)"))
-    await session.expect(p.SnapshotMsg, predicate=lambda m: m.confidence == "unvalidated")
+    await session.expect(p.SnapshotMsg, predicate=lambda m: m.logic_available)
     await session.expect(
         p.Players, predicate=lambda m: any(r["name"] == "Alice" and r["yaml"].endswith("b.yaml") for r in m.rows)
     )

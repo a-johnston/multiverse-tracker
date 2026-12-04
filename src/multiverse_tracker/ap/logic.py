@@ -90,7 +90,7 @@ class LogicService:
                     return {}, "This world needs entrance data that is not available for this preview."
                 scratch.apply_found_entrances(name, key, progress.entrances[key])
             snap = scratch.evaluate(name, progress.items, locations - progress.checked)
-            note = "Unvalidated: worlds can ignore individual slot-data values."
+            note = "Some worlds may ignore these overrides."
             if progress.locations is None:
                 note += " WebHost doesn't provide the full set of check IDs for this slot."
             return {"in_logic": snap.in_logic_count, "glitched": snap.glitched_count, "excluded": snap.excluded_count}, note

@@ -331,7 +331,8 @@ async def test_slot_data_preview_builds_a_separate_world_with_real_progress(engi
         service = LogicService(engine, runner)
         data = {"close_free_check": True}
         counts, note = await service.preview_slot_data("Alice", GAME, data, 1, 0, progress)
-        assert counts == {"in_logic": 3, "glitched": 0, "excluded": 1} and "Unvalidated" in note
+        assert counts == {"in_logic": 3, "glitched": 0, "excluded": 1}
+        assert "Some worlds may ignore these overrides." in note
         incomplete = PreviewProgress(items, checked, None, 999, {})
         rejected, note = await service.preview_slot_data("Alice", GAME, data, 1, 0, incomplete)
         assert not rejected and "999" in note

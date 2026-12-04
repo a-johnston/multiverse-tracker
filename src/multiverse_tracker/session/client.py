@@ -362,7 +362,7 @@ class SessionClient(CommonContext):
                 self._race_known = True
                 if self.stored_data.get("_read_race_mode"):
                     self.emit(p.Problem("race_mode", "Logic tracking is disabled during Race Mode."))
-                    self.emit(p.SnapshotMsg([], self._counts(), "no", "unavailable"))
+                    self.emit(p.SnapshotMsg([], self._counts(), "no", logic_available=False))
             self.players.on_slot_data(keys)
             if any(key.startswith("_read_item_name_groups_") for key in keys):
                 self._send_names()
@@ -428,7 +428,7 @@ class SessionClient(CommonContext):
             self.emit(
                 p.Problem(result.problem.value, f"Logic setup for {name} ({game}, YAML: {chosen}) failed: {result.message}")
             )
-            self.emit(p.SnapshotMsg([], self._counts(), "no", "unavailable"))
+            self.emit(p.SnapshotMsg([], self._counts(), "no", logic_available=False))
             self.players.dirty = True  # Show the failure as a row in Players.
             self.runner.request_update()
             return
@@ -457,7 +457,7 @@ class SessionClient(CommonContext):
             self._loaded = False
             self._snapshot = None
             self.evaluation_error = None
-            self.emit(p.SnapshotMsg([], self._counts(), "no", "unavailable"))
+            self.emit(p.SnapshotMsg([], self._counts(), "no", logic_available=False))
             self._entrance_keys = ()
             self._applied_entrances = {}
             await self._load(
@@ -525,7 +525,7 @@ class SessionClient(CommonContext):
             self.evaluation_error = message
             self._snapshot = None
             self.emit(p.Problem("logic_error", message))
-            self.emit(p.SnapshotMsg([], self._counts(), "no", "unavailable"))
+            self.emit(p.SnapshotMsg([], self._counts(), "no", logic_available=False))
             return True
         if not current():
             return False
@@ -549,7 +549,7 @@ class SessionClient(CommonContext):
             )
         )
         if first:
-            self.emit(p.Printed([{"text": f"Logic ready for {name}. Reconstructed access rules are unvalidated."}], "tracker"))
+            self.emit(p.Printed([{"text": f"Logic ready for {name}."}], "tracker"))
         return True
 
     def _send_names(self) -> None:

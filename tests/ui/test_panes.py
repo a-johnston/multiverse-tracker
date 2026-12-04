@@ -488,14 +488,19 @@ def test_console_plaintext_colors_cap_and_position(qtbot):
     assert pane.view.document().blockCount() <= 10
 
 
-def test_status_counts_and_reconstruction_confidence(qtbot):
+def test_status_counts_and_logic_availability(qtbot):
     strip = StatusStrip()
     qtbot.addWidget(strip)
     msg = snapshot(2)
     msg.counts.update(excluded=4, ignored=2)
     strip.apply(msg)
-    assert "1/501" in strip.text() and "Logic: unvalidated" in strip.text()
+    assert "Checks 1/501   In logic" in strip.text()
+    assert "unvalidated" not in strip.text() and "Logic unavailable" not in strip.text()
     assert "Skipped 6" in strip.text() and "4 excluded, 2 ignored" in strip.toolTip()
+    strip.apply(p.SnapshotMsg([], {"checked": 1, "total": 501}, "no", logic_available=False))
+    assert strip.text() == "Checks 1/501   Logic unavailable"
+    assert not strip.toolTip()
+    strip.apply(msg)
     strip.clear()
     assert not strip.toolTip()
 

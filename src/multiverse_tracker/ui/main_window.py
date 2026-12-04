@@ -154,7 +154,7 @@ class MainWindow(QMainWindow):
             if message.generator_version:
                 versions.append(f"Seed generator: AP {message.generator_version}")
             self.ap_version.setToolTip("\n".join(versions))
-            self.checks.apply(p.SnapshotMsg([], {}, "no", "unavailable"))
+            self.checks.apply(p.SnapshotMsg([], {}, "no", logic_available=False))
             self.hints.apply(p.Hints([]))
             self.strip.clear()
             self.console.line.set_names(p.Names([], [], [], []))

@@ -227,7 +227,7 @@ async def test_logic_failure_becomes_problem_and_does_not_drop_network(client):
     assert problem.kind == "logic_error" and "unknown item id 999" in problem.message
     assert "evaluation for Alice" in problem.message and "selected.yaml" in problem.message
     (unavailable,) = [m for m in messages if isinstance(m, p.SnapshotMsg)]
-    assert unavailable.confidence == "unavailable" and unavailable.entries == []
+    assert not unavailable.logic_available and unavailable.entries == []
     assert ctx.slot == 1 and ctx._snapshot is None
     engine.error = None
     await ctx.update()
@@ -258,7 +258,7 @@ async def test_broken_world_hook_reports_setup_failure(real_client, monkeypatch)
     (problem,) = [m for m in messages if isinstance(m, p.Problem)]
     assert problem.kind == "generation_failed" and "bad entrance key" in problem.message
     assert "Logic setup for Alice" in problem.message
-    assert not any(isinstance(m, p.Printed) and "unvalidated" in str(m.parts) for m in messages)
+    assert not any(isinstance(m, p.Printed) and "Logic ready" in str(m.parts) for m in messages)
 
 
 async def test_admin_detection(client):
@@ -302,12 +302,12 @@ async def test_large_names_are_sent_once_not_on_every_snapshot(client):
     assert sum(isinstance(m, p.Names) for m in messages) == 1
 
 
-async def test_legacy_published_status_cannot_certify_reconstruction(client):
+async def test_successful_reconstruction_reports_logic_ready(client):
     ctx, _, messages = client
-    ctx.stored_data["mvt_bk_0_1"] = {"confidence": "verified"}
     await ctx.update()
     snapshot = next(m for m in messages if isinstance(m, p.SnapshotMsg))
-    assert snapshot.confidence == "unvalidated"
+    assert snapshot.logic_available
+    assert [m for m in messages if isinstance(m, p.Printed)] == [p.Printed([{"text": "Logic ready for Alice."}], "tracker")]
 
 
 async def test_explain_commands_blocked_in_race_mode(client):
@@ -361,7 +361,7 @@ async def test_local_slot_data_preview_uses_live_connection_without_webhost(clie
         assert (name, game, data, slot, team) == ("Alice", ctx.game, {"no_logic": 0}, 1, 0)
         assert progress.locations == frozenset(ctx.server_locations)
         assert progress.checked == frozenset(ctx.checked_locations)
-        return {"in_logic": 1, "glitched": 0, "excluded": 0}, "Unvalidated"
+        return {"in_logic": 1, "glitched": 0, "excluded": 0}, "Some worlds may ignore these overrides."
 
     ctx.logic.preview_slot_data = preview
     await ctx.handle(p.RequestSlotData(1, 1))

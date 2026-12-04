@@ -74,7 +74,7 @@ def test_footer_shows_runtime_and_connected_versions(qtbot, tmp_path):
     host.message.emit(p.RuntimeInfo("0.6.7"))
     assert window.ap_version.text() == "AP 0.6.7"
     host.message.emit(p.Connected("localhost:1234", "Alice", "Game", 1, 0, "seed", "0.6.8", "0.6.6"))
-    host.message.emit(p.SnapshotMsg([], {}, "no", "unavailable"))
+    host.message.emit(p.SnapshotMsg([], {}, "no", logic_available=False))
     assert "Server: AP 0.6.8" in window.ap_version.toolTip()
     assert "Seed generator: AP 0.6.6" in window.ap_version.toolTip()
     host.message.emit(p.Status("disconnected", "Disconnected"))

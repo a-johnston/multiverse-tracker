@@ -202,8 +202,10 @@ def test_slot_data_dialog_preview_reset_and_disconnect(qtbot, tmp_path):
     dialog.preview.click()
     preview = host.sent[-1]
     assert isinstance(preview, p.PreviewSlotData) and preview.overrides == {"no_logic": 0}
-    host.message.emit(p.SlotDataPreview(preview.request, {"in_logic": 37, "glitched": 5, "excluded": 1}, "Unvalidated"))
+    note = "Some worlds may ignore these overrides."
+    host.message.emit(p.SlotDataPreview(preview.request, {"in_logic": 37, "glitched": 5, "excluded": 1}, note))
     assert "Simulated — In logic: 37" in dialog.preview_status.text()
+    assert note in dialog.preview_status.text()
     assert pane.model.rows == [player]
     dialog.reset.click()
     assert not override.text() and not dialog.preview_status.text() and server_value.text() == "1"
