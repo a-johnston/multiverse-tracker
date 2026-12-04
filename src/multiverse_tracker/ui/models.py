@@ -1,13 +1,21 @@
 """Shared model-based views and palette, with stable identity refreshes."""
 
 from collections.abc import Callable, Iterable, Sequence
-from typing import Any
+from typing import Any, ClassVar
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QPersistentModelIndex, Qt, QTimer
-from PySide6.QtGui import QColor, QShowEvent
-from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableView
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QPersistentModelIndex, QPointF, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPalette, QShowEvent, QTextCharFormat, QTextLayout
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QHeaderView,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QTableView,
+)
 
-from multiverse_tracker import fuzzy
+from multiverse_tracker.ui.table_filter import RowMatch, SearchText, TableFilter
 
 PALETTE = {
     "default": "#dddddd",
@@ -36,14 +44,22 @@ type Row = dict[str, Any]
 type ModelIndex = QModelIndex | QPersistentModelIndex
 
 
+MATCH_POSITIONS = Qt.ItemDataRole.UserRole + 1
+LOGIC_COLOR = Qt.ItemDataRole.UserRole + 2
+
+
 class RowsModel(QAbstractTableModel):
+    filter_columns: ClassVar[dict[str, int]] = {}
+    rank_filter_matches = False
+
     def __init__(self, columns: Sequence[tuple[str, str]], parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.columns = columns
         self.rows: list[Row] = []
         self._all_rows: list[Row] = []
-        self._texts: list[str] = []  # what the filter matches for each of _all_rows
+        self._texts: list[SearchText] = []  # what the filter matches for each of _all_rows
         self._filtered: list[Row] = []  # _all_rows that pass the filter, in arrival order
+        self._matches: dict[int, RowMatch] = {}
         self._tiebreak = list(range(len(columns)))
         self._query = ""
         self.sort_column: int | None = None
@@ -63,6 +79,9 @@ class RowsModel(QAbstractTableModel):
         if not index.isValid():
             return None
         row = self.rows[index.row()]
+        if role == MATCH_POSITIONS:
+            match = self._matches.get(id(row))
+            return match.positions.get(index.column(), ()) if match else ()
         if role == Qt.ItemDataRole.DisplayRole:
             return self.display_value(row, index.column())
         if role == Qt.ItemDataRole.ToolTipRole:
@@ -101,33 +120,124 @@ class RowsModel(QAbstractTableModel):
         self.sort_column, self.sort_order = column, order
         self._order()
 
-    def filter_text(self, row: Row) -> str:
-        """The text the filter matches a row against: every column as displayed."""
-        return " ".join(str(self.display_value(row, c)) for c in range(len(self.columns)))
+    def filter_value(self, row: Row, column: int) -> Any:
+        return self.display_value(row, column)
+
+    def filter_text(self, row: Row) -> SearchText:
+        return SearchText.from_fields(tuple(str(self.filter_value(row, c)) for c in range(len(self.columns))))
 
     def _filter(self) -> None:
-        # One matcher per pass, so rows of the same shape share a scoring run without its memo
-        # outliving this pass.
-        matcher = fuzzy.Matcher(self._query)
+        matcher = TableFilter(self._query, self.filter_columns)
+        self._matches.clear()
         if matcher:
-            self._filtered = [row for row, text in zip(self._all_rows, self._texts, strict=True) if matcher.test(text)]
+            self._filtered = []
+            for row, text in zip(self._all_rows, self._texts, strict=True):
+                hit = matcher.match(text)
+                if hit is not None:
+                    self._filtered.append(row)
+                    self._matches[id(row)] = hit
         else:
             self._filtered = self._all_rows
-        self._order()
+        self._order(repaint_matches=True)
 
-    def _order(self) -> None:
+    def _order(self, repaint_matches: bool = False) -> None:
         # Always from the filtered rows in arrival order, so ties land the same however the user got
         # to this sort.
         rows = list(self._filtered)
-        if self.sort_column is not None:
+        if self.rank_filter_matches and self._matches:
+            rows.sort(key=lambda row: -self._matches[id(row)].score)
+        elif self.sort_column is not None:
             column = self.sort_column
             rows.sort(key=lambda row: tuple(self.sort_value(row, c) for c in self._tiebreak if c != column))
             rows.sort(key=lambda row: self.sort_value(row, column), reverse=self.sort_order == Qt.SortOrder.DescendingOrder)
         if rows == self.rows:
+            # The match can change without changing which rows are displayed or in what order.
+            self.rows = rows
+            if repaint_matches and rows:
+                self.dataChanged.emit(self.index(0, 0), self.index(len(rows) - 1, len(self.columns) - 1), [MATCH_POSITIONS])
             return
         self.beginResetModel()
         self.rows = rows
         self.endResetModel()
+
+
+class LogicModel(RowsModel):
+    logic_column: int
+
+    def logic_state(self, row: Row) -> tuple[str, str | None]:
+        raise NotImplementedError
+
+    def display_value(self, row: Row, column: int) -> Any:
+        return "" if column == self.logic_column else super().display_value(row, column)
+
+    def filter_value(self, row: Row, column: int) -> Any:
+        return self.logic_state(row)[0] if column == self.logic_column else super().filter_value(row, column)
+
+    def data(self, index: ModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
+        if (
+            role in (Qt.ItemDataRole.ToolTipRole, Qt.ItemDataRole.AccessibleTextRole, LOGIC_COLOR)
+            and index.isValid()
+            and index.column() == self.logic_column
+        ):
+            label, color = self.logic_state(self.rows[index.row()])
+            if role == LOGIC_COLOR:
+                return QColor(PALETTE[color]) if color else None
+            return label
+        return super().data(index, role)
+
+
+class TrackerCellDelegate(QStyledItemDelegate):
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: ModelIndex) -> None:
+        dot = index.data(LOGIC_COLOR)
+        positions = index.data(MATCH_POSITIONS)
+        if dot is not None or not positions or not index.data():
+            super().paint(painter, option, index)
+            if dot is not None:
+                painter.save()
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                painter.setPen(option.palette.mid().color())
+                painter.setBrush(dot)
+                painter.drawEllipse(QPointF(option.rect.center()), 5, 5)
+                painter.restore()
+            return
+
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        style = opt.widget.style() if opt.widget else QApplication.style()
+        rect = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, opt, opt.widget)
+        margin = style.pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin, opt, opt.widget) + 1
+        rect.adjust(margin, 0, -margin, 0)
+        text = opt.fontMetrics.elidedText(opt.text, Qt.TextElideMode.ElideRight, rect.width())
+        layout = QTextLayout(text, opt.font)
+        underline = QTextCharFormat()
+        underline.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SingleUnderline)
+        underline.setUnderlineColor(QColor(PALETTE["yellow"]))
+        formats = []
+        offset = 0  # Qt indexes text by UTF-16 code units, whereas the matcher uses code points.
+        for i, (original, visible) in enumerate(zip(opt.text, text)):
+            if original != visible:
+                break  # The ellipsis is not part of the match.
+            length = 1 + (ord(visible) > 0xFFFF)
+            if i in positions:
+                span = QTextLayout.FormatRange()
+                span.start, span.length, span.format = offset, length, underline
+                formats.append(span)
+            offset += length
+        layout.setFormats(formats)
+        opt.text = ""
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget)
+        layout.beginLayout()
+        line = layout.createLine()
+        if line.isValid():
+            line.setLineWidth(rect.width())
+        layout.endLayout()
+        if line.isValid():
+            selected = bool(opt.state & QStyle.StateFlag.State_Selected)
+            painter.save()
+            painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
+            painter.setPen(opt.palette.color(QPalette.ColorRole.HighlightedText if selected else QPalette.ColorRole.Text))
+            layout.draw(painter, QPointF(rect.x(), rect.y() + (rect.height() - line.height()) / 2))
+            painter.restore()
 
 
 class TrackerTable(QTableView):
@@ -136,6 +246,8 @@ class TrackerTable(QTableView):
     def __init__(self, model: RowsModel, samples: Sequence[str] = ()) -> None:
         super().__init__()
         self.setModel(model)
+        if isinstance(model, LogicModel):
+            self.setItemDelegate(TrackerCellDelegate(self))
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
@@ -153,7 +265,15 @@ class TrackerTable(QTableView):
             for i, (_, label) in enumerate(model.columns)
         ]
         self._initial_fit = True
+        self._logic_column = model.logic_column if isinstance(model, LogicModel) else None
         self._use_defaults()
+        self._compact_logic_column()
+
+    def _compact_logic_column(self) -> None:
+        if self._logic_column is not None:
+            header = self.horizontalHeader()
+            header.setSectionResizeMode(self._logic_column, QHeaderView.ResizeMode.Fixed)
+            header.resizeSection(self._logic_column, self._minimums[self._logic_column] + 12)  # space for the sort arrow
 
     def _use_defaults(self) -> None:
         for index, width in enumerate(self._defaults):
@@ -168,6 +288,7 @@ class TrackerTable(QTableView):
                 self._use_defaults()
             else:
                 self._initial_fit = False
+            self._compact_logic_column()
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)

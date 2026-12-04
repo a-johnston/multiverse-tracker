@@ -49,15 +49,20 @@ def test_tabs_layout_settings_and_close(qtbot, tmp_path):
     assert again.bar.name.text() == "Alice" and again.bar.address.text() == "localhost:1234"
 
 
-def test_column_order_and_sort_persist(qtbot, tmp_path):
+def test_table_options_and_sort_persist(qtbot, tmp_path):
     window = MainWindow(Host(), tmp_path / "s.json")
     qtbot.addWidget(window)
     window.hints.view.horizontalHeader().moveSection(5, 1)
     window.checks.view.sortByColumn(2, Qt.SortOrder.DescendingOrder)
+    window.checks.hide_out_of_logic.setChecked(False)
+    window.hints.hide_found.setChecked(True)
+    window.hints.filter.setText("finder:adam")
     window.close()
     again = MainWindow(Host(), tmp_path / "s.json")
     qtbot.addWidget(again)
     assert again.hints.view.horizontalHeader().logicalIndex(1) == 5
+    assert again.hints.view.horizontalHeader().isSortIndicatorShown()
+    assert not again.checks.hide_out_of_logic.isChecked() and again.hints.hide_found.isChecked()
     assert again.checks.model.sort_column == 2
     assert again.checks.model.sort_order == Qt.SortOrder.DescendingOrder
 

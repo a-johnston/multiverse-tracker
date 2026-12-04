@@ -23,8 +23,10 @@ async def test_connect_gets_snapshot_and_names(session, local_server, ap_version
     assert connected.game == "MVT Test World" and connected.name == "Alice"
     assert connected.seed
     snap = await session.expect(p.SnapshotMsg)
-    assert {"Free 1", "Free 2"} <= {entry["name"] for entry in snap.entries}
-    assert snap.counts["total"] == 11 and snap.counts["stuck"] == 2
+    entries = {entry["name"]: entry["group"] for entry in snap.entries}
+    assert entries["Free 1"] == entries["Free 2"] == "default"
+    assert "Cave 1" not in entries and any(e["name"] == "Cave 1" and e["group"] == "out_of_logic" for e in snap.out_of_logic)
+    assert len(entries) + len(snap.out_of_logic) == snap.counts["total"] == 11 and snap.counts["stuck"] == 2
     # Names may precede the first snapshot; protocol consumers must tolerate either order.
     names = next((m for m in session.history if isinstance(m, p.Names)), None)
     names = names or await session.expect(p.Names)

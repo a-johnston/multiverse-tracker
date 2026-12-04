@@ -55,6 +55,22 @@ def test_item_unlocks_region(engine):
     assert next(e for e in snap.entries if e.name == "Cave 1").region == "Cave"
 
 
+def test_out_of_logic_contains_only_unchecked_nonignored_unreachable_locations(engine, world_cls, monkeypatch):
+    monkeypatch.setattr(world_cls, "glitches_item_name", "Lamp", raising=False)
+    world = engine.world("Alice")
+    vault = loc_id(engine, "Vault 1")
+    monkeypatch.setattr(world_cls, "location_id_to_alias", {vault: "The Safe"}, raising=False)
+    monkeypatch.setattr(world.get_location("Cave 1"), "progress_type", world.get_location("Junk Spot").progress_type)
+    missing = {loc_id(engine, name) for name in ("Free 1", "Free 2", "Cave 1", "Tower 1", "Vault 1")}
+    snap = engine.evaluate("Alice", [], missing, ignored={loc_id(engine, "Free 1")}, hinted={vault})
+    assert names(snap) == {"Free 2", "Tower 1"}
+    assert snap.out_of_logic == (
+        Entry(vault, "Vault 1 (The Safe)", "Vault", LocationGroup.out_of_logic),
+        Entry(loc_id(engine, "Cave 1"), "Cave 1", "Cave", LocationGroup.excluded_out_of_logic),
+    )
+    assert snap.hinted_in_logic == 0
+
+
 def test_partial_chain_unlocks_nothing(engine):
     snap = engine.evaluate("Alice", [received("Left Half")], ALL_LOCATIONS)
     assert not {"Vault 1"} & names(snap)
@@ -449,6 +465,8 @@ def test_location_group_sorts_in_declared_order():
         "hinted_glitched",
         "glitched",
         "unconnected",
+        "out_of_logic",
+        "excluded_out_of_logic",
     ]
     assert [g.value for g in sorted(LocationGroup)] == declared
 

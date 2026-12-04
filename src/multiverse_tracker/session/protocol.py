@@ -136,6 +136,7 @@ class SnapshotMsg(Message):
     counts: dict[str, int]
     go_mode: str
     confidence: Literal["unvalidated", "unavailable"] = "unvalidated"
+    out_of_logic: list[dict] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

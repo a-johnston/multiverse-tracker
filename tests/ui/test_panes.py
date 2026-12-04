@@ -1,11 +1,12 @@
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QContextMenuEvent
+from PySide6.QtGui import QColor, QContextMenuEvent
 from PySide6.QtWidgets import QApplication
 
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.ui.checks_pane import ChecksPane
 from multiverse_tracker.ui.console_pane import ConsolePane
 from multiverse_tracker.ui.hints_pane import HintsPane
+from multiverse_tracker.ui.models import LOGIC_COLOR, MATCH_POSITIONS
 from multiverse_tracker.ui.status_strip import StatusStrip
 
 
@@ -61,7 +62,7 @@ def test_checks_tooltips_show_full_location_and_region(qtbot):
     location = "A long location name that won't fit either"
     msg.entries[0].update(region=region, name=location)
     pane.apply(msg)
-    assert [pane.model.index(0, col).data(Qt.ItemDataRole.ToolTipRole) for col in range(3)] == ["default", region, location]
+    assert [pane.model.index(0, col).data(Qt.ItemDataRole.ToolTipRole) for col in range(3)] == ["In logic", region, location]
 
 
 def test_hints_tooltips_show_full_labels(qtbot):
@@ -132,7 +133,9 @@ def test_hint_columns_fit_on_show_and_right_click_without_losing_proportions(qtb
     QApplication.sendEvent(header.viewport(), event)
     after = [view.columnWidth(i) for i in range(header.count())]
     assert sum(after) == view.viewport().width()
-    assert all(abs(new - old * sum(after) / sum(before)) <= 1 for old, new in zip(before, after, strict=True))
+    assert after[3] == before[3]
+    ratio = (sum(after) - after[3]) / (sum(before) - before[3])
+    assert all(abs(after[i] - before[i] * ratio) <= 1 for i in (0, 1, 2, 4, 5))
 
 
 def test_legacy_header_keeps_order_but_not_stretched_widths(qtbot):
@@ -144,6 +147,7 @@ def test_legacy_header_keeps_order_but_not_stretched_widths(qtbot):
     header.moveSection(5, 1)
     header.setStretchLastSection(True)
     header.resizeSection(5, 700)
+    header.resizeSection(3, 200)
     pane.view.restore_header(bytes(header.saveState().data()))
     pane.resize(950, 400)
     pane.show()
@@ -151,6 +155,7 @@ def test_legacy_header_keeps_order_but_not_stretched_widths(qtbot):
     qtbot.waitUntil(lambda: restored.length() == pane.view.viewport().width())
     assert restored.logicalIndex(1) == 5 and not restored.stretchLastSection()
     assert pane.view.columnWidth(5) < pane.view.viewport().width() / 3
+    assert pane.view.columnWidth(3) < 75
 
 
 def test_descending_only_flips_clicked_column():
@@ -195,6 +200,83 @@ def test_filter_fuzzy_across_columns(qtbot):
     assert [r["item_name"] for r in pane.model.rows] == ["Book", "Key", "Lantern"]
     pane.filter.setText("unspec")  # display text, not the integer priority value
     assert len(pane.model.rows) == 3
+
+
+def test_hint_filter_ranks_by_score_regardless_of_sort_or_column_order(qtbot):
+    pane = HintsPane()
+    qtbot.addWidget(pane)
+    pane.apply(p.Hints([hint("Zed", "Cave Map"), hint("Amy", "Cve Map"), hint("Bob", "Lantern")]))
+    assert [r["finder_name"] for r in pane.model.rows] == ["Amy", "Bob", "Zed"]
+    pane.filter.setText("item:cave")
+    pane.view.horizontalHeader().moveSection(5, 0)
+    pane.model.sort(0)
+    assert [r["finder_name"] for r in pane.model.rows] == ["Zed", "Amy"]
+    assert pane.model.index(0, 5).data(MATCH_POSITIONS) == (0, 1, 2, 3)
+    assert pane.model.index(1, 5).data(MATCH_POSITIONS) == (0, 1, 2)
+    pane.filter.clear()
+    assert [r["finder_name"] for r in pane.model.rows] == ["Amy", "Bob", "Zed"]
+    assert not pane.model.index(0, 5).data(MATCH_POSITIONS)
+
+
+def test_scoped_hint_filter_only_matches_its_field_and_mixes_with_free_text(qtbot):
+    pane = HintsPane()
+    qtbot.addWidget(pane)
+    pane.apply(
+        p.Hints(
+            [
+                hint("Adam Smith", "Lantern"),
+                hint("Adam Smith", "Map"),
+                {**hint("Zoe", "Lantern"), "player_name": "Adam Smith"},
+            ]
+        )
+    )
+    pane.filter.setText('Finder:"adam smith" lant')
+    assert [(r["finder_name"], r["item_name"]) for r in pane.model.rows] == [("Adam Smith", "Lantern")]
+    assert pane.model.index(0, 0).data(MATCH_POSITIONS) == (0, 1, 2, 3, 5, 6, 7, 8, 9)
+    assert not pane.model.index(0, 1).data(MATCH_POSITIONS)
+    assert pane.model.index(0, 5).data(MATCH_POSITIONS) == (0, 1, 2, 3)
+    pane.filter.setText("finder:zoe item:lant recipient:adam")
+    assert [r["finder_name"] for r in pane.model.rows] == ["Zoe"]
+    pane.filter.setText("finder:adam item:zzzzz")
+    assert not pane.model.rows  # every scoped condition must match
+
+
+def test_highlights_repaint_even_if_same_rows_match(qtbot):
+    pane = HintsPane()
+    qtbot.addWidget(pane)
+    pane.show()
+    pane.apply(p.Hints([hint(item="🗝 Cave Key")]))
+    pane.filter.setText("item:cave")
+    index = pane.model.index(0, 5)
+    assert index.data(MATCH_POSITIONS) == (2, 3, 4, 5)
+    with qtbot.waitSignal(pane.model.dataChanged):
+        pane.filter.setText("item:key")
+    assert index.data(MATCH_POSITIONS) == (7, 8, 9)
+    assert not pane.view.viewport().grab().isNull()  # exercise painting, including the non-BMP character
+
+
+def test_hint_logic_indicators_and_hiding_found(qtbot):
+    pane = HintsPane()
+    qtbot.addWidget(pane)
+    rows = [
+        ("In logic", False, "#AF99EF"),
+        ("Glitched", False, "#C080DF"),
+        ("Not in logic", False, None),
+        ("Other world", False, None),
+        ("Unknown", False, None),
+        ("Found", True, "#00FF7F"),
+    ]
+    hints = [{**hint(finder=str(i)), "location": i, "logic": label, "found": found} for i, (label, found, _) in enumerate(rows)]
+    pane.apply(p.Hints(hints))
+    for i, (label, _, color) in enumerate(rows):
+        idx = pane.model.index(i, 3)
+        assert idx.data() == "" and idx.data(Qt.ItemDataRole.ToolTipRole) == label
+        assert idx.data(Qt.ItemDataRole.AccessibleTextRole) == label
+        assert idx.data(LOGIC_COLOR) == (QColor(color) if color else None)
+    pane.hide_found.setChecked(True)
+    assert [r["logic"] for r in pane.model.rows] == [label for label, found, _ in rows if not found]
+    pane.hide_found.setChecked(False)
+    assert len(pane.model.rows) == len(rows)
 
 
 def test_filter_applies_to_rows_that_arrive_later(qtbot):
@@ -278,6 +360,27 @@ def test_checks_group_rank_order(qtbot):
     assert [r["group"] for r in pane.model.rows] == ["default", "hinted", "excluded"]
     pane.filter.setText("Z")
     assert [r["name"] for r in pane.model.rows] == ["Z"]
+
+
+def test_checks_hide_out_of_logic_and_excluded_independently(qtbot):
+    pane = ChecksPane()
+    qtbot.addWidget(pane)
+    groups = ["default", "hinted", "hinted_glitched", "glitched", "unconnected", "out_of_logic", "excluded_out_of_logic"]
+    entries = [{"id": i, "name": str(i), "region": "R", "group": group} for i, group in enumerate(groups)]
+    pane.apply(p.SnapshotMsg(entries[:-2], {}, "no", out_of_logic=entries[-2:]))
+    assert [r["group"] for r in pane.model.rows] == groups[:-2]
+    pane.hide_out_of_logic.setChecked(False)
+    assert [r["group"] for r in pane.model.rows] == groups
+    colors = ["#dddddd", "#AF99EF", "#C080DF", "#6495ED", "#FF7700", None, None]
+    for i, color in enumerate(colors):
+        idx = pane.model.index(i, 0)
+        assert idx.data() == ""
+        assert idx.data(LOGIC_COLOR) == (QColor(color) if color else None)
+    assert pane.model.index(5, 0).data(Qt.ItemDataRole.ToolTipRole) == "Not in logic"
+    pane.hide_excluded.setChecked(True)
+    assert [r["group"] for r in pane.model.rows] == groups[:-1]
+    pane.hide_out_of_logic.setChecked(True)
+    assert [r["group"] for r in pane.model.rows] == groups[:-2]
 
 
 def test_console_plaintext_colors_cap_and_position(qtbot):

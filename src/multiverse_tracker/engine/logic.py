@@ -480,15 +480,15 @@ class LogicEngine:
         aliases = getattr(slot.world, "location_id_to_alias", {})
 
         def entries_from(
-            reached: list[Location],
-            excluded: LocationGroup,
-            hint: LocationGroup,
+            locations: Iterable[Location],
             plain: LocationGroup,
+            excluded: LocationGroup,
+            hint: LocationGroup | None = None,
         ) -> Iterator[Entry]:
-            for location in reached:
+            for location in locations:
                 if location.progress_type == LocationProgressType.EXCLUDED:
                     group = excluded
-                elif location.address in hinted:
+                elif hint is not None and location.address in hinted:
                     group = hint
                 else:
                     group = plain
@@ -504,18 +504,28 @@ class LogicEngine:
         if glitches_state is not None:
             glitched = _reachable_missing(slot, glitches_state, missing, skip=in_logic_ids.union(ignored))
 
+        glitched_ids = frozenset(location.address for location in glitched if location.address is not None)
+        outside = (
+            location
+            for location in slot.multiworld.get_locations(slot.player)
+            if isinstance(location.address, int)
+            and location.address in missing
+            and location.address not in ignored
+            and location.address not in in_logic_ids
+            and location.address not in glitched_ids
+        )
         entries = [
             *entries_from(
                 in_logic,
+                LocationGroup.default,
                 LocationGroup.excluded,
                 LocationGroup.hinted,
-                LocationGroup.default,
             ),
             *entries_from(
                 glitched,
+                LocationGroup.glitched,
                 LocationGroup.excluded_glitched,
                 LocationGroup.hinted_glitched,
-                LocationGroup.glitched,
             ),
             *(
                 Entry(
@@ -538,10 +548,14 @@ class LogicEngine:
         return Snapshot(
             entries=_sorted_entries(slot.world, entries),
             in_logic_ids=in_logic_ids,
-            glitched_ids=frozenset(location.address for location in glitched if location.address is not None),
+            glitched_ids=glitched_ids,
             hinted_in_logic=sum(entry.group is LocationGroup.hinted for entry in entries),
             go_mode=go_mode,
             stuck_count=_stuck_count(slot, base_state, missing, count_excluded),
+            out_of_logic=_sorted_entries(
+                slot.world,
+                list(entries_from(outside, LocationGroup.out_of_logic, LocationGroup.excluded_out_of_logic)),
+            ),
         )
 
     def progression_pool(self, slot_name: str) -> list[tuple[int, str]]:
@@ -774,7 +788,7 @@ def _sorted_entries(world: World, entries: list[Entry]) -> tuple[Entry, ...]:
     custom = getattr(world, "custom_ut_sort", None)
 
     def in_group_sorted(group_entries: list[Entry]) -> list[Entry]:
-        if callable(custom):
+        if group_entries and callable(custom):
             try:
                 return sorted(group_entries, key=lambda entry: custom(entry.region, entry.name))
             except Exception:

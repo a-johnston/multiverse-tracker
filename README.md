@@ -39,6 +39,14 @@ Logic is hidden if either race mode or disable_ut is set.
 
 For full options or an **Error** explanation, right-click the row and choose **Copy slot details**. Hover over a cell in Checks, Hints, or Players for its full value. In Players, **Checked** adds the completion percentage and **Last check** adds the local timestamp. The Console reports whether setup or live evaluation failed; `/debug_info` lists the selected YAML, world version, and checksums. The AP version in the footer is the local runtime; hover over it for the connected server and seed generator versions when reported. **Unvalidated** means the tracker reconstructed the logic locally, not that evaluation failed.
 
+### Checks and Hints
+
+The compact **Logic** column uses color instead of text. Hover for the exact state, including when no logic data is available. Checks uses lavender for hinted, cornflower blue for glitched, and orchid for hinted + glitched. Hints uses green for found. Out-of-logic locations have no dot.
+
+- **Checks:** Uncheck **Hide out of logic** to see all unchecked, non-ignored locations. **Hide excluded** still applies independently.
+- **Hints:** Check **Hide found** to keep only outstanding hints. While a search is active, Hints sorts by match quality; clearing the filter restores the column sort.
+- Both filters underline the characters that matched. Use `finder:slot` or `item:"Cave Key"` to search a specific Hints field. Combine scopes with each other or with free text, as in `finder:adam lant`. Checks supports `region:`, `location:`, and `logic:`.
+
 Drag column dividers to resize manually. Right-click a Checks, Hints, or Players column header to fit the visible columns to the pane while keeping their relative widths where possible.
 
 ## Development

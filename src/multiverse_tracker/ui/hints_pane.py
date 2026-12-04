@@ -1,10 +1,10 @@
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 from PySide6.QtCore import QAbstractItemModel, Qt, Signal
-from PySide6.QtWidgets import QComboBox, QLineEdit, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QStyleOptionViewItem, QVBoxLayout, QWidget
 
 from multiverse_tracker.session.protocol import Hints
-from multiverse_tracker.ui.models import ModelIndex, Row, RowsModel, TrackerTable, refresh
+from multiverse_tracker.ui.models import LogicModel, ModelIndex, Row, TrackerCellDelegate, TrackerTable, refresh
 
 PRIORITIES = {
     0: "Unspecified",
@@ -15,8 +15,23 @@ PRIORITIES = {
 }
 
 
-class HintModel(RowsModel):
+class HintModel(LogicModel):
     priority_changed = Signal(int, int, int)
+    logic_column = 3
+    filter_columns: ClassVar[dict[str, int]] = {
+        "finder": 0,
+        "recipient": 1,
+        "player": 1,
+        "priority": 2,
+        "logic": 3,
+        "location": 4,
+        "item": 5,
+    }
+    rank_filter_matches = True
+
+    def logic_state(self, row: Row) -> tuple[str, str | None]:
+        label = "Found" if row.get("found") else row.get("logic", "Unknown")
+        return label, {"In logic": "hinted", "Glitched": "hinted_glitched", "Found": "green"}.get(label)
 
     def flags(self, index: ModelIndex) -> Qt.ItemFlag:
         result = super().flags(index)
@@ -44,7 +59,7 @@ class HintModel(RowsModel):
         return True  # wait for server confirmation before changing the display
 
 
-class PriorityDelegate(QStyledItemDelegate):
+class PriorityDelegate(TrackerCellDelegate):
     def createEditor(self, parent: QWidget, option: QStyleOptionViewItem, index: ModelIndex) -> QComboBox:
         editor = QComboBox(parent)
         for code, label in PRIORITIES.items():
@@ -65,6 +80,7 @@ class HintsPane(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self._rows: list[Row] = []
         self.model = HintModel(
             [
                 ("finder_name", "Finder"),
@@ -78,22 +94,34 @@ class HintsPane(QWidget):
         self.model.priority_changed.connect(self.status_changed)
         self.view = TrackerTable(
             self.model,
-            ("Player name", "Player name", "Unspecified", "Not in logic", "A longer location name", "A longer item name"),
+            ("Player name", "Player name", "Unspecified", "", "A longer location name", "A longer item name"),
         )
         self.view.setSortingEnabled(True)
         self.view.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         self.view.setItemDelegateForColumn(2, PriorityDelegate(self.view))
         self.filter = QLineEdit()
-        self.filter.setPlaceholderText("Filter")
-        self.filter.textChanged.connect(self.model.set_filter)
+        self.filter.setPlaceholderText("Filter hints (e.g. finder:slot)")
+        self.filter.setToolTip(
+            "Search by relevance or use finder:, recipient:, priority:, logic:, location:, and item:. Quote multiword values."
+        )
+        self.filter.textChanged.connect(self._set_filter)
+        self.hide_found = QCheckBox("Hide found")
+        self.hide_found.toggled.connect(self._refresh)
+        controls = QHBoxLayout()
+        controls.addWidget(self.filter)
+        controls.addWidget(self.hide_found)
         layout = QVBoxLayout(self)
-        layout.addWidget(self.filter)
+        layout.addLayout(controls)
         layout.addWidget(self.view)
 
+    def _set_filter(self, text: str) -> None:
+        self.model.set_filter(text)
+        self.view.horizontalHeader().setSortIndicatorShown(not text.strip())
+
     def apply(self, msg: Hints) -> None:
-        refresh(
-            self.view,
-            self.model,
-            msg.rows,
-            lambda row: (row["finding_player"], row["location"]),
-        )
+        self._rows = msg.rows
+        self._refresh()
+
+    def _refresh(self) -> None:
+        rows = (row for row in self._rows if not (self.hide_found.isChecked() and row["found"]))
+        refresh(self.view, self.model, rows, lambda row: (row["finding_player"], row["location"]))

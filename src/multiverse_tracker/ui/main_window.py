@@ -111,7 +111,10 @@ class MainWindow(QMainWindow):
                 pane.view.restore_header(base64.b64decode(raw.get(name + "_header", "")))
                 pane.model.set_tiebreak([header.logicalIndex(i) for i in range(header.count())])
                 pane.view.sortByColumn(header.sortIndicatorSection(), header.sortIndicatorOrder())
+            self.hints.view.horizontalHeader().setSortIndicatorShown(True)  # the filter text itself isn't saved
             self.checks.hide_excluded.setChecked(bool(raw.get("hide_excluded", False)))
+            self.checks.hide_out_of_logic.setChecked(bool(raw.get("hide_out_of_logic", True)))
+            self.hints.hide_found.setChecked(bool(raw.get("hide_found", False)))
         except (ValueError, TypeError, AttributeError):
             pass
 
@@ -213,6 +216,8 @@ class MainWindow(QMainWindow):
                 "checks_header": bytes(self.checks.view.horizontalHeader().saveState().toBase64().data()).decode(),
                 "hints_header": bytes(self.hints.view.horizontalHeader().saveState().toBase64().data()).decode(),
                 "hide_excluded": self.checks.hide_excluded.isChecked(),
+                "hide_out_of_logic": self.checks.hide_out_of_logic.isChecked(),
+                "hide_found": self.hints.hide_found.isChecked(),
             },
         )
         self.host.stop()

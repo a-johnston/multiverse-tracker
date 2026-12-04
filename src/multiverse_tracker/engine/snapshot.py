@@ -12,6 +12,8 @@ class LocationGroup(StrEnum):
     hinted_glitched = "hinted_glitched"
     glitched = "glitched"
     unconnected = "unconnected"
+    out_of_logic = "out_of_logic"
+    excluded_out_of_logic = "excluded_out_of_logic"
 
     @property
     def rank(self) -> int:
@@ -58,6 +60,7 @@ class Snapshot:
     hinted_in_logic: int
     go_mode: GoMode
     stuck_count: int
+    out_of_logic: tuple[Entry, ...] = ()  # Unchecked locations outside both normal and glitched logic.
 
 
 @dataclass(frozen=True, slots=True)

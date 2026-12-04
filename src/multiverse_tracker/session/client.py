@@ -545,6 +545,7 @@ class SessionClient(CommonContext):
                 [asdict(entry) for entry in snap.entries],
                 counts,
                 snap.go_mode.value,
+                out_of_logic=[asdict(entry) for entry in snap.out_of_logic],
             )
         )
         if first:

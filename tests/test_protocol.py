@@ -20,6 +20,7 @@ MESSAGES = [
         [{"id": 1, "name": "Hi", "region": "R", "group": "default"}],
         {"in_logic": 1},
         "no",
+        out_of_logic=[{"id": 2, "name": "Far Away", "region": "R", "group": "out_of_logic"}],
     ),
     p.Hints([{"location": 123}]),
     p.Printed([{"text": "<b>x</b>", "color": "plum"}], "chat"),
