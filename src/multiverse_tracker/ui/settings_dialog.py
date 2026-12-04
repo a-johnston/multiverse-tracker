@@ -58,7 +58,7 @@ class SettingsDialog(QDialog):
         search_form = QFormLayout(search_group)
         self.fuzzy_search = QCheckBox("Enable fuzzy search")
         self.fuzzy_search.setToolTip(
-            "Applies to Checks, Hints, and Console suggestions. Off requires every term to match literally."
+            "Applies to Checks, Hints, Slot data, and Console suggestions. Off requires every term to match literally."
         )
         self.fuzzy_min_score = QSpinBox()
         self.fuzzy_min_score.setRange(MIN_SCORE_PERCENT, MAX_SCORE_PERCENT)

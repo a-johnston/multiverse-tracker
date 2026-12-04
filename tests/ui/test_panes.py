@@ -1,6 +1,6 @@
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QContextMenuEvent, QWheelEvent
-from PySide6.QtWidgets import QApplication, QComboBox
+from PySide6.QtWidgets import QApplication, QComboBox, QMenu
 
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.ui.checks_pane import ChecksPane, short_location_name
@@ -104,6 +104,31 @@ def test_hints_tooltips_show_full_labels(qtbot):
     pane.apply(p.Hints([{**hint(item=item, status=10), "location_name": location}]))
     tips = [pane.model.index(0, col).data(Qt.ItemDataRole.ToolTipRole) for col in range(6)]
     assert tips == ["Bob", "Alice", "No priority", "In logic", location, item]
+
+
+def test_hint_context_menu_copies_the_clicked_row_as_a_sentence(qtbot):
+    pane = HintsPane()
+    qtbot.addWidget(pane)
+    pane.show()
+    item = "A lantern with a long name"
+    location = "A tower with an even longer name"
+    pane.apply(
+        p.Hints([hint(), {**hint("Zoe", item), "player_name": "Adam", "location_name": location, "can_edit_priority": True}])
+    )
+    pane.view.selectRow(0)
+    pane.view.setColumnWidth(5, 50)
+    combo = pane.view.indexWidget(pane.model.index(1, 2))
+    assert isinstance(combo, QComboBox)
+    point = combo.rect().center()
+    event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, point, combo.mapToGlobal(point))
+    QApplication.sendEvent(combo, event)
+    menu = pane.view.findChild(QMenu)
+    assert menu is not None and menu.isVisible()
+    (action,) = menu.actions()
+    assert action.text() == "Copy row"
+    action.trigger()
+    menu.hide()
+    assert QApplication.clipboard().text() == f"Adam's {item} is at Zoe's {location}"
 
 
 def test_hint_priority_dropdown_is_visible_only_for_editable_unfound_hints(qtbot):

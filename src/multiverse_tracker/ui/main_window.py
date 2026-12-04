@@ -46,8 +46,8 @@ class MainWindow(QMainWindow):
         self.docks: dict[str, QDockWidget] = {}
         self.view_menu = self.menuBar().addMenu("View")
         self.checks, self.hints, self.console = ChecksPane(), HintsPane(), ConsolePane()
-        self._update_search_options()
         self.players = PlayersPane()
+        self._update_search_options()
         self.strip = StatusStrip()
         self.statusBar().addPermanentWidget(self.strip)
         self.ap_version = QLabel()
@@ -210,6 +210,7 @@ class MainWindow(QMainWindow):
         self.checks.model.set_search_options(options)
         self.hints.model.set_search_options(options)
         self.console.line.set_search_options(options)
+        self.players.set_search_options(options)
 
     def configure(self, *, restart: bool | None = None) -> bool:
         dialog = SettingsDialog(self, self.settings.archipelago_dir, self.settings.players_dir, self.settings.search_options)

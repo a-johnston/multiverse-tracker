@@ -3,20 +3,33 @@
 import json
 from collections.abc import Callable
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QPoint, QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QDialogButtonBox,
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from multiverse_tracker.fuzzy import DEFAULT_SEARCH, SearchOptions, match
 from multiverse_tracker.session import protocol as p
+from multiverse_tracker.ui.models import MATCH_POSITIONS, TrackerCellDelegate
+
+
+class _FieldNameItem(QTableWidgetItem):
+    rank = 0
+
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        if isinstance(other, _FieldNameItem):
+            return self.rank < other.rank
+        return super().__lt__(other)
 
 
 class SlotDataDialog(QDialog):
@@ -29,6 +42,7 @@ class SlotDataDialog(QDialog):
         self.resize(780, 520)
         self._slot, self._next_request = slot, next_request
         self._request = 0
+        self._search_options = DEFAULT_SEARCH
         layout = QVBoxLayout(self)
         help_text = QLabel(
             'Edit only the Override column. Enter JSON (for example 0, false, or "text"); '
@@ -42,6 +56,7 @@ class SlotDataDialog(QDialog):
         layout.addWidget(self.filter)
         self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels(["Field", "Server value", "Override"])
+        self.table.setItemDelegate(TrackerCellDelegate(self.table))
         self.table.verticalHeader().hide()
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
@@ -49,6 +64,8 @@ class SlotDataDialog(QDialog):
         self.table.setColumnWidth(0, 240)
         self.table.setColumnWidth(1, 245)
         self.table.cellChanged.connect(self._edit_changed)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._context_menu)
         layout.addWidget(self.table)
         self.preview_status = QLabel()
         self.preview_status.setTextFormat(Qt.TextFormat.PlainText)
@@ -86,7 +103,7 @@ class SlotDataDialog(QDialog):
                 self.table.setRowCount(len(message.values))
                 for row, (key, value) in enumerate(sorted(message.values.items())):
                     for column, text in enumerate((key, json.dumps(value, ensure_ascii=False), "")):
-                        cell = QTableWidgetItem(text)
+                        cell = _FieldNameItem(text) if column == 0 else QTableWidgetItem(text)
                         if column != 2:
                             cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
                         cell.setToolTip(text)
@@ -111,9 +128,37 @@ class SlotDataDialog(QDialog):
         assert cell is not None  # Every row is populated in apply().
         return cell
 
+    def set_search_options(self, options: SearchOptions) -> None:
+        if options != self._search_options:
+            self._search_options = options
+            self._filter_fields(self.filter.text())
+
     def _filter_fields(self, text: str) -> None:
-        for row in range(self.table.rowCount()):
-            self.table.setRowHidden(row, text.casefold() not in self._cell(row, 0).text().casefold())
+        count = self.table.rowCount()
+        fields = [self._cell(row, 0).text() for row in range(count)]
+        hits = match(text, fields, count, options=self._search_options)
+        ranked = {hit.text: (rank, hit.positions) for rank, hit in enumerate(hits)}
+        with QSignalBlocker(self.table):
+            for row in range(count):
+                cell = self._cell(row, 0)
+                assert isinstance(cell, _FieldNameItem)
+                cell.rank, positions = ranked.get(cell.text(), (count, ()))
+                cell.setData(MATCH_POSITIONS, positions)
+            # Move whole rows, so edited overrides stay attached to their fields.
+            self.table.sortItems(0, Qt.SortOrder.AscendingOrder)
+            for row in range(count):
+                self.table.setRowHidden(row, self._cell(row, 0).text() not in ranked)
+        self.table.scrollToTop()
+
+    def _context_menu(self, point: QPoint) -> None:
+        index = self.table.indexAt(point)
+        if not index.isValid():
+            return
+        value = self._cell(index.row(), 1).text()
+        menu = QMenu(self.table)
+        menu.addAction("Copy server value", lambda: QApplication.clipboard().setText(value))
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(self.table.viewport().mapToGlobal(point))
 
     def _edit_changed(self, row: int, column: int) -> None:
         if column == 2:

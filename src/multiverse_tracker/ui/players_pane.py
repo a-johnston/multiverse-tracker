@@ -6,6 +6,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QPushButton, QVBoxLayout, QWidget
 
+from multiverse_tracker.fuzzy import DEFAULT_SEARCH, SearchOptions
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.ui.models import PALETTE, ModelIndex, Row, RowsModel, TrackerTable
 from multiverse_tracker.ui.slot_data_dialog import SlotDataDialog
@@ -91,6 +92,7 @@ class PlayersPane(QWidget):
         self.admin = False
         self.yaml_names: list[str] = []
         self._slot_data_dialog: SlotDataDialog | None = None
+        self._search_options = DEFAULT_SEARCH
         self._slot_data_requests = count(1)
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
@@ -185,9 +187,15 @@ class PlayersPane(QWidget):
                 self.view.resizeColumnToContents(self._hint_column)
             self.view.fit_columns()
 
+    def set_search_options(self, options: SearchOptions) -> None:
+        self._search_options = options
+        if self._slot_data_dialog is not None:
+            self._slot_data_dialog.set_search_options(options)
+
     def _open_slot_data(self, row: Row) -> None:
         self.close_slot_data()
         dialog = SlotDataDialog(self, row["slot"], row["name"], lambda: next(self._slot_data_requests))
+        dialog.set_search_options(self._search_options)
         self._slot_data_dialog = dialog
         dialog.command.connect(self.slot_data_command)
         dialog.finished.connect(lambda _: setattr(self, "_slot_data_dialog", None))

@@ -1,13 +1,16 @@
+import json
 import time
 from datetime import UTC, datetime
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QContextMenuEvent
 from PySide6.QtWidgets import QApplication, QMenu, QPushButton
 from test_shell import Host
 
+from multiverse_tracker.fuzzy import SearchOptions
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.ui.main_window import MainWindow
+from multiverse_tracker.ui.models import MATCH_POSITIONS
 from multiverse_tracker.ui.players_pane import PlayersPane
 from multiverse_tracker.ui.slot_data_dialog import SlotDataDialog
 
@@ -206,6 +209,65 @@ def test_slot_data_dialog_preview_reset_and_disconnect(qtbot, tmp_path):
     assert not override.text() and not dialog.preview_status.text() and server_value.text() == "1"
     host.message.emit(p.Status("disconnected", "Disconnected"))
     assert not dialog.isVisible()
+
+
+def test_slot_data_fuzzy_field_search_ranks_matches_without_losing_edits(qtbot):
+    pane = PlayersPane()
+    qtbot.addWidget(pane)
+    with qtbot.waitSignal(pane.slot_data_command) as loaded:
+        menu = pane.assignment_menu(row())
+        next(action for action in menu.actions() if action.text() == "Slot data…").trigger()
+    (dialog,) = pane.findChildren(SlotDataDialog)
+    (request,) = loaded.args
+    values = {"no_logic": 1, "a_big_goron": 0, "big_goron": 0, "bg_goron": 0}
+    pane.apply_slot_data(p.SlotData(request.request, values))
+
+    def visible_names():
+        return [dialog._cell(i, 0).text() for i in range(dialog.table.rowCount()) if not dialog.table.isRowHidden(i)]
+
+    assert visible_names() == sorted(values)
+    dialog._cell(3, 2).setText("0")  # Edit no_logic before it becomes hidden.
+    dialog.filter.setText("big goron")
+    assert visible_names() == ["big_goron", "a_big_goron", "bg_goron"]
+    assert tuple(dialog._cell(0, 0).data(MATCH_POSITIONS)) == (0, 1, 2, 4, 5, 6, 7, 8)
+    dialog._cell(0, 2).setText("true")
+    pane.set_search_options(SearchOptions(fuzzy=False))
+    assert visible_names() == ["big_goron", "a_big_goron"]
+    dialog.filter.clear()
+    assert visible_names() == sorted(values)
+    assert dialog._cell(2, 2).text() == "true"
+    dialog.filter.setText("big goron")
+    with qtbot.waitSignal(pane.slot_data_command) as preview:
+        dialog.preview.click()
+    assert preview.args[0].overrides == {"big_goron": True, "no_logic": 0}
+
+
+def test_slot_data_context_menu_copies_original_json(qtbot):
+    pane = PlayersPane()
+    qtbot.addWidget(pane)
+    dialog = SlotDataDialog(pane, 2, "Bob", lambda: 1)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.load()
+    tricks = ['A long trick name with "quotes"', "Another trick in Déku Tree"] * 10
+    dialog.apply(p.SlotData(1, {"no_logic": 1, "tricks_in_logic": tricks}))
+    dialog.filter.setText("tricks in logic")
+    override = dialog.table.item(0, 2)
+    assert override is not None
+    override.setText("[]")
+    dialog.table.setColumnWidth(1, 55)
+    point = dialog.table.visualRect(dialog.table.model().index(0, 0)).center()
+    viewport = dialog.table.viewport()
+    event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, point, viewport.mapToGlobal(point))
+    QApplication.sendEvent(viewport, event)
+    menu = dialog.table.findChild(QMenu)
+    assert menu is not None and menu.isVisible()
+    (action,) = menu.actions()
+    assert action.text() == "Copy server value"
+    action.trigger()
+    menu.hide()
+    assert QApplication.clipboard().text() == json.dumps(tricks, ensure_ascii=False)
+    assert override.text() == "[]"
 
 
 def test_status_line(qtbot):

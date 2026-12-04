@@ -1,13 +1,15 @@
 from typing import Any, ClassVar, cast
 
-from PySide6.QtCore import QAbstractItemModel, Qt, Signal
+from PySide6.QtCore import QAbstractItemModel, QPoint, Qt, Signal
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLineEdit,
+    QMenu,
     QStyleOptionViewItem,
     QVBoxLayout,
     QWidget,
@@ -84,6 +86,7 @@ class PriorityComboBox(QComboBox):
 class PriorityDelegate(TrackerCellDelegate):
     def createEditor(self, parent: QWidget, option: QStyleOptionViewItem, index: ModelIndex) -> QComboBox:
         editor = PriorityComboBox(parent)
+        editor.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)  # Use the row menu over the dropdown too.
         editor.setPlaceholderText("Unknown")
         for code, label in PRIORITIES.items():
             if code != 40:
@@ -126,6 +129,8 @@ class HintsPane(QWidget):
         self.view.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         self.view.setItemDelegateForColumn(2, PriorityDelegate(self.view))
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)  # only the visible priority controls edit
+        self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.view.customContextMenuRequested.connect(self._context_menu)
         self.model.modelReset.connect(self._show_priority_editors)
         self.filter = QLineEdit()
         self.filter.setPlaceholderText("Filter hints (e.g. from:slot)")
@@ -141,6 +146,18 @@ class HintsPane(QWidget):
         layout = QVBoxLayout(self)
         layout.addLayout(controls)
         layout.addWidget(self.view)
+
+    def _context_menu(self, point: QPoint) -> None:
+        index = self.view.indexAt(point)
+        if not index.isValid():
+            return
+        row = self.model.rows[index.row()]
+        text = f"{row['player_name']}'s {row['item_name']} is at {row['finder_name']}'s {row['location_name']}"
+        self.view.selectRow(index.row())
+        menu = QMenu(self.view)
+        menu.addAction("Copy row", lambda: QApplication.clipboard().setText(text))
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(self.view.viewport().mapToGlobal(point))
 
     def _set_filter(self, text: str) -> None:
         self.model.set_filter(text)
