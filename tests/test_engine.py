@@ -69,6 +69,7 @@ def test_out_of_logic_contains_only_unchecked_nonignored_unreachable_locations(e
         Entry(loc_id(engine, "Cave 1"), "Cave 1", "Cave", LocationGroup.excluded_out_of_logic),
     )
     assert snap.hinted_in_logic == 0
+    assert (snap.in_logic_count, snap.glitched_count, snap.excluded_count, snap.ignored_count) == (1, 1, 1, 1)
 
 
 def test_partial_chain_unlocks_nothing(engine):
@@ -100,6 +101,14 @@ def test_stuck_count_ignores_ignored_and_manual(engine):
     assert snap.stuck_count == 2
     assert "Free 1" not in names(snap) and "Cave 1" in names(snap)
     assert loc_id(engine, "Free 1") not in snap.in_logic_ids
+
+
+def test_skipped_counts_cover_remaining_exclusions_and_ignores_without_overlap(engine):
+    free, junk = (loc_id(engine, n) for n in ("Free 1", "Junk Spot"))
+    snap = engine.evaluate("Alice", [], ALL_LOCATIONS, ignored={free})
+    assert (snap.in_logic_count, snap.glitched_count, snap.excluded_count, snap.ignored_count) == (1, 0, 1, 1)
+    snap = engine.evaluate("Alice", [], ALL_LOCATIONS - {free}, ignored={free, junk})
+    assert (snap.in_logic_count, snap.excluded_count, snap.ignored_count) == (1, 0, 1)
 
 
 def test_count_excluded_option(engine):

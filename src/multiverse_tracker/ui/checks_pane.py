@@ -1,3 +1,5 @@
+import re
+from functools import lru_cache
 from typing import Any, ClassVar, cast
 
 from PySide6.QtCore import QPoint, Qt, Signal
@@ -12,7 +14,7 @@ from PySide6.QtWidgets import (
 
 from multiverse_tracker.engine.snapshot import LocationGroup
 from multiverse_tracker.session.protocol import SnapshotMsg
-from multiverse_tracker.ui.models import LogicModel, Row, TrackerTable, refresh
+from multiverse_tracker.ui.models import MATCH_POSITIONS, LogicModel, ModelIndex, Row, TrackerTable, refresh
 
 CHECK_LOGIC = {
     LocationGroup.default: ("In logic", "default"),
@@ -27,12 +29,45 @@ CHECK_LOGIC = {
 }
 
 
+_NAME_WORD = re.compile(r"[^\s/:–—-]+")
+
+
+@lru_cache(maxsize=8192)
+def short_location_name(region: str, name: str) -> str:
+    """Drop the leading words already shown in Region, but never leave an empty name."""
+    prefix_end = 0
+    for region_word, name_word in zip(_NAME_WORD.finditer(region), _NAME_WORD.finditer(name)):
+        if region_word[0].casefold() != name_word[0].casefold():
+            break
+        prefix_end = name_word.end()
+    return (name[prefix_end:].lstrip(" \t/:–—-") or name) if prefix_end else name
+
+
 class ChecksModel(LogicModel):
     logic_column = 0
     filter_columns: ClassVar[dict[str, int]] = {"logic": 0, "group": 0, "region": 1, "location": 2}
 
     def logic_state(self, row: Row) -> tuple[str, str | None]:
         return CHECK_LOGIC[LocationGroup(row["group"])]
+
+    def display_value(self, row: Row, column: int) -> Any:
+        if column == 2:
+            return short_location_name(row["region"], row["name"])
+        return super().display_value(row, column)
+
+    def filter_value(self, row: Row, column: int) -> Any:
+        return row["name"] if column == 2 else super().filter_value(row, column)
+
+    def data(self, index: ModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
+        value = super().data(index, role)
+        if index.isValid() and index.column() == 2:
+            row = self.rows[index.row()]
+            if role == Qt.ItemDataRole.ToolTipRole:
+                return row["name"]
+            if role == MATCH_POSITIONS and value:
+                hidden = len(row["name"]) - len(short_location_name(row["region"], row["name"]))
+                return tuple(p - hidden for p in value if p >= hidden)
+        return value
 
     def sort_value(self, row: Row, column: int) -> Any:
         if column == 0:
@@ -61,10 +96,9 @@ class ChecksPane(QWidget):
         self.hide_out_of_logic.setChecked(True)
         self.hide_out_of_logic.setToolTip("Uncheck to show all unchecked, non-ignored locations.")
         self.hide_excluded = QCheckBox("Hide excluded")
-        controls.addWidget(self.filter)
+        controls.addWidget(self.filter, 1)
         controls.addWidget(self.hide_out_of_logic)
         controls.addWidget(self.hide_excluded)
-        controls.addStretch()
         layout.addLayout(controls)
         layout.addWidget(self.view)
         self.hide_excluded.toggled.connect(self._refresh)

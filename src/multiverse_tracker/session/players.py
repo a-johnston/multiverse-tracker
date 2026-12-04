@@ -164,10 +164,12 @@ class PlayersMonitor:
         own = slot == self.client.slot
         checked = len(self.client.checked_locations) if own else len(progress.checked) if progress is not None else None
         total = len(self.client.server_locations) if own else (self.totals or {}).get(slot)
-        in_logic = glitched = None
+        in_logic = glitched = excluded = ignored = None
         if snap is not None:
-            in_logic = sum(entry.group in {"default", "hinted"} for entry in snap.entries)
-            glitched = sum(entry.group in {"glitched", "hinted_glitched"} for entry in snap.entries)
+            in_logic = snap.in_logic_count
+            glitched = snap.glitched_count
+            excluded = snap.excluded_count
+            ignored = snap.ignored_count
             goal = self.client.stored_data.get(f"_read_client_status_{self.client.team}_{slot}") == 30
             state = "Goal" if goal else "BK" if (snap.stuck_count if own else in_logic) == 0 else "Going"
             if total is None:
@@ -180,6 +182,8 @@ class PlayersMonitor:
             "options": meta.get("options", "") if snap is not None else options,
             "in_logic": in_logic,
             "glitched": glitched,
+            "excluded": excluded,
+            "ignored": ignored,
             "checked": checked,
             "total": total,
             "last_check": progress.last_check.timestamp() if progress and progress.last_check else None,

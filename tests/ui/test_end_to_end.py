@@ -37,7 +37,8 @@ def test_tracker_players_share_one_clean_console(qtbot, ap_home, ap_folder, webh
         window.console_input("!admin login testpass")
         qtbot.waitUntil(lambda: window.players.admin, timeout=15000)
         window.docks["Players"].raise_()
-        qtbot.waitUntil(lambda: window.players.view.indexWidget(window.players.model.index(0, 7)).isVisible())
+        hint_column = window.players.model.columnCount() - 1
+        qtbot.waitUntil(lambda: window.players.view.indexWidget(window.players.model.index(0, hint_column)).isVisible())
         window.console_input("!admin /players")
         text = window.console.view.toPlainText
         qtbot.waitUntil(lambda: "players of 2 connected" in text().rsplit("!admin /players", 1)[-1], timeout=15000)

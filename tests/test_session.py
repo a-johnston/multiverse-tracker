@@ -27,6 +27,7 @@ async def test_connect_gets_snapshot_and_names(session, local_server, ap_version
     assert entries["Free 1"] == entries["Free 2"] == "default"
     assert "Cave 1" not in entries and any(e["name"] == "Cave 1" and e["group"] == "out_of_logic" for e in snap.out_of_logic)
     assert len(entries) + len(snap.out_of_logic) == snap.counts["total"] == 11 and snap.counts["stuck"] == 2
+    assert (snap.counts["in_logic"], snap.counts["excluded"], snap.counts["ignored"]) == (2, 1, 0)
     # Names may precede the first snapshot; protocol consumers must tolerate either order.
     names = next((m for m in session.history if isinstance(m, p.Names)), None)
     names = names or await session.expect(p.Names)
@@ -184,7 +185,7 @@ async def test_embedded_admin_password_and_hint_priority(session, local_server):
     await session.send(p.Input("!admin /hint Alice 7770000"))
     hint_msg = await session.expect(p.Hints, predicate=lambda m: bool(m.rows))
     hint = next(row for row in hint_msg.rows if row["item"] == 7770000)
-    assert hint["item_name"] == "Cave Key" and hint["location_name"]
+    assert hint["item_name"] == "Cave Key" and hint["location_name"] and hint["can_edit_priority"]
     await session.send(p.SetHintStatus(hint["finding_player"], hint["location"], 30))
     await session.expect(p.Hints, predicate=lambda m: any(row["status"] == 30 for row in m.rows))
     assert "testpass" not in str(session.history) + b"".join(session.errors).decode(errors="replace")
@@ -244,7 +245,7 @@ async def test_room_url_players_and_manual_admin_hint(session, webhost_server):
     assert connected.address == webhost_server
     players = await session.expect(p.Players, predicate=lambda m: len(m.rows) == 2 and all(r["can_hint"] for r in m.rows))
     assert {r["name"] for r in players.rows} == {"Alice", "Bob"}
-    assert all(r["in_logic"] == 2 and r["total"] == 11 for r in players.rows)
+    assert all((r["in_logic"], r["excluded"], r["ignored"], r["total"]) == (2, 1, 0, 11) for r in players.rows)
     await session.send(p.Input("!admin login testpass"))
     await session.expect(p.AdminState, predicate=lambda m: m.admin)
     await session.send(p.HintNextBest("Alice"))

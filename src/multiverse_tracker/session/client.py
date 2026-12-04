@@ -535,8 +535,10 @@ class SessionClient(CommonContext):
         self._snapshot = snap
         self.evaluation_error = None
         counts.update(
-            in_logic=len(snap.in_logic_ids),
-            glitched=len(snap.glitched_ids),
+            in_logic=snap.in_logic_count,
+            glitched=snap.glitched_count,
+            excluded=snap.excluded_count,
+            ignored=snap.ignored_count,
             hinted=snap.hinted_in_logic,
             stuck=snap.stuck_count,
         )
@@ -565,6 +567,25 @@ class SessionClient(CommonContext):
         if msg != self._last_names:
             self._last_names = msg
             self.emit(msg)
+
+    def _can_edit_hint(self, hint: dict) -> bool:
+        if self.slot is None or hint["found"]:
+            return False
+        recipient = hint["receiving_player"]
+        slot = self.slot_info.get(recipient)
+        return recipient == self.slot or (slot is not None and self.slot in slot.group_members)
+
+    def _set_hint_status(self, message: p.SetHintStatus) -> None:
+        try:
+            status = HintStatus(message.status)
+        except ValueError:
+            return
+        if self.slot is None or status == HintStatus.HINT_FOUND:
+            return
+        hints = self.stored_data.get(self.hint_key) or []
+        hint = next((h for h in hints if h["location"] == message.location and h["finding_player"] == message.player), None)
+        if hint is not None and self._can_edit_hint(hint):
+            self.update_hint(message.location, message.player, status)
 
     def _send_hints(self) -> None:
         if self.slot is None:
@@ -598,6 +619,7 @@ class SessionClient(CommonContext):
                     "player_name": self.player_names.get(receiver, str(receiver)),
                     "finder_name": self.player_names.get(finder, str(finder)),
                     "logic": state,
+                    "can_edit_priority": self._can_edit_hint(hint),
                 }
             )
         self.emit(p.Hints(rows))
@@ -625,7 +647,7 @@ class SessionClient(CommonContext):
         elif isinstance(message, p.SetPlayersEnabled):
             self.set_players_enabled(message.enabled)
         elif isinstance(message, p.SetHintStatus):
-            self.update_hint(message.location, message.player, HintStatus(message.status))
+            self._set_hint_status(message)
         elif isinstance(message, p.Ignore):
             if message.location_id in self.server_locations:
                 self.ignored.add(message.location_id)

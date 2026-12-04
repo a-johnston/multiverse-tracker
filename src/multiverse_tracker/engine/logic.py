@@ -556,6 +556,7 @@ class LogicEngine:
                 slot.world,
                 list(entries_from(outside, LocationGroup.out_of_logic, LocationGroup.excluded_out_of_logic)),
             ),
+            ignored_count=sum(location in missing for location in ignored),
         )
 
     def progression_pool(self, slot_name: str) -> list[tuple[int, str]]:

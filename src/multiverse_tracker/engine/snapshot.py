@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
+from itertools import chain
 
 
 class LocationGroup(StrEnum):
@@ -61,6 +62,19 @@ class Snapshot:
     go_mode: GoMode
     stuck_count: int
     out_of_logic: tuple[Entry, ...] = ()  # Unchecked locations outside both normal and glitched logic.
+    ignored_count: int = 0  # Only unchecked locations, including any already excluded by the world.
+
+    @property
+    def in_logic_count(self) -> int:
+        return sum(entry.group in {LocationGroup.default, LocationGroup.hinted} for entry in self.entries)
+
+    @property
+    def glitched_count(self) -> int:
+        return sum(entry.group in {LocationGroup.glitched, LocationGroup.hinted_glitched} for entry in self.entries)
+
+    @property
+    def excluded_count(self) -> int:
+        return sum(entry.group.startswith("excluded") for entry in chain(self.entries, self.out_of_logic))
 
 
 @dataclass(frozen=True, slots=True)

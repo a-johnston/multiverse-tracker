@@ -1,9 +1,9 @@
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QContextMenuEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QContextMenuEvent, QWheelEvent
+from PySide6.QtWidgets import QApplication, QComboBox
 
 from multiverse_tracker.session import protocol as p
-from multiverse_tracker.ui.checks_pane import ChecksPane
+from multiverse_tracker.ui.checks_pane import ChecksPane, short_location_name
 from multiverse_tracker.ui.console_pane import ConsolePane
 from multiverse_tracker.ui.hints_pane import HintsPane
 from multiverse_tracker.ui.models import LOGIC_COLOR, MATCH_POSITIONS
@@ -54,6 +54,16 @@ def test_checks_actions_emit_ids(qtbot):
     assert signal.args == ["Location 0"]
 
 
+def test_checks_filter_grows_with_the_pane(qtbot):
+    pane = ChecksPane()
+    qtbot.addWidget(pane)
+    pane.resize(600, 250)
+    pane.show()
+    width = pane.filter.width()
+    pane.resize(pane.width() + 200, pane.height())
+    assert pane.filter.width() == width + 200
+
+
 def test_checks_tooltips_show_full_location_and_region(qtbot):
     pane = ChecksPane()
     qtbot.addWidget(pane)
@@ -63,6 +73,27 @@ def test_checks_tooltips_show_full_location_and_region(qtbot):
     msg.entries[0].update(region=region, name=location)
     pane.apply(msg)
     assert [pane.model.index(0, col).data(Qt.ItemDataRole.ToolTipRole) for col in range(3)] == ["In logic", region, location]
+
+
+def test_checks_shorten_the_display_but_keep_the_full_name_for_search_and_commands(qtbot):
+    pane = ChecksPane()
+    qtbot.addWidget(pane)
+    msg = snapshot(1)
+    full_name = "Fire Temple Near Boss Chest"
+    msg.entries[0].update(region="Fire Temple Near Boss Room", name=full_name)
+    pane.apply(msg)
+    pane.filter.setText('location:"Fire Temple Near Boss Chest"')
+    index = pane.model.index(0, 2)
+    assert index.data() == "Chest"
+    assert index.data(Qt.ItemDataRole.ToolTipRole) == full_name
+    assert index.data(MATCH_POSITIONS) == (0, 1, 2, 3, 4)
+    pane.view.selectRow(0)
+    with qtbot.waitSignal(pane.explain_requested) as signal:
+        pane.explain_selected()
+    assert signal.args == [full_name]
+    assert short_location_name("Fire Temple", "Fire Temple") == "Fire Temple"
+    assert short_location_name("Fire Temple", "fire temple: Map Chest") == "Map Chest"
+    assert short_location_name("Fire Temple Boss Room", "Fire Temple Bosskey Chest") == "Bosskey Chest"
 
 
 def test_hints_tooltips_show_full_labels(qtbot):
@@ -75,29 +106,61 @@ def test_hints_tooltips_show_full_labels(qtbot):
     assert tips == ["Bob", "Alice", "No priority", "In logic", location, item]
 
 
-def test_hint_edit_emits_real_ids(qtbot):
+def test_hint_priority_dropdown_is_visible_only_for_editable_unfound_hints(qtbot):
     pane = HintsPane()
     qtbot.addWidget(pane)
-    pane.apply(
-        p.Hints(
-            [
-                {
-                    "location": 123,
-                    "finding_player": 2,
-                    "item_name": "Lamp",
-                    "location_name": "Tower",
-                    "player_name": "Alice",
-                    "finder_name": "Bob",
-                    "found": False,
-                    "logic": "In logic",
-                    "status": 0,
-                }
-            ]
-        )
-    )
+    pane.show()
+    own = {**hint(), "location": 123, "finding_player": 2, "can_edit_priority": True}
+    other = {**hint("Carol"), "location": 456, "can_edit_priority": False}
+    found = {**hint("Dave", status=40), "location": 789, "can_edit_priority": True}
+    pane.apply(p.Hints([own, other, found]))
+    index = pane.model.index(0, 2)
+    combo = pane.view.indexWidget(index)
+    assert isinstance(combo, QComboBox) and combo.isVisible()
+    assert combo.findData(40) == -1
+    combo.setCurrentIndex(combo.findData(30))
     with qtbot.waitSignal(pane.status_changed) as signal:
-        pane.model.setData(pane.model.index(0, 2), 30, Qt.ItemDataRole.EditRole)
+        combo.activated.emit(combo.currentIndex())
     assert signal.args == [2, 123, 30]
+    assert combo.currentData() == 0  # Wait for the server to confirm.
+    for i in (1, 2):
+        readonly = pane.model.index(i, 2)
+        assert not (readonly.flags() & Qt.ItemFlag.ItemIsEditable)
+        assert not pane.model.setData(readonly, 30)
+        assert pane.view.indexWidget(readonly) is None
+
+    pane.apply(p.Hints([{**own, "status": 30}, other, found]))
+    pane.model.sort(0, Qt.SortOrder.DescendingOrder)
+    confirmed = pane.view.indexWidget(pane.model.index(2, 2))
+    assert isinstance(confirmed, QComboBox) and confirmed.currentData() == 30
+    pane.disable_priority_editing()
+    assert pane.model.index(2, 2).data() == "Priority"
+    assert pane.view.indexWidget(pane.model.index(2, 2)) is None
+
+
+def test_hint_priority_dropdown_ignores_wheel_events(qtbot):
+    pane = HintsPane()
+    qtbot.addWidget(pane)
+    pane.show()
+    pane.apply(p.Hints([{**hint(status=10), "can_edit_priority": True}]))
+    combo = pane.view.indexWidget(pane.model.index(0, 2))
+    assert isinstance(combo, QComboBox)
+    combo.setFocus()
+    pos = combo.rect().center()
+    event = QWheelEvent(
+        QPointF(pos),
+        QPointF(combo.mapToGlobal(pos)),
+        QPoint(),
+        QPoint(0, -120),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    with qtbot.assertNotEmitted(pane.status_changed):
+        QApplication.sendEvent(combo, event)
+    assert combo.currentData() == 10
+    assert not event.isAccepted()
 
 
 def test_tiebreak_follows_visual_order(qtbot):
@@ -403,8 +466,13 @@ def test_console_plaintext_colors_cap_and_position(qtbot):
 def test_status_counts_and_reconstruction_confidence(qtbot):
     strip = StatusStrip()
     qtbot.addWidget(strip)
-    strip.apply(snapshot(2))
+    msg = snapshot(2)
+    msg.counts.update(excluded=4, ignored=2)
+    strip.apply(msg)
     assert "1/501" in strip.text() and "Logic: unvalidated" in strip.text()
+    assert "Skipped 6" in strip.text() and "4 excluded, 2 ignored" in strip.toolTip()
+    strip.clear()
+    assert not strip.toolTip()
 
 
 def test_explain_sends_the_real_location_name_not_the_alias(qtbot):

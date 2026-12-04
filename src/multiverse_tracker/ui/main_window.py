@@ -138,6 +138,7 @@ class MainWindow(QMainWindow):
             self.bar.set_connected(message.state in ("connected", "connecting"))
             if message.state != "connected":
                 self.ap_version.setToolTip("")
+                self.hints.disable_priority_editing()
             self.statusBar().showMessage(message.message)
         elif isinstance(message, p.Connected):
             versions = [self.ap_version.text() + " (local runtime)"] if self.ap_version.text() else []
@@ -181,6 +182,7 @@ class MainWindow(QMainWindow):
         self.ap_version.clear()
         self.ap_version.setToolTip("")
         self.bar.set_connected(False)
+        self.hints.disable_priority_editing()
         self.players.apply(p.AdminState(False))
         self.statusBar().showMessage(message)
 

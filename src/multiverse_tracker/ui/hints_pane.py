@@ -1,7 +1,17 @@
 from typing import Any, ClassVar, cast
 
 from PySide6.QtCore import QAbstractItemModel, Qt, Signal
-from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QStyleOptionViewItem, QVBoxLayout, QWidget
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
+    QComboBox,
+    QHBoxLayout,
+    QLineEdit,
+    QStyleOptionViewItem,
+    QVBoxLayout,
+    QWidget,
+)
 
 from multiverse_tracker.session.protocol import Hints
 from multiverse_tracker.ui.models import LogicModel, ModelIndex, Row, TrackerCellDelegate, TrackerTable, refresh
@@ -35,9 +45,15 @@ class HintModel(LogicModel):
         label = "Found" if row.get("found") else row.get("logic", "Unknown")
         return label, {"In logic": "hinted", "Glitched": "hinted_glitched", "Found": "green"}.get(label)
 
+    def can_edit_priority(self, index: ModelIndex) -> bool:
+        if not index.isValid() or index.column() != 2:
+            return False
+        row = self.rows[index.row()]
+        return bool(row.get("can_edit_priority") and not row.get("found"))
+
     def flags(self, index: ModelIndex) -> Qt.ItemFlag:
         result = super().flags(index)
-        if index.isValid() and index.column() == 2 and not self.rows[index.row()].get("found"):
+        if self.can_edit_priority(index):
             result |= Qt.ItemFlag.ItemIsEditable
         return result
 
@@ -52,29 +68,37 @@ class HintModel(LogicModel):
         return super().sort_value(row, column)
 
     def setData(self, index: ModelIndex, value: Any, role: int = Qt.ItemDataRole.EditRole) -> bool:
-        if not index.isValid() or index.column() != 2 or value not in PRIORITIES:
+        if role != Qt.ItemDataRole.EditRole or not self.can_edit_priority(index) or value not in PRIORITIES or value == 40:
             return False
         row = self.rows[index.row()]
-        if row.get("found"):
-            return False
-        self.priority_changed.emit(row["finding_player"], row["location"], value)
+        if value != row.get("status"):
+            self.priority_changed.emit(row["finding_player"], row["location"], value)
         return True  # wait for server confirmation before changing the display
+
+
+class PriorityComboBox(QComboBox):
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        event.ignore()  # Let the table scroll instead of changing the priority.
 
 
 class PriorityDelegate(TrackerCellDelegate):
     def createEditor(self, parent: QWidget, option: QStyleOptionViewItem, index: ModelIndex) -> QComboBox:
-        editor = QComboBox(parent)
+        editor = PriorityComboBox(parent)
+        editor.setPlaceholderText("Unknown")
         for code, label in PRIORITIES.items():
             if code != 40:
                 editor.addItem(label, code)
+        editor.activated.connect(lambda _: self.commitData.emit(editor))
         return editor
 
     def setEditorData(self, editor: QWidget, index: ModelIndex) -> None:
         combo = cast(QComboBox, editor)
         combo.setCurrentIndex(combo.findData(index.data(Qt.ItemDataRole.EditRole)))
+        combo.setToolTip(index.data(Qt.ItemDataRole.ToolTipRole))
 
     def setModelData(self, editor: QWidget, model: QAbstractItemModel, index: ModelIndex) -> None:
         model.setData(index, cast(QComboBox, editor).currentData())
+        self.setEditorData(editor, index)
 
 
 class HintsPane(QWidget):
@@ -101,6 +125,8 @@ class HintsPane(QWidget):
         self.view.setSortingEnabled(True)
         self.view.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         self.view.setItemDelegateForColumn(2, PriorityDelegate(self.view))
+        self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)  # only the visible priority controls edit
+        self.model.modelReset.connect(self._show_priority_editors)
         self.filter = QLineEdit()
         self.filter.setPlaceholderText("Filter hints (e.g. from:slot)")
         self.filter.setToolTip(
@@ -123,6 +149,16 @@ class HintsPane(QWidget):
     def apply(self, msg: Hints) -> None:
         self._rows = msg.rows
         self._refresh()
+
+    def disable_priority_editing(self) -> None:
+        if any(row.get("can_edit_priority") for row in self._rows):
+            self.apply(Hints([{**row, "can_edit_priority": False} for row in self._rows]))
+
+    def _show_priority_editors(self) -> None:
+        for i in range(self.model.rowCount()):
+            index = self.model.index(i, 2)
+            if self.model.can_edit_priority(index):
+                self.view.openPersistentEditor(index)
 
     def _refresh(self) -> None:
         rows = (row for row in self._rows if not (self.hide_found.isChecked() and row["found"]))

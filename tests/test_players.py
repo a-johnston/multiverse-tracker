@@ -139,6 +139,7 @@ async def test_counts_and_state(monitor):
     instance, client, logic = monitor
     row = latest(client).rows[1]
     assert (row["in_logic"], row["glitched"], row["state"]) == (3, 1, "Going")
+    assert (row["excluded"], row["ignored"], row["total"]) == (4, 0, 11)
     logic.entries = []
     instance.dirty = True
     await instance.update()

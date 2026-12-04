@@ -33,6 +33,7 @@ class PlayersModel(RowsModel):
                 ("state", "State"),
                 ("in_logic", "In logic"),
                 ("glitched", "Glitched"),
+                ("skipped", "Skipped"),
                 ("checked", "Checked"),
                 ("last_check", "Last check"),
                 ("hint", "Hint"),
@@ -40,13 +41,16 @@ class PlayersModel(RowsModel):
         )
 
     def display_value(self, row: Row, column: int):
-        if column in (3, 4) and row[self.columns[column][0]] is None:
+        key = self.columns[column][0]
+        if key in ("in_logic", "glitched") and row[key] is None:
             return "–"  # A world that didn't load has no logic counts.
-        if column == 5:
+        if key == "skipped":
+            return "–" if row.get("excluded") is None else row["excluded"] + row["ignored"]
+        if key == "checked":
             checked = "–" if row["checked"] is None else row["checked"]
             total = "–" if row["total"] is None else row["total"]
             return f"{checked} / {total}"
-        if column == 6:
+        if key == "last_check":
             return relative_time(row["last_check"])
         return super().display_value(row, column)
 
@@ -54,15 +58,18 @@ class PlayersModel(RowsModel):
         if index.isValid():
             row = self.rows[index.row()]
             column = index.column()
+            key = self.columns[column][0]
             if role == Qt.ItemDataRole.ToolTipRole:
-                if column == 5:
+                if key == "checked":
                     checked, total = row["checked"], row["total"]
                     if checked is not None and total is not None and total > 0:
                         return f"{checked}/{total} ({checked / total:.1%})"
-                if column == 6 and row["last_check"] is not None:
+                if key == "last_check" and row["last_check"] is not None:
                     local = datetime.fromtimestamp(row["last_check"], UTC).astimezone()
                     return f"{self.display_value(row, column)} ({local:%Y-%m-%d %H:%M:%S %Z})"
-            if role == Qt.ItemDataRole.TextAlignmentRole and 3 <= column <= 6:
+                if key == "skipped" and row.get("excluded") is not None:
+                    return f"{row['excluded'] + row['ignored']} unchecked ({row['excluded']} excluded, {row['ignored']} ignored)"
+            if role == Qt.ItemDataRole.TextAlignmentRole and 3 <= column <= 7:
                 return Qt.AlignmentFlag.AlignCenter.value
             if role == Qt.ItemDataRole.ForegroundRole and row["state"] == "Goal":
                 return QColor("#999999")
@@ -94,10 +101,20 @@ class PlayersPane(QWidget):
         self.model = PlayersModel()
         self.view = TrackerTable(
             self.model,
-            ("Player nickname", "A longer game title", "No YAML", "In logic", "Glitched", "0000 / 0000", "999 min ago"),
+            (
+                "Player nickname",
+                "A longer game title",
+                "No YAML",
+                "In logic",
+                "Glitched",
+                "Skipped",
+                "0000 / 0000",
+                "999 min ago",
+            ),
         )
         header = self.view.horizontalHeader()
         self._hint_column = self.model.columnCount() - 1
+        self._last_check_column = next(i for i, (key, _) in enumerate(self.model.columns) if key == "last_check")
         header.setSectionResizeMode(self._hint_column, QHeaderView.ResizeMode.ResizeToContents)
         self.view.hideColumn(self._hint_column)
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -114,7 +131,9 @@ class PlayersPane(QWidget):
     def _tick(self):
         if self.model.rows:
             self.model.dataChanged.emit(
-                self.model.index(0, 6), self.model.index(len(self.model.rows) - 1, 6), [Qt.ItemDataRole.DisplayRole]
+                self.model.index(0, self._last_check_column),
+                self.model.index(len(self.model.rows) - 1, self._last_check_column),
+                [Qt.ItemDataRole.DisplayRole],
             )
 
     def _login(self):

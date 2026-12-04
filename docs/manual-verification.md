@@ -37,8 +37,7 @@ Use a room generated with `server_options.server_password` set for admin tests.
 - [ ] Hints in another evaluated player's world use the appropriate logic dot and show In logic / Glitched / Not in logic on hover.
 - [ ] Closing Players stops tracker requests (check the room's traffic or a proxy); reopening resumes them.
   A missing YAML or broken world must not block the other rows.
-- [ ] Check In logic (`default` + `hinted`), Glitched (`glitched` +
-  `hinted_glitched`), and Checked totals. Excluded checks never count.
+- [ ] In logic and Glitched omit excluded and ignored locations. Skipped counts unchecked excluded and ignored locations once, with a tooltip breakdown. Checked / Total still shows room progress.
 - [ ] Zero in-logic checks highlights BK; completed players say Goal and sort last,
   dimmed. BK sorts first, then the oldest last check (unknown time sorts oldest).
 - [ ] Last check survives restart and its relative label updates every 30 seconds.
@@ -64,9 +63,10 @@ Use a room generated with `server_options.server_password` set for admin tests.
 
 - [ ] Drag Hints/Checks columns. Click a header: ties follow the remaining visual
   column order, ascending even when the clicked column is descending.
-- [ ] Hints Priority sorts Priority, Unspecified, No priority, Avoid, Found.
+- [ ] Hints Priority sorts Priority, Unspecified, No priority, Avoid, Found. Only unfound hints for the connected recipient (including item-link groups) show a dropdown, without admin login. Finder-only hints and found hints are read-only.
 - [ ] Checks defaults to logic group order, not alphabetical labels. Verify the compact column, colors, and hover labels, including a blank cell for unreachable locations and a green dot for found hints.
 - [ ] Uncheck Hide out of logic to show normally unreachable unchecked locations. Ignored locations stay hidden and Hide excluded still works. Hide found in Hints removes only found hints.
+- [ ] The Checks filter grows as the panel widens. Location labels omit words already shown at the start of Region; hover, filter, and Explain still use the full name.
 - [ ] Filter across columns (e.g. `bob lant`) and by specific fields (e.g. `finder:bob item:"Cave Key"`). Verify the underline and that Hints ranks by relevance regardless of header order; clearing restores the column sort.
 - [ ] Check aliases (`from:bob to:alice`). In Settings → Search, turn fuzzy off: typos no longer match in existing table filters or Console suggestions. Re-enable fuzzy, raise the score or require every term, and check that weaker results are removed without reconnecting.
 - [ ] Restart: column order, sort, hide toggles, search preferences, window layout, last address and name survive.

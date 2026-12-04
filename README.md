@@ -43,9 +43,11 @@ For full options or an **Error** explanation, right-click the row and choose **C
 
 The compact **Logic** column uses color instead of text. Hover for the exact state, including when no logic data is available. Checks uses lavender for hinted, cornflower blue for glitched, and orchid for hinted + glitched. Hints uses green for found. Out-of-logic locations have no dot.
 
-- **Checks:** Uncheck **Hide out of logic** to see all unchecked, non-ignored locations. **Hide excluded** still applies independently.
-- **Hints:** Check **Hide found** to keep only outstanding hints. While a search is active, Hints sorts by match quality; clearing the filter restores the column sort.
+- **Checks:** Uncheck **Hide out of logic** to see all unchecked, non-ignored locations. **Hide excluded** still applies independently. Location labels omit leading words already shown in Region; hover or search for the full name.
+- **Hints:** Check **Hide found** to keep only outstanding hints. The Priority dropdown is visible for unfound hints you receive, including item-link group hints. Other hints are read-only. While a search is active, Hints sorts by match quality; clearing the filter restores the column sort.
 - Both filters underline the characters that matched. In Hints, `from:` is short for `finder:` and `to:` for `recipient:`. Combine fields and free text, for example `from:adam to:"Player Two" lant`. Checks supports `region:`, `location:`, and `logic:`.
+
+**In logic** and **Glitched** count remaining locations that are neither excluded by the world nor ignored in the tracker. **Skipped** counts remaining excluded or ignored locations once; hover for the breakdown. These locations still count toward the room's **Checked / Total**.
 
 **Settings… → Search** applies to Checks, Hints, and Console suggestions. Turn off **Enable fuzzy search** to require every term to appear as a case-insensitive substring. Quoted phrases in table filters then match as a phrase. With fuzzy search on, raise **Minimum fuzzy score** (default: 50%) to reject weaker matches, or check **Require every search term** to allow typos without dropping whole terms. Changes apply without reconnecting.
 

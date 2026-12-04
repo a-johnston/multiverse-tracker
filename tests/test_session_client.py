@@ -321,17 +321,34 @@ async def test_explain_commands_blocked_in_race_mode(client):
     assert all("Race Mode" in str(m.parts) for m in messages)
 
 
-async def test_hint_priority_sends_real_ids(client):
-    ctx, _, _ = client
+async def test_hint_priority_sends_real_ids_only_for_unfound_recipient_hints(client):
+    from NetUtils import NetworkSlot, SlotType
+
+    ctx, _, messages = client
+    ctx.slot_info[1] = NetworkSlot("Alice", ctx.game, SlotType.player)
+    ctx.slot_info[2] = NetworkSlot("Bob", ctx.game, SlotType.player)
+    ctx.slot_info[3] = NetworkSlot("Group", ctx.game, SlotType.group, [1, 2])
     sent = []
 
     async def send(messages):
         sent.extend(messages)
 
     ctx.send_msgs = send
-    await ctx.handle(p.SetHintStatus(2, 123, 30))
+    ctx.stored_data[ctx.hint_key] = [
+        {"location": i, "finding_player": finder, "receiving_player": recipient, "item": 7770000, "found": found, "status": 0}
+        for i, (finder, recipient, found) in enumerate([(2, 1, False), (1, 2, False), (2, 3, False), (2, 1, True)], start=123)
+    ]
+    ctx._send_hints()
+    assert [r["can_edit_priority"] for r in messages[-1].rows] == [True, False, True, False]
+    for i, finder in enumerate((2, 1, 2, 2, 2), start=123):
+        await ctx.handle(p.SetHintStatus(finder, i, 30))
+    for invalid in (40, 999):
+        await ctx.handle(p.SetHintStatus(2, 123, invalid))
     await asyncio.sleep(0)
-    assert sent == [{"cmd": "UpdateHint", "player": 2, "location": 123, "status": 30}]
+    assert sent == [
+        {"cmd": "UpdateHint", "player": 2, "location": 123, "status": 30},
+        {"cmd": "UpdateHint", "player": 2, "location": 125, "status": 30},
+    ]
 
 
 async def test_keep_alive_keeps_running_so_dead_links_are_noticed(client):
