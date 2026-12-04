@@ -1,6 +1,6 @@
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, QPoint, Qt, Signal
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit, QMessageBox, QToolButton
+from PySide6.QtWidgets import QApplication, QCheckBox, QInputDialog, QLineEdit, QMessageBox, QTabBar, QToolButton
 
 from multiverse_tracker import cli
 from multiverse_tracker.session import protocol as p
@@ -49,6 +49,158 @@ def test_tabs_layout_settings_and_close(qtbot, tmp_path):
     assert again.bar.name.text() == "Alice" and again.bar.address.text() == "localhost:1234"
 
 
+def test_filter_shortcuts_focus_the_corresponding_dock(qtbot, tmp_path):
+    window = MainWindow(Host(), tmp_path / "s.json")
+    qtbot.addWidget(window)
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.hasFocus)
+    assert window.docks["Hints"].visibleRegion().isEmpty()
+
+    qtbot.keyClick(window, Qt.Key.Key_H, Qt.KeyboardModifier.ControlModifier)
+    assert window.hasFocus()
+
+    qtbot.keyClick(window, Qt.Key.Key_H)
+    assert window.hints.filter.hasFocus()
+    assert not window.hints.filter.visibleRegion().isEmpty()
+    assert not window.hints.filter.text()
+    qtbot.keyClicks(window.hints.filter, "ch")
+    assert window.hints.filter.text() == "ch"
+
+    top = window.menuWidget()
+    assert top is not None
+    qtbot.mouseClick(top, Qt.MouseButton.LeftButton, pos=QPoint(top.width() // 2, top.height() // 2))
+    assert window.hasFocus()
+    assert window.hints.filter.text() == "ch"
+
+    qtbot.keyClick(window, Qt.Key.Key_C)
+    assert window.checks.filter.hasFocus()
+    assert not window.checks.filter.visibleRegion().isEmpty()
+    assert not window.checks.filter.text()
+    qtbot.keyClicks(window.checks.filter, "tower")
+    qtbot.keyClick(window.checks.filter, Qt.Key.Key_Escape)
+    assert window.hasFocus()
+    assert window.checks.filter.text() == "tower"
+    qtbot.keyClick(window, Qt.Key.Key_H)
+    assert window.hints.filter.hasFocus()
+
+
+def test_filter_shortcuts_do_not_steal_focus(qtbot, tmp_path):
+    window = MainWindow(Host(), tmp_path / "s.json")
+    qtbot.addWidget(window)
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.isActiveWindow)
+
+    address = window.bar.address
+    address.setFocus()
+    qtbot.keyClicks(address, "ch")
+    assert address.hasFocus() and address.text() == "ch"
+
+    checkbox = window.checks.hide_out_of_logic
+    checkbox.setFocus()
+    qtbot.keyClick(checkbox, Qt.Key.Key_H)
+    assert checkbox.hasFocus()
+
+
+def test_escape_from_a_floating_pane_restores_main_window_shortcuts(qtbot, tmp_path):
+    window = MainWindow(Host(), tmp_path / "s.json")
+    qtbot.addWidget(window)
+    window.show()
+    window.docks["Hints"].setFloating(True)
+    window.activateWindow()
+    qtbot.waitUntil(window.hasFocus)
+    qtbot.keyClick(window, Qt.Key.Key_H)
+    qtbot.waitUntil(window.hints.filter.hasFocus)
+
+    qtbot.keyClick(window.hints.filter, Qt.Key.Key_Escape)
+    qtbot.waitUntil(window.hasFocus)
+    qtbot.keyClick(window, Qt.Key.Key_C)
+    assert window.checks.filter.hasFocus()
+
+
+def test_keyboard_navigation_through_stacked_panes(qtbot, tmp_path):
+    window = MainWindow(Host(), tmp_path / "s.json")
+    qtbot.addWidget(window)
+    checks, hints, players, console = (window.docks[name] for name in ("Checks", "Hints", "Players", "Console"))
+    for dock in (hints, players, console):
+        window.removeDockWidget(dock)
+    window.splitDockWidget(checks, hints, Qt.Orientation.Vertical)
+    window.splitDockWidget(hints, players, Qt.Orientation.Vertical)
+    window.tabifyDockWidget(players, console)
+    for dock in (hints, players, console):
+        dock.show()
+    players.raise_()
+    window.checks.apply(
+        p.SnapshotMsg([{"id": i, "name": f"Check {i}", "region": "Region", "group": "default"} for i in range(2)], {}, "no")
+    )
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.hasFocus)
+    handle = window.windowHandle()
+    order = [
+        window.bar.address,
+        window.bar.name,
+        window.bar.password,
+        window.bar.button,
+        window.checks.filter,
+        window.checks.hide_out_of_logic,
+        window.checks.hide_excluded,
+        window.checks.view,
+        window.hints.filter,
+        window.hints.hide_found,
+        window.hints.view,
+        window.players.view,
+    ]
+    for widget in order:
+        qtbot.keyClick(handle, Qt.Key.Key_Tab)
+        assert widget.hasFocus()
+        if isinstance(widget, QCheckBox):
+            initial = widget.isChecked()
+            qtbot.keyClick(handle, Qt.Key.Key_Return)
+            assert widget.isChecked() != initial
+            qtbot.keyClick(handle, Qt.Key.Key_Space)
+            assert widget.isChecked() == initial
+            assert widget.hasFocus()
+        if widget is window.checks.view:
+            assert widget.currentIndex().row() == 0
+            qtbot.keyClick(handle, Qt.Key.Key_Down)
+            assert widget.currentIndex().row() == 1
+            qtbot.keyClick(handle, Qt.Key.Key_Up)
+            assert widget.currentIndex().row() == 0
+
+    qtbot.keyClick(handle, Qt.Key.Key_Tab)
+    tabs = QApplication.focusWidget()
+    assert isinstance(tabs, QTabBar) and tabs.tabText(tabs.currentIndex()) == "Players"
+    qtbot.keyClick(handle, Qt.Key.Key_Right)
+    assert tabs.hasFocus() and tabs.tabText(tabs.currentIndex()) == "Console"
+    qtbot.keyClick(handle, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+    assert window.console.line.hasFocus()
+    qtbot.keyClick(handle, Qt.Key.Key_Tab)
+    assert tabs.hasFocus()
+    qtbot.keyClick(handle, Qt.Key.Key_Left)
+    assert tabs.hasFocus() and tabs.tabText(tabs.currentIndex()) == "Players"
+
+    for widget in reversed(order):
+        qtbot.keyClick(handle, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+        assert widget.hasFocus()
+
+
+def test_tab_skips_inactive_docks(qtbot, tmp_path):
+    window = MainWindow(Host(), tmp_path / "s.json")
+    qtbot.addWidget(window)
+    window.show()
+    window.activateWindow()
+    qtbot.waitUntil(window.hasFocus)
+    window.checks.view.setFocus()
+    qtbot.keyClick(window.checks.view, Qt.Key.Key_Tab)
+    tabs = QApplication.focusWidget()
+    assert isinstance(tabs, QTabBar) and tabs.tabText(tabs.currentIndex()) == "Checks"
+    qtbot.keyClick(tabs, Qt.Key.Key_Right)
+    qtbot.keyClick(tabs, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+    assert window.hints.view.hasFocus()
+
+
 def test_table_options_and_sort_persist(qtbot, tmp_path):
     window = MainWindow(Host(), tmp_path / "s.json")
     qtbot.addWidget(window)
@@ -71,8 +223,11 @@ def test_footer_shows_runtime_and_connected_versions(qtbot, tmp_path):
     host = Host()
     window = MainWindow(host, tmp_path / "s.json")
     qtbot.addWidget(window)
+    host.message.emit(p.Status("disconnected", "Preparing Archipelago"))
+    assert window.statusBar().currentMessage() == "Preparing Archipelago"
     host.message.emit(p.RuntimeInfo("0.6.7"))
     assert window.ap_version.text() == "AP 0.6.7"
+    assert not window.statusBar().currentMessage()
     host.message.emit(p.Connected("localhost:1234", "Alice", "Game", 1, 0, "seed", "0.6.8", "0.6.6"))
     host.message.emit(p.SnapshotMsg([], {}, "no", logic_available=False))
     assert "Server: AP 0.6.8" in window.ap_version.toolTip()
@@ -94,7 +249,7 @@ def test_top_bar_separates_view_from_dialog_buttons(qtbot, monkeypatch, tmp_path
     assert view.text() == "View" and view.menu() is window.view_menu
     assert view.menu().actions() == [dock.toggleViewAction() for dock in window.docks.values()]
     assert admin is window.admin_login and admin.menu() is None
-    assert settings.text() == "Settings…" and settings.menu() is None
+    assert settings.text() == "Settings" and settings.menu() is None
     settings.click()
     assert len(calls) == 1
 
@@ -184,6 +339,29 @@ def test_connection_button_has_no_reserved_space_for_empty_error(qtbot):
     field_width = bar.address.width()
     bar.resize(900, bar.height())
     assert button_at_right_edge() and bar.address.width() > field_width
+
+
+def test_connection_button_activates_with_space_and_enter(qtbot):
+    bar = ConnectionBar()
+    qtbot.addWidget(bar)
+    bar.address.setText("localhost:1234")
+    bar.name.setText("Alice")
+    bar.show()
+    bar.activateWindow()
+    bar.button.setFocus()
+    qtbot.waitUntil(bar.button.hasFocus)
+    for key, modifiers in (
+        (Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier),
+        (Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier),
+        (Qt.Key.Key_Enter, Qt.KeyboardModifier.KeypadModifier),
+    ):
+        bar.set_connected(False)
+        with qtbot.waitSignal(bar.connect_requested) as signal:
+            qtbot.keyClick(bar.button, key, modifiers)
+        assert signal.args == ["localhost:1234", "Alice", ""]
+        bar.set_connected(True)
+        with qtbot.waitSignal(bar.disconnect_requested):
+            qtbot.keyClick(bar.button, key, modifiers)
 
 
 def test_enter_does_not_disconnect_a_connected_session(qtbot):

@@ -149,7 +149,7 @@ class SessionClient(CommonContext):
         self._tracker = ""
         epoch = self._epoch
         if self._room:
-            self.emit(p.Status("connecting", "Waking room…"))
+            self.emit(p.Status("connecting", "Waking room"))
             try:
                 room = await asyncio.to_thread(resolve_room, self._room)
             except WebHostError as error:
@@ -259,7 +259,7 @@ class SessionClient(CommonContext):
         self.admin = False
         self.emit(p.AdminState(False))
         self.players.stop()
-        self.emit(p.Players([], "Disconnected.", []))
+        self.emit(p.Players([]))
         self._epoch += 1
         self._loaded = False
         self._race_known = False

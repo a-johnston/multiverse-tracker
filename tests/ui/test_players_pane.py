@@ -37,7 +37,7 @@ def row(name="Bob", state="BK", age=0, **extra):
 def test_sort_and_dim(qtbot):
     pane = PlayersPane()
     qtbot.addWidget(pane)
-    pane.apply(p.Players([row("Going", "Going", 1), row("BK10", age=10), row("Goal", "Goal"), row("BK40", age=40)], "", []))
+    pane.apply(p.Players([row("Going", "Going", 1), row("BK10", age=10), row("Goal", "Goal"), row("BK40", age=40)]))
     assert [r["name"] for r in pane.model.rows] == ["BK40", "BK10", "Going", "Goal"]
     assert pane.model.data(pane.model.index(3, 0), Qt.ItemDataRole.ForegroundRole) == QColor("#999999")
     assert pane.model.data(pane.model.index(1, 7)) == "10 min ago"
@@ -56,7 +56,7 @@ def test_tooltips_show_full_cell_values_and_copy_keeps_all_options(qtbot, monkey
     player = row(
         game="A long game name", checked=175, total=912, last_check=instant.timestamp(), options=options, excluded=4, ignored=2
     )
-    pane.apply(p.Players([player], "", []))
+    pane.apply(p.Players([player]))
     model = pane.model
     tips = [model.index(0, col).data(Qt.ItemDataRole.ToolTipRole) for col in range(model.columnCount())]
     assert tips == [
@@ -77,7 +77,7 @@ def test_tooltips_show_full_cell_values_and_copy_keeps_all_options(qtbot, monkey
 def test_unknown_progress_and_zero_total_tooltips_use_display_value(qtbot):
     pane = PlayersPane()
     qtbot.addWidget(pane)
-    pane.apply(p.Players([row("Unknown", checked=None, total=None, last_check=None), row("Empty", checked=0, total=0)], "", []))
+    pane.apply(p.Players([row("Unknown", checked=None, total=None, last_check=None), row("Empty", checked=0, total=0)]))
     model = pane.model
     assert model.index(0, 5).data() == "–"
     assert model.index(0, 6).data(Qt.ItemDataRole.ToolTipRole) == "– / –"
@@ -89,7 +89,7 @@ def test_hint_buttons_follow_admin(qtbot):
     pane = PlayersPane()
     qtbot.addWidget(pane)
     pane.show()
-    pane.apply(p.Players([row()], "", ["Bob"]))
+    pane.apply(p.Players([row()], ["Bob"]))
 
     hint_column = pane.model.columnCount() - 1
     assert pane.view.isColumnHidden(hint_column)
@@ -117,7 +117,7 @@ def test_players_columns_have_padding_and_keep_custom_widths(qtbot):
     qtbot.addWidget(pane)
     pane.resize(750, 300)
     pane.show()
-    pane.apply(p.Players([row(game="A long game name")], "", []))
+    pane.apply(p.Players([row(game="A long game name")]))
     pane.apply(p.AdminState(True))
     hint_column = pane.model.columnCount() - 1
     button = pane.view.indexWidget(pane.model.index(0, hint_column))
@@ -136,7 +136,7 @@ def test_players_columns_have_padding_and_keep_custom_widths(qtbot):
     columns = range(pane.model.columnCount())
     widths = [view.columnWidth(i) for i in columns]
     pane.resize(1000, 300)
-    pane.apply(p.Players([row(game="A different game")], "", []))
+    pane.apply(p.Players([row(game="A different game")]))
     assert [view.columnWidth(i) for i in columns] == widths
     view.horizontalHeader().customContextMenuRequested.emit(QPoint())
     assert sum(view.columnWidth(i) for i in columns) == view.viewport().width()
@@ -149,9 +149,8 @@ def test_assign_menu_emits(qtbot):
     pane = PlayersPane()
     qtbot.addWidget(pane)
     unmatched = row(state="No YAML", checked=None, total=None, in_logic=None, glitched=None, yaml="")
-    pane.apply(p.Players([unmatched], "", ["Alice (old.yaml)", "Alice (current.yaml)"]))
+    pane.apply(p.Players([unmatched], ["Alice (old.yaml)", "Alice (current.yaml)"]))
     assert pane.model.index(0, 6).data() == "– / –"
-    assert "Right-click" in pane.status.text()
     menu = pane.assignment_menu(pane.model.rows[0])
     submenu = menu.actions()[0].menu()
     assert isinstance(submenu, QMenu)
@@ -167,7 +166,7 @@ def test_slot_data_dialog_preview_reset_and_disconnect(qtbot, tmp_path):
     qtbot.addWidget(window)
     pane = window.players
     player = row(state="No YAML", can_hint=False)
-    pane.apply(p.Players([player], "", []))
+    pane.apply(p.Players([player]))
     menu = pane.assignment_menu(player)
     next(action for action in menu.actions() if action.text() == "Slot data…").trigger()
     (dialog,) = pane.findChildren(SlotDataDialog)
@@ -260,11 +259,13 @@ def test_slot_data_context_menu_copies_original_json(qtbot):
     assert override.text() == "[]"
 
 
-def test_status_line(qtbot):
+def test_players_pane_contains_only_the_table(qtbot):
     pane = PlayersPane()
     qtbot.addWidget(pane)
-    pane.apply(p.Players([], "Tracker unavailable; retrying.", []))
-    assert pane.status.text() == "Tracker unavailable; retrying."
+    layout = pane.layout()
+    assert layout is not None and layout.count() == 1
+    item = layout.itemAt(0)
+    assert item is not None and item.widget() is pane.view
 
 
 def test_error_row_shows_reason_and_no_hint_button(qtbot):
@@ -272,19 +273,18 @@ def test_error_row_shows_reason_and_no_hint_button(qtbot):
     qtbot.addWidget(pane)
     pane.apply(p.AdminState(True))
     failed = row("Carol", "Error", in_logic=None, glitched=None, yaml="", options="Couldn't load this world: not installed")
-    pane.apply(p.Players([failed, row("Bob", "Going", 1)], "", []))
+    pane.apply(p.Players([failed, row("Bob", "Going", 1)]))
     assert [r["name"] for r in pane.model.rows] == ["Bob", "Carol"]  # Errors sort last.
     model = pane.model
     assert model.index(1, 3).data() == "–" and model.index(1, 4).data() == "–"
     assert model.index(1, 0).data(Qt.ItemDataRole.ToolTipRole) == "Carol"
-    assert "Copy slot details" in pane.status.text()
     assert model.index(1, 0).data(Qt.ItemDataRole.ForegroundRole) == QColor("#EE0000")
     pane.assignment_menu(failed).actions()[-1].trigger()
     assert "Couldn't load this world: not installed" in QApplication.clipboard().text()
     hint_column = model.columnCount() - 1
     assert pane.view.indexWidget(model.index(0, hint_column)) is not None
     assert pane.view.indexWidget(model.index(1, hint_column)) is None
-    pane.apply(p.Players([failed], "", []))
+    pane.apply(p.Players([failed]))
     assert pane.view.isColumnHidden(hint_column)
 
 

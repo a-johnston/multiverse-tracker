@@ -159,14 +159,19 @@ async def test_tracker_failure_keeps_rows(monitor):
     instance.get = failure
     await instance._poll()
     assert latest(client).rows == before
-    assert "503" in latest(client).status
-    printed = sum(isinstance(m, p.Printed) for m in client.messages)
+    notice = client.messages[-1]
+    assert isinstance(notice, p.Printed) and notice.kind == "tracker"
+    assert "503" in notice.parts[0]["text"] and "retrying" in notice.parts[0]["text"]
+    messages = client.messages.copy()
     await instance._poll()
-    assert sum(isinstance(m, p.Printed) for m in client.messages) == printed == 1
+    assert client.messages == messages  # Don't repeat the warning or republish unchanged rows.
     instance.get = good
     await instance._poll()
     await instance.update()
-    assert latest(client).status == ""
+    assert latest(client).rows == before
+    instance.get = failure
+    await instance._poll()
+    assert client.messages[-1] == notice  # After recovery, a new outage is reported.
 
 
 async def test_first_webhost_failure_still_shows_local_slot():
@@ -185,9 +190,7 @@ async def test_first_webhost_failure_still_shows_local_slot():
             if instance._failed:
                 break
         await instance.update()
-        message = latest(client)
-        assert "503" in message.status
-        alice, bob, _ = message.rows
+        alice, bob, _ = latest(client).rows
         assert (alice["name"], alice["checked"], alice["in_logic"]) == ("Alice", 1, 3)
         assert not alice["can_hint"]
         assert (bob["state"], bob["checked"], bob["in_logic"]) == ("Waiting", None, None)
@@ -278,9 +281,7 @@ async def test_plain_address_shows_live_local_row():
     assert task is not None
     await task
     await instance.update()
-    message = latest(client)
-    assert message.status == "Connect with a room URL to see other players."
-    (row,) = message.rows
+    (row,) = latest(client).rows
     assert (row["name"], row["checked"], row["total"], row["can_hint"]) == ("Alice", 1, 11, False)
     client.checked_locations.add(8)
     await instance.update()

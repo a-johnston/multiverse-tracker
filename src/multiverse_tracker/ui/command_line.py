@@ -178,7 +178,7 @@ class CommandLine(QLineEdit):
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self._accept()
             return
-        if key == Qt.Key.Key_Escape:
+        if key == Qt.Key.Key_Escape and self.popup.isVisible():
             self.popup.hide()
             return
         if key == Qt.Key.Key_Tab and self.popup.isVisible():

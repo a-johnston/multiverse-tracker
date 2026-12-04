@@ -38,7 +38,6 @@ class PlayersMonitor:
         self.totals: dict[int, int] | None = None
         self.names: list[str] = []
         self._matches: set[str] | None = None
-        self.status = ""
         self.dirty = False
         # The Players tab being closed turns all of this off: no tracker polling, no other-player logic.
         self.enabled = True
@@ -53,7 +52,6 @@ class PlayersMonitor:
         if not self.enabled:
             return
         self.room = room
-        self.status = "Connect with a room URL to see other players." if room is None else "Loading tracker…"
         self._emit()
         self._task = self.client.spawn(self._run())
 
@@ -87,7 +85,7 @@ class PlayersMonitor:
         return "Glitched" if location in snap.glitched_ids else "Not in logic"
 
     def _emit(self) -> None:
-        self.client.emit(p.Players(list(self.rows.values()), self.status, list(self.names)))
+        self.client.emit(p.Players(list(self.rows.values()), list(self.names)))
 
     def _roster(self) -> dict[int, Any]:
         return {
@@ -135,19 +133,14 @@ class PlayersMonitor:
                 totals = await asyncio.to_thread(fetch_totals, room.base, tracker, self.get)
             progress = await asyncio.to_thread(fetch_progress, room.base, tracker, self.get)
         except WebHostError as error:
-            if generation != self._generation:
-                return
-            self.status = f"Tracker unavailable ({error}); retrying."
-            if not self._failed:
-                self.client.emit(p.Printed([{"text": self.status}], "tracker"))
-            self._failed = True
-            self._emit()
+            if generation == self._generation and not self._failed:
+                self.client.emit(p.Printed([{"text": f"Tracker unavailable ({error}); retrying."}], "tracker"))
+                self._failed = True
             return
         if generation != self._generation:
             return
         self.totals, self.progress = totals, progress
-        self.status, self._failed, self.dirty = "", False, True
-        self._emit()
+        self._failed, self.dirty = False, True
         self.client.runner.request_update()
 
     def on_hints(self, slot: int, hints: list[dict]) -> None:
@@ -161,7 +154,6 @@ class PlayersMonitor:
             return False
         self.rows.clear()
         self.snapshots.clear()
-        self.status = "Logic tracking is disabled during Race Mode."
         self._emit()
         return True
 

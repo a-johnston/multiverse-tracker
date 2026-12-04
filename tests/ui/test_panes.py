@@ -163,6 +163,43 @@ def test_hint_priority_dropdown_is_visible_only_for_editable_unfound_hints(qtbot
     assert pane.view.indexWidget(pane.model.index(2, 2)) is None
 
 
+def test_hint_priority_can_be_changed_from_the_selected_row(qtbot):
+    pane = HintsPane()
+    qtbot.addWidget(pane)
+    pane.apply(
+        p.Hints([{**hint(), "can_edit_priority": True}, hint("Carol"), {**hint("Dave", status=40), "can_edit_priority": True}])
+    )
+    pane.show()
+    pane.activateWindow()
+    qtbot.waitUntil(pane.isActiveWindow)
+    pane.view.setFocus()
+    pane.view.selectRow(0)
+    combo = pane.view.indexWidget(pane.model.index(0, 2))
+    assert isinstance(combo, QComboBox)
+    for key, modifiers in (
+        (Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier),
+        (Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier),
+        (Qt.Key.Key_Enter, Qt.KeyboardModifier.KeypadModifier),
+    ):
+        qtbot.keyClick(pane.view, key, modifiers)
+        assert combo.view().isVisible()
+        qtbot.keyClick(combo.view(), Qt.Key.Key_Escape)
+        assert not combo.view().isVisible() and pane.view.hasFocus()
+
+        qtbot.keyClick(pane.view, key, modifiers)
+        qtbot.keyClick(combo.view(), Qt.Key.Key_Down)
+        with qtbot.waitSignal(pane.status_changed) as signal:
+            qtbot.keyClick(combo.view(), key, modifiers)
+        assert signal.args == [1, 1, 10]
+        assert not combo.view().isVisible() and pane.view.hasFocus()
+
+    for row in (1, 2):
+        qtbot.keyClick(pane.view, Qt.Key.Key_Down)
+        assert pane.view.currentIndex().row() == row
+        qtbot.keyClick(pane.view, Qt.Key.Key_Return)
+        assert QApplication.activePopupWidget() is None
+
+
 def test_hint_priority_dropdown_ignores_wheel_events(qtbot):
     pane = HintsPane()
     qtbot.addWidget(pane)

@@ -27,8 +27,8 @@ Stale startup ports trigger bounded re-resolution, and lost URL connections reso
 the room again before reconnecting.
 `session/players.py` shows the connected slot from the live session snapshot. It
 polls WebHost progress for other players every 65 seconds, fetches totals once,
-and retains the last rows with a status message during API failures. Slots with
-no matching YAML remain visible for manual assignment.
+and retains the last rows during API failures, reporting the first failure of
+an outage in the Console. Slots with no matching YAML remain visible for manual assignment.
 Failed world loads become cached Error rows, retried only on reassignment or reconnect.
 Its per-player snapshots also label other players' hints in the Hints Logic column.
 The UI sends `SetPlayersEnabled` when the Players dock is closed or reopened, and before

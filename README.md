@@ -28,6 +28,12 @@ On first run, point at your Archipelago data folder (for example `~/.local/share
 
 To see other players' progress, connect with a room URL (ie `https://archipelago.gg/room/...`). Optionally right-click a slot to manually assign its yaml or set tracker overrides for its slot data. Drag columns to rearrange - column order is used as an ordering tie breaker. Right click the table header to resize the columns to the current panel width.
 
+Use Tab or Shift+Tab to move between the connection controls and visible panes. In Checks and Hints, Tab goes from the filter field through its checkboxes to the table. Use Up/Down to move between table rows, and Left/Right on a focused tab strip to switch panes.
+
+Use Space or Enter to activate the connection button or toggle a filter checkbox. On an editable hint row, either key opens the priority dropdown and confirms the highlighted option.
+
+Press Escape (or click the blank space in the top bar) to leave the focused control without clearing it. When no control has focus, press `c` to focus the Checks filter or `h` to focus the Hints filter.
+
 ## Commands
 
 The standard client commands and `!` server commands work as usual, plus these:

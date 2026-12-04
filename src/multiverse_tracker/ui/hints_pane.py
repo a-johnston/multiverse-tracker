@@ -1,7 +1,7 @@
 from typing import Any, ClassVar, cast
 
-from PySide6.QtCore import QAbstractItemModel, QPoint, Qt, Signal
-from PySide6.QtGui import QWheelEvent
+from PySide6.QtCore import QAbstractItemModel, QEvent, QObject, QPoint, Qt, Signal
+from PySide6.QtGui import QKeyEvent, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from multiverse_tracker.session.protocol import Hints
+from multiverse_tracker.ui.keyboard import enable_enter_activation
 from multiverse_tracker.ui.models import LogicModel, ModelIndex, Row, TrackerCellDelegate, TrackerTable, refresh
 
 PRIORITIES = {
@@ -79,6 +80,23 @@ class HintModel(LogicModel):
 
 
 class PriorityComboBox(QComboBox):
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.view().installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if (
+            watched is self.view()
+            and isinstance(event, QKeyEvent)
+            and event.type() == QEvent.Type.KeyPress
+            and event.key() == Qt.Key.Key_Space
+            and event.modifiers() == Qt.KeyboardModifier.NoModifier
+        ):
+            # Use the popup's native Enter handling to commit the highlighted option.
+            QApplication.sendEvent(watched, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
+            return True
+        return super().eventFilter(watched, event)
+
     def wheelEvent(self, event: QWheelEvent) -> None:
         event.ignore()  # Let the table scroll instead of changing the priority.
 
@@ -128,6 +146,7 @@ class HintsPane(QWidget):
         self.view.setSortingEnabled(True)
         self.view.sortByColumn(0, Qt.SortOrder.AscendingOrder)
         self.view.setItemDelegateForColumn(2, PriorityDelegate(self.view))
+        self.view.installEventFilter(self)
         self.view.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)  # only the visible priority controls edit
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._context_menu)
@@ -139,6 +158,7 @@ class HintsPane(QWidget):
         )
         self.filter.textChanged.connect(self._set_filter)
         self.hide_found = QCheckBox("Hide found")
+        enable_enter_activation(self.hide_found)
         self.hide_found.toggled.connect(self._refresh)
         controls = QHBoxLayout()
         controls.addWidget(self.filter)
@@ -146,6 +166,21 @@ class HintsPane(QWidget):
         layout = QVBoxLayout(self)
         layout.addLayout(controls)
         layout.addWidget(self.view)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if (
+            watched is self.view
+            and isinstance(event, QKeyEvent)
+            and event.type() == QEvent.Type.KeyPress
+            and event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter)
+            and event.modifiers() in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.KeypadModifier)
+        ):
+            index = self.view.currentIndex().siblingAtColumn(2)
+            if self.model.can_edit_priority(index) and isinstance(editor := self.view.indexWidget(index), QComboBox):
+                self.view.scrollTo(index)
+                editor.showPopup()
+                return True
+        return super().eventFilter(watched, event)
 
     def _context_menu(self, point: QPoint) -> None:
         index = self.view.indexAt(point)

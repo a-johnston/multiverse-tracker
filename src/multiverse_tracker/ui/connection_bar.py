@@ -1,6 +1,8 @@
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QWidget
 
+from multiverse_tracker.ui.keyboard import enable_enter_activation
+
 
 class ConnectionBar(QWidget):
     connect_requested = Signal(str, str, str)
@@ -16,6 +18,7 @@ class ConnectionBar(QWidget):
         self.password.setPlaceholderText("Room password")
         self.password.setEchoMode(QLineEdit.EchoMode.Password)
         self.button = QPushButton("Connect")
+        enable_enter_activation(self.button)
         self.error = QLabel()
         self.error.hide()
         self.connected = False

@@ -165,7 +165,6 @@ class Problem(Message):
 @dataclass(frozen=True)
 class Players(Message):
     rows: list[dict]
-    status: str
     yaml_names: list[str] = field(default_factory=list)
 
 

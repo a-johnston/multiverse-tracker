@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from multiverse_tracker.engine.snapshot import LocationGroup
 from multiverse_tracker.session.protocol import SnapshotMsg
+from multiverse_tracker.ui.keyboard import enable_enter_activation
 from multiverse_tracker.ui.models import MATCH_POSITIONS, LogicModel, ModelIndex, Row, TrackerTable, refresh
 
 CHECK_LOGIC = {
@@ -96,6 +97,8 @@ class ChecksPane(QWidget):
         self.hide_out_of_logic.setChecked(True)
         self.hide_out_of_logic.setToolTip("Uncheck to show all unchecked, non-ignored locations.")
         self.hide_excluded = QCheckBox("Hide excluded")
+        for checkbox in (self.hide_out_of_logic, self.hide_excluded):
+            enable_enter_activation(checkbox)
         controls.addWidget(self.filter, 1)
         controls.addWidget(self.hide_out_of_logic)
         controls.addWidget(self.hide_excluded)

@@ -4,7 +4,7 @@ from itertools import count
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QHeaderView, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHeaderView, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from multiverse_tracker.fuzzy import DEFAULT_SEARCH, SearchOptions
 from multiverse_tracker.session import protocol as p
@@ -93,8 +93,6 @@ class PlayersPane(QWidget):
         self._slot_data_dialog: SlotDataDialog | None = None
         self._search_options = DEFAULT_SEARCH
         self._slot_data_requests = count(1)
-        self.status = QLabel()
-        self.status.setWordWrap(True)
         self.model = PlayersModel()
         self.view = TrackerTable(
             self.model,
@@ -117,7 +115,6 @@ class PlayersPane(QWidget):
         self.view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.view.customContextMenuRequested.connect(self._context_menu)
         layout = QVBoxLayout(self)
-        layout.addWidget(self.status)
         layout.addWidget(self.view)
         self.timer = QTimer(self)
         self.timer.setInterval(30000)
@@ -137,14 +134,6 @@ class PlayersPane(QWidget):
             self.admin = message.admin
         else:
             self.yaml_names = message.yaml_names
-            status = message.status
-            if message.rows and self.yaml_names:
-                status = " ".join(filter(None, (status, "Right-click a slot to assign a YAML.")))
-            elif any(row["state"] == "No YAML" for row in message.rows):
-                status = " ".join(filter(None, (status, "No usable YAMLs found. Check the Players folder in Settings.")))
-            if any(row["state"] == "Error" for row in message.rows):
-                status = " ".join(filter(None, (status, "Right-click an Error row and choose Copy slot details.")))
-            self.status.setText(status)
             self.model.replace(
                 sorted(
                     message.rows,

@@ -90,7 +90,7 @@ class SlotDataDialog(QDialog):
 
     def load(self) -> None:
         self._set_editing(False)
-        self.preview_status.setText("Loading slot data…")
+        self.preview_status.setText("Loading slot data")
         self._request = self._next_request()
         self.command.emit(p.RequestSlotData(self._request, self._slot))
 
@@ -188,6 +188,6 @@ class SlotDataDialog(QDialog):
             overrides[key] = value
         self._set_editing(False)
         self.reload.setEnabled(False)
-        self.preview_status.setText("Simulating local logic…")
+        self.preview_status.setText("Simulating local logic")
         self._request = self._next_request()
         self.command.emit(p.PreviewSlotData(self._request, self._slot, overrides))

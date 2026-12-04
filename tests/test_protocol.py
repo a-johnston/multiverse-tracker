@@ -13,6 +13,7 @@ from multiverse_tracker.session import protocol as p
         p.Shutdown(),
         p.Status("connected", "Ready"),
         p.Input("line one\nline two"),
+        p.Players([{"name": "Bob", "state": "No YAML"}], ["Alice"]),
         p.SlotData(5, {"no_logic": 1, "tricks": ["one", "two"], "other": None}),
         p.SnapshotMsg(
             [{"id": 1, "name": "Hi", "region": "R", "group": "default"}],
