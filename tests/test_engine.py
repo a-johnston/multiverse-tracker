@@ -492,6 +492,7 @@ def test_go_mode(engine):
 
 
 def test_entries_sorted_by_group_then_region_and_name(engine):
+    assert list(LocationGroup) == sorted(LocationGroup, reverse=True)
     snap = engine.evaluate(
         "Alice",
         [received("Cave Key")],
@@ -499,11 +500,11 @@ def test_entries_sorted_by_group_then_region_and_name(engine):
         hinted={loc_id(engine, "Free 2")},
     )
     assert [(e.group, e.name) for e in snap.entries] == [
+        (LocationGroup.hinted, "Free 2"),
         (LocationGroup.default, "Cave 1"),
         (LocationGroup.default, "Cave 2"),
         (LocationGroup.default, "Cave 3"),
         (LocationGroup.default, "Free 1"),
-        (LocationGroup.hinted, "Free 2"),
         (LocationGroup.excluded, "Junk Spot"),
     ]
 

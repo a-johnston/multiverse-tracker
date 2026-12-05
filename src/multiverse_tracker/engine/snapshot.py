@@ -1,24 +1,34 @@
 from dataclasses import dataclass, field
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from itertools import chain
 
+_EXCLUDED = 0b01
+_OUT_OF_LOGIC = 0b10
 
-class LocationGroup(StrEnum):
-    """How a tracker entry is shown. Use rank for declaration-order sorting."""
 
-    default = "default"
-    hinted = "hinted"
-    excluded = "excluded"
-    excluded_glitched = "excluded_glitched"
-    hinted_glitched = "hinted_glitched"
-    glitched = "glitched"
-    unconnected = "unconnected"
-    out_of_logic = "out_of_logic"
-    excluded_out_of_logic = "excluded_out_of_logic"
+class LocationGroup(IntEnum):
+    """High bits hold the sort rank; low two bits hold filter flags.
+
+    Declared in descending Checks sort order, also used to group snapshots.
+    """
+
+    hinted = 8 << 2
+    default = 7 << 2
+    hinted_glitched = 6 << 2
+    glitched = 5 << 2
+    out_of_logic = (4 << 2) | _OUT_OF_LOGIC
+    excluded = (3 << 2) | _EXCLUDED
+    excluded_glitched = (2 << 2) | _EXCLUDED
+    excluded_out_of_logic = (1 << 2) | _EXCLUDED | _OUT_OF_LOGIC
+    unconnected = 0
 
     @property
-    def rank(self) -> int:
-        return list(type(self)).index(self)
+    def is_excluded(self) -> bool:
+        return bool(self & _EXCLUDED)
+
+    @property
+    def is_out_of_logic(self) -> bool:
+        return bool(self & _OUT_OF_LOGIC)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +72,7 @@ class Snapshot:
 
     @property
     def excluded_count(self) -> int:
-        return sum(entry.group.startswith("excluded") for entry in chain(self.entries, self.out_of_logic))
+        return sum(entry.group.is_excluded for entry in chain(self.entries, self.out_of_logic))
 
     def logic_label(self, location: int) -> str:
         """How an unchecked location of this slot shows in Hints."""

@@ -19,7 +19,7 @@ from Utils import __version__ as AP_RUNTIME_VERSION
 
 from multiverse_tracker.ap.logic import LogicService
 from multiverse_tracker.engine.logic import LoadProblem, LoadResult, LogicEngine
-from multiverse_tracker.engine.snapshot import ReceivedItem, Snapshot
+from multiverse_tracker.engine.snapshot import Entry, ReceivedItem, Snapshot
 from multiverse_tracker.paths import data_dir
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.session.commands import TrackerCommands
@@ -47,6 +47,11 @@ SERVER_COMMANDS = (
     "!countdown",
     "!admin",
 )
+
+
+def _entry_row(entry: Entry) -> dict[str, Any]:
+    # Keep IPC group names independent of the numeric sort ranks.
+    return {**asdict(entry), "group": entry.group.name}
 
 
 @dataclass
@@ -522,10 +527,10 @@ class SessionClient(CommonContext):
         )
         self.emit(
             p.SnapshotMsg(
-                [asdict(entry) for entry in snap.entries],
+                [_entry_row(entry) for entry in snap.entries],
                 counts,
                 snap.go_mode.value,
-                out_of_logic=[asdict(entry) for entry in snap.out_of_logic],
+                out_of_logic=[_entry_row(entry) for entry in snap.out_of_logic],
             )
         )
         if first:

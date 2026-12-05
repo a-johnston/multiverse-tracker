@@ -139,6 +139,7 @@ class RowsModel(QAbstractTableModel):
             rows.sort(key=lambda row: -self._matches[id(row)].score)
         elif self.sort_column is not None:
             column = self.sort_column
+            # Stable sorts keep visual-order tiebreaks ascending even when the primary key is descending.
             rows.sort(key=lambda row: tuple(self.sort_value(row, c) for c in self._tiebreak if c != column))
             rows.sort(key=lambda row: self.sort_value(row, column), reverse=self.sort_order == Qt.SortOrder.DescendingOrder)
         if rows == self.rows:

@@ -1,5 +1,6 @@
 import re
 from functools import lru_cache
+from itertools import chain
 from typing import Any, ClassVar, cast
 
 from PySide6.QtCore import QPoint, Qt, Signal
@@ -49,10 +50,10 @@ class ChecksModel(LogicModel):
     filter_columns: ClassVar[dict[str, int]] = {"logic": 0, "group": 0, "region": 1, "location": 2}
 
     def logic_state(self, row: Row) -> tuple[str, str | None]:
-        return CHECK_LOGIC[LocationGroup(row["group"])]
+        return CHECK_LOGIC[row["group"]]
 
     def foreground(self, row: Row) -> str | None:
-        return CHECK_LOGIC[LocationGroup(row["group"])][1]
+        return CHECK_LOGIC[row["group"]][1]
 
     def display_value(self, row: Row, column: int) -> Any:
         if column == 2:
@@ -73,11 +74,6 @@ class ChecksModel(LogicModel):
                 return tuple(p - hidden for p in value if p >= hidden)
         return value
 
-    def sort_value(self, row: Row, column: int) -> Any:
-        if column == 0:
-            return LocationGroup(row["group"]).rank
-        return super().sort_value(row, column)
-
 
 class ChecksPane(QWidget):
     ignore_requested = Signal(int)
@@ -89,7 +85,7 @@ class ChecksPane(QWidget):
         self.model = ChecksModel([("group", "Logic"), ("region", "Region"), ("name", "Location")])
         self.view = TrackerTable(self.model, ("", "A longer region name", "A longer location name"))
         self.view.setSortingEnabled(True)
-        self.view.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+        self.view.sortByColumn(self.model.logic_column, Qt.SortOrder.DescendingOrder)
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
         self.filter = QLineEdit()
@@ -113,7 +109,7 @@ class ChecksPane(QWidget):
         self.view.customContextMenuRequested.connect(self._menu)
 
     def apply(self, msg: SnapshotMsg) -> None:
-        self._entries = [*msg.entries, *msg.out_of_logic]
+        self._entries = [{**row, "group": LocationGroup[row["group"]]} for row in chain(msg.entries, msg.out_of_logic)]
         self._refresh()
 
     def _refresh(self) -> None:
@@ -122,8 +118,7 @@ class ChecksPane(QWidget):
         rows = (
             row
             for row in self._entries
-            if not (hide_excluded and row["group"].startswith("excluded"))
-            and not (hide_out_of_logic and row["group"].endswith("out_of_logic"))
+            if not (hide_excluded and row["group"].is_excluded) and not (hide_out_of_logic and row["group"].is_out_of_logic)
         )
         refresh(self.view, self.model, rows, lambda row: (row["id"], row["name"]))
 

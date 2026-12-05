@@ -2,6 +2,7 @@ from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QContextMenuEvent, QWheelEvent
 from PySide6.QtWidgets import QApplication, QComboBox, QMenu
 
+from multiverse_tracker.engine.snapshot import LocationGroup
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.ui.checks_pane import ChecksPane, short_location_name
 from multiverse_tracker.ui.console_pane import ConsolePane
@@ -38,7 +39,7 @@ def test_refresh_keeps_scroll_selection_and_groups(qtbot):
         ]
     )
     pane.apply(msg)
-    assert pane.model.rows[0]["group"] == "hinted"
+    assert pane.model.rows[0]["group"] is LocationGroup.hinted
 
 
 def test_checks_actions_emit_ids(qtbot):
@@ -470,43 +471,70 @@ def test_sort_order_does_not_depend_on_how_it_was_reached():
     assert [r["b"] for r in direct.rows] == [r["b"] for r in detour.rows] == ["Z", "Y", "X"]
 
 
-def test_checks_group_rank_order(qtbot):
+def test_checks_default_logic_sort_prioritizes_hinted_checks(qtbot):
     pane = ChecksPane()
     qtbot.addWidget(pane)
     pane.apply(
         p.SnapshotMsg(
             [
                 {"id": n, "name": name, "group": group, "region": "R"}
-                for n, (name, group) in enumerate([("A", "excluded"), ("B", "hinted"), ("Z", "default")])
+                for n, (name, group) in enumerate([("A", "glitched"), ("B", "excluded"), ("C", "default"), ("Z", "hinted")])
             ],
             {},
             "no",
         )
     )
-    assert [r["group"] for r in pane.model.rows] == ["default", "hinted", "excluded"]
+    header = pane.view.horizontalHeader()
+    assert header.sortIndicatorSection() == 0
+    assert header.sortIndicatorOrder() == Qt.SortOrder.DescendingOrder
+    expected = [LocationGroup.hinted, LocationGroup.default, LocationGroup.glitched, LocationGroup.excluded]
+    assert [r["group"] for r in pane.model.rows] == expected
     pane.filter.setText("Z")
     assert [r["name"] for r in pane.model.rows] == ["Z"]
+    pane.filter.clear()
+    pane.view.sortByColumn(1, Qt.SortOrder.AscendingOrder)
+    # All regions tie, so Logic uses the same ranks in ascending order.
+    assert [r["group"] for r in pane.model.rows] == expected[::-1]
 
 
 def test_checks_hide_out_of_logic_and_excluded_independently(qtbot):
     pane = ChecksPane()
     qtbot.addWidget(pane)
-    groups = ["default", "hinted", "hinted_glitched", "glitched", "unconnected", "out_of_logic", "excluded_out_of_logic"]
-    entries = [{"id": i, "name": str(i), "region": "R", "group": group} for i, group in enumerate(groups)]
-    pane.apply(p.SnapshotMsg(entries[:-2], {}, "no", out_of_logic=entries[-2:]))
-    assert [r["group"] for r in pane.model.rows] == groups[:-2]
+    groups = [
+        LocationGroup.hinted,
+        LocationGroup.default,
+        LocationGroup.hinted_glitched,
+        LocationGroup.glitched,
+        LocationGroup.out_of_logic,
+        LocationGroup.excluded,
+        LocationGroup.excluded_glitched,
+        LocationGroup.excluded_out_of_logic,
+        LocationGroup.unconnected,
+    ]
+    outside = {LocationGroup.out_of_logic, LocationGroup.excluded_out_of_logic}
+    excluded = {LocationGroup.excluded, LocationGroup.excluded_glitched, LocationGroup.excluded_out_of_logic}
+    rows = {group: {"id": i, "name": str(i), "region": "R", "group": group.name} for i, group in enumerate(reversed(groups))}
+    pane.apply(
+        p.SnapshotMsg(
+            [row for group, row in rows.items() if group not in outside],
+            {},
+            "no",
+            out_of_logic=[row for group, row in rows.items() if group in outside],
+        )
+    )
+    assert [r["group"] for r in pane.model.rows] == [group for group in groups if group not in outside]
     pane.hide_out_of_logic.setChecked(False)
     assert [r["group"] for r in pane.model.rows] == groups
-    colors = ["#dddddd", "#AF99EF", "#C080DF", "#6495ED", "#FF7700", None, None]
+    colors = ["#AF99EF", "#dddddd", "#C080DF", "#6495ED", None, "#999999", "#8f8fb5", None, "#FF7700"]
     for i, color in enumerate(colors):
         idx = pane.model.index(i, 0)
         assert idx.data() == ""
         assert idx.data(LOGIC_COLOR) == (QColor(color) if color else None)
-    assert pane.model.index(5, 0).data(Qt.ItemDataRole.ToolTipRole) == "Not in logic"
+    assert pane.model.index(4, 0).data(Qt.ItemDataRole.ToolTipRole) == "Not in logic"
     pane.hide_excluded.setChecked(True)
-    assert [r["group"] for r in pane.model.rows] == groups[:-1]
+    assert [r["group"] for r in pane.model.rows] == [group for group in groups if group not in excluded]
     pane.hide_out_of_logic.setChecked(True)
-    assert [r["group"] for r in pane.model.rows] == groups[:-2]
+    assert [r["group"] for r in pane.model.rows] == [group for group in groups if group not in outside | excluded]
 
 
 def test_console_plaintext_colors_cap_and_position(qtbot):
