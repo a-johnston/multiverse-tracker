@@ -1,10 +1,10 @@
-"""Shared model-based views and palette, with stable identity refreshes."""
+"""Shared model-based views, with stable identity refreshes."""
 
 from collections.abc import Callable, Iterable, Sequence
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QPersistentModelIndex, QPointF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPalette, QShowEvent, QTextCharFormat, QTextLayout
+from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QObject, QPersistentModelIndex, QPointF, Qt, QTimer
+from PySide6.QtGui import QPainter, QPalette, QShowEvent, QTextCharFormat, QTextLayout
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -16,29 +16,8 @@ from PySide6.QtWidgets import (
 )
 
 from multiverse_tracker.fuzzy import DEFAULT_SEARCH, SearchOptions
+from multiverse_tracker.ui import theme
 from multiverse_tracker.ui.table_filter import RowMatch, SearchText, TableFilter
-
-PALETTE = {
-    "default": "#dddddd",
-    "hinted": "#AF99EF",
-    "excluded": "#999999",
-    "excluded_glitched": "#8f8fb5",
-    "hinted_glitched": "#c080df",
-    "glitched": "#6495ED",
-    "unconnected": "#FF7700",
-    "plum": "#AF99EF",
-    "red": "#EE0000",
-    "green": "#00FF7F",
-    "yellow": "#FAFAD2",
-    "blue": "#6495ED",
-    "cyan": "#00EEEE",
-    "magenta": "#EE00EE",
-    "white": "#FFFFFF",
-    "orange": "#FF7700",
-    "slateblue": "#6D8BE8",
-    "salmon": "#FA8072",
-}
-
 
 # Qt roles and IPC rows contain heterogeneous, extensible values.
 type Row = dict[str, Any]
@@ -91,8 +70,12 @@ class RowsModel(QAbstractTableModel):
             return None if value is None or value == "" else str(value)
         if role == Qt.ItemDataRole.EditRole:
             return row.get(self.columns[index.column()][0], "")
-        if role == Qt.ItemDataRole.ForegroundRole and row.get("group") in PALETTE:
-            return QColor(PALETTE[row["group"]])
+        if role == Qt.ItemDataRole.ForegroundRole:
+            return theme.color(self.foreground(row))
+
+    def foreground(self, row: Row) -> str | None:
+        """The theme color a row's text is drawn in; None for the plain text color."""
+        return None
 
     def display_value(self, row: Row, column: int) -> Any:
         return row.get(self.columns[column][0], "")
@@ -189,7 +172,7 @@ class LogicModel(RowsModel):
         ):
             label, color = self.logic_state(self.rows[index.row()])
             if role == LOGIC_COLOR:
-                return QColor(PALETTE[color]) if color else None
+                return theme.color(color)
             return label
         return super().data(index, role)
 
@@ -219,7 +202,7 @@ class TrackerCellDelegate(QStyledItemDelegate):
         layout = QTextLayout(text, opt.font)
         underline = QTextCharFormat()
         underline.setUnderlineStyle(QTextCharFormat.UnderlineStyle.SingleUnderline)
-        underline.setUnderlineColor(QColor(PALETTE["yellow"]))
+        underline.setUnderlineColor(theme.COLORS["match"])
         formats = []
         offset = 0  # Qt indexes text by UTF-16 code units, whereas the matcher uses code points.
         for i, (original, visible) in enumerate(zip(opt.text, text)):
@@ -267,16 +250,32 @@ class TrackerTable(QTableView):
         header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         header.customContextMenuRequested.connect(lambda _: self.fit_columns())
         header.setToolTip("Right-click to fit columns to the pane. Drag column dividers to resize manually.")
-        metrics = header.fontMetrics()
-        self._minimums = [max(header.minimumSectionSize(), metrics.horizontalAdvance(label) + 16) for _, label in model.columns]
-        self._defaults = [
-            max(self._minimums[i], metrics.horizontalAdvance(samples[i] if i < len(samples) else label) + 26)
-            for i, (_, label) in enumerate(model.columns)
-        ]
+        self._samples = samples
+        self._measure()
         self._initial_fit = True
         self._logic_column = model.logic_column if isinstance(model, LogicModel) else None
         self._use_defaults()
         self._compact_logic_column()
+
+    def _measure(self) -> None:
+        header = self.horizontalHeader()
+        metrics, columns, samples = header.fontMetrics(), cast("RowsModel", self.model()).columns, self._samples
+        self._minimums = [max(header.minimumSectionSize(), metrics.horizontalAdvance(label) + 16) for _, label in columns]
+        self._defaults = [
+            max(self._minimums[i], metrics.horizontalAdvance(samples[i] if i < len(samples) else label) + 26)
+            for i, (_, label) in enumerate(columns)
+        ]
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.FontChange:
+            # Row heights and column minimums were measured with the old font, and Qt only measures rows
+            # again on a style change. This is its own measure: room for a line of text, or the style's default.
+            rows = self.verticalHeader()
+            style_default = self.style().pixelMetric(QStyle.PixelMetric.PM_HeaderDefaultSectionSizeVertical, None, rows)
+            rows.setDefaultSectionSize(max(rows.minimumSectionSize(), style_default))
+            self._measure()
+            self._compact_logic_column()
 
     def _compact_logic_column(self) -> None:
         if self._logic_column is not None:

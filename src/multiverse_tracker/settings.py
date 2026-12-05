@@ -6,8 +6,10 @@ import os
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from multiverse_tracker import theme
 from multiverse_tracker.fuzzy import DEFAULT_SCORE_PERCENT, MAX_SCORE_PERCENT, MIN_SCORE_PERCENT, SearchOptions
 from multiverse_tracker.storage import atomic_json
+from multiverse_tracker.theme import Appearance
 
 __all__ = ["AppSettings", "load", "players_path", "save"]
 
@@ -24,6 +26,22 @@ class AppSettings:
     fuzzy_search: bool = True
     fuzzy_min_score: int = DEFAULT_SCORE_PERCENT
     fuzzy_require_all_terms: bool = False
+    theme: str = "system"
+    theme_colors: dict[str, dict[str, str]] = field(default_factory=dict)  # Changes to each base's colors.
+    font_family: str = ""
+    font_size: int = 0
+
+    @property
+    def appearance(self) -> Appearance:
+        return Appearance(
+            self.theme, {base: dict(colors) for base, colors in self.theme_colors.items()}, self.font_family, self.font_size
+        )
+
+    @appearance.setter
+    def appearance(self, value: Appearance) -> None:
+        self.theme = value.theme
+        self.theme_colors = {base: dict(colors) for base, colors in value.colors.items() if colors}
+        self.font_family, self.font_size = value.font_family, value.font_size
 
     @property
     def search_options(self) -> SearchOptions:
@@ -43,6 +61,15 @@ def players_path(s: AppSettings) -> Path:
 def _valid(name: str, value: object, default: object) -> bool:
     if name == "fuzzy_min_score":
         return type(value) is int and MIN_SCORE_PERCENT <= value <= MAX_SCORE_PERCENT
+    if name == "theme":
+        return value in theme.MODES
+    if name == "theme_colors":
+        return isinstance(value, dict) and all(
+            base in theme.BASES and isinstance(colors, dict) and all(map(theme.valid_color, colors.values()))
+            for base, colors in value.items()
+        )
+    if name == "font_size":
+        return type(value) is int and (value == 0 or theme.MIN_FONT_SIZE <= value <= theme.MAX_FONT_SIZE)
     if isinstance(default, dict):
         return isinstance(value, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in value.items())
     return type(value) is type(default)

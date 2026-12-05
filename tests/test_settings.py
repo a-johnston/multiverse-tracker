@@ -22,6 +22,10 @@ def test_settings_round_trip(tmp_path):
         fuzzy_search=False,
         fuzzy_min_score=72,
         fuzzy_require_all_terms=True,
+        theme="light",
+        theme_colors={"light": {"hinted": "#123456"}},
+        font_family="Noto Sans",
+        font_size=14,
     )
     save(path, value)
     loaded = load(path)
@@ -81,3 +85,31 @@ def test_old_worlds_dirs_ignored(tmp_path):
     path = tmp_path / "settings.json"
     path.write_text('{"worlds_dirs": ["/old"]}')
     assert load(path) == AppSettings()
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("theme", '"neon"'),
+        ("theme_colors", '{"neon": {}}'),
+        ("theme_colors", '{"dark": {"text": "white"}}'),
+        ("theme_colors", '{"dark": []}'),
+        ("font_size", "3"),
+        ("font_size", "true"),
+        ("font_family", "5"),
+    ],
+)
+def test_invalid_appearance_settings_use_defaults(tmp_path, caplog, field, value):
+    path = tmp_path / "settings.json"
+    path.write_text(f'{{"{field}": {value}}}')
+    assert load(path).appearance == AppSettings().appearance
+    assert field in caplog.text
+
+
+def test_appearance_round_trips_and_drops_empty_changes():
+    from multiverse_tracker.theme import Appearance
+
+    s = AppSettings()
+    s.appearance = Appearance("dark", {"dark": {"text": "#ffffff"}, "light": {}}, "Mono", 12)
+    assert s.theme_colors == {"dark": {"text": "#ffffff"}}
+    assert s.appearance == Appearance("dark", {"dark": {"text": "#ffffff"}}, "Mono", 12)

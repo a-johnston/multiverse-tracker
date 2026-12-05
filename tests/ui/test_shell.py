@@ -1,13 +1,10 @@
 from PySide6.QtCore import QObject, QPoint, Qt, Signal
-from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QCheckBox, QInputDialog, QLineEdit, QMessageBox, QTabBar, QToolButton
 
 from multiverse_tracker import cli
 from multiverse_tracker.session import protocol as p
-from multiverse_tracker.ui.app import apply_theme
 from multiverse_tracker.ui.connection_bar import ConnectionBar
 from multiverse_tracker.ui.main_window import MainWindow
-from multiverse_tracker.ui.models import PALETTE
 
 
 class Host(QObject):
@@ -245,9 +242,12 @@ def test_top_bar_separates_view_from_dialog_buttons(qtbot, monkeypatch, tmp_path
     qtbot.addWidget(window)
     top = window.menuWidget()
     assert top is not None
-    view, admin, settings = top.findChildren(QToolButton)
+    view, layout, admin, settings = top.findChildren(QToolButton)
     assert view.text() == "View" and view.menu() is window.view_menu
-    assert view.menu().actions() == [dock.toggleViewAction() for dock in window.docks.values()]
+    actions = view.menu().actions()
+    assert actions[:4] == [dock.toggleViewAction() for dock in window.docks.values()]
+    assert actions[4].isSeparator() and actions[5].text() == "Theme"
+    assert layout.text() == "Layout" and layout.menu() is window.layout_menu
     assert admin is window.admin_login and admin.menu() is None
     assert settings.text() == "Settings" and settings.menu() is None
     settings.click()
@@ -375,32 +375,6 @@ def test_enter_does_not_disconnect_a_connected_session(qtbot):
         bar.name.returnPressed.emit()
     with qtbot.waitSignal(bar.disconnect_requested):
         bar.button.click()
-
-
-def _contrast(a, b):
-    def luminance(color):
-        def channel(value):
-            value /= 255
-            return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
-
-        return 0.2126 * channel(color.red()) + 0.7152 * channel(color.green()) + 0.0722 * channel(color.blue())
-
-    high, low = sorted((luminance(a), luminance(b)), reverse=True)
-    return (high + 0.05) / (low + 0.05)
-
-
-def test_theme_keeps_every_palette_color_readable(qtbot):
-    app = QApplication.instance()
-    assert isinstance(app, QApplication)
-    previous = app.palette()
-    try:
-        apply_theme(app)
-        base = app.palette().color(QPalette.ColorRole.Base)
-        assert _contrast(app.palette().color(QPalette.ColorRole.Text), base) >= 4.5
-        for name, value in PALETTE.items():
-            assert _contrast(QColor(value), base) >= 3, name
-    finally:
-        app.setPalette(previous)
 
 
 def test_cli_passes_address_name_and_password_unchanged(monkeypatch):

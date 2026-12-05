@@ -18,7 +18,7 @@ from multiverse_tracker.ui.keyboard import enable_enter_activation
 from multiverse_tracker.ui.models import MATCH_POSITIONS, LogicModel, ModelIndex, Row, TrackerTable, refresh
 
 CHECK_LOGIC = {
-    LocationGroup.default: ("In logic", "default"),
+    LocationGroup.default: ("In logic", "in_logic"),
     LocationGroup.hinted: ("Hinted", "hinted"),
     LocationGroup.excluded: ("Excluded", "excluded"),
     LocationGroup.excluded_glitched: ("Excluded + glitched", "excluded_glitched"),
@@ -50,6 +50,9 @@ class ChecksModel(LogicModel):
 
     def logic_state(self, row: Row) -> tuple[str, str | None]:
         return CHECK_LOGIC[LocationGroup(row["group"])]
+
+    def foreground(self, row: Row) -> str | None:
+        return CHECK_LOGIC[LocationGroup(row["group"])][1]
 
     def display_value(self, row: Row, column: int) -> Any:
         if column == 2:

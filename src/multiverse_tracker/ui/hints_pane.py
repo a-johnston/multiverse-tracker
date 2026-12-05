@@ -46,7 +46,7 @@ class HintModel(LogicModel):
 
     def logic_state(self, row: Row) -> tuple[str, str | None]:
         label = "Found" if row.get("found") else row.get("logic", "Unknown")
-        return label, {"In logic": "hinted", "Glitched": "hinted_glitched", "Found": "green"}.get(label)
+        return label, {"In logic": "hinted", "Glitched": "hinted_glitched", "Found": "found"}.get(label)
 
     def can_edit_priority(self, index: ModelIndex) -> bool:
         if not index.isValid() or index.column() != 2:

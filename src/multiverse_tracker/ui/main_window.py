@@ -1,9 +1,12 @@
 import base64
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any, cast
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCloseEvent, QKeyEvent
+from PySide6.QtCore import QByteArray, QObject, Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QKeyEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QDockWidget,
     QHBoxLayout,
@@ -19,10 +22,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from multiverse_tracker import settings
+from multiverse_tracker import settings, theme
 from multiverse_tracker.ap.install import InstallError, read_version
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.storage import atomic_json, read_json
+from multiverse_tracker.theme import Appearance
+from multiverse_tracker.ui import theme as ui_theme
 from multiverse_tracker.ui.checks_pane import ChecksPane
 from multiverse_tracker.ui.connection_bar import ConnectionBar
 from multiverse_tracker.ui.console_pane import ConsolePane
@@ -33,6 +38,29 @@ from multiverse_tracker.ui.settings_dialog import SettingsDialog
 from multiverse_tracker.ui.status_strip import StatusStrip
 
 STATE_VERSION = 3
+
+
+def _app() -> QApplication:
+    return cast("QApplication", QApplication.instance())
+
+
+def _encode(data: QByteArray) -> str:
+    return bytes(data.toBase64().data()).decode()
+
+
+def _decode(value: object) -> bytes:
+    try:
+        return base64.b64decode(value, validate=True) if isinstance(value, str) else b""
+    except ValueError:
+        return b""
+
+
+def _read_layouts(path: Path) -> dict[str, dict[str, str]]:
+    raw = read_json(path, {})
+    layouts = raw.get("layouts") if isinstance(raw, dict) else None
+    if not isinstance(layouts, dict):
+        return {}
+    return {name: layout for name, layout in layouts.items() if isinstance(name, str) and isinstance(layout, dict)}
 
 
 class PaneDock(QDockWidget):
@@ -58,6 +86,13 @@ class MainWindow(QMainWindow):
         self.settings_path = Path(settings_path)
         self.settings = settings.load(self.settings_path)
         self.state_path = self.settings_path.with_name("ui_state.json")
+        self.layouts_path = self.settings_path.with_name("layouts.json")
+        self.layouts = _read_layouts(self.layouts_path)  # Saved layouts by name, as layout_state() makes them.
+        # Before any widget is built, so tables measure with the chosen font.
+        self._appearance = self.settings.appearance  # What's on screen, which a Settings preview can change.
+        self._applying_appearance = False
+        ui_theme.apply(_app(), self._appearance)
+        self._scheme_connection = QApplication.styleHints().colorSchemeChanged.connect(self._color_scheme_changed)
         self.setWindowTitle("Multiverse Tracker")
         self.resize(1000, 700)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
@@ -88,6 +123,7 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.ap_version)
         for name, pane in [("Checks", self.checks), ("Hints", self.hints), ("Console", self.console), ("Players", self.players)]:
             self.add_pane(name, pane)
+        self._add_theme_menu()
         self.checks.ignore_requested.connect(lambda code: host.send(p.Ignore(code)))
         self.checks.explain_requested.connect(lambda name: host.send(p.Input("/explain " + name)))
         self.hints.status_changed.connect(lambda player, location, status: host.send(p.SetHintStatus(player, location, status)))
@@ -98,6 +134,8 @@ class MainWindow(QMainWindow):
         for name in ("Hints", "Console", "Players"):
             self.tabifyDockWidget(self.docks["Checks"], self.docks[name])
         self.docks["Checks"].raise_()
+        # The window's position isn't part of the default, so a reset leaves the window where it is.
+        self._default_layout = {key: value for key, value in self.layout_state().items() if key != "geometry"}
         self._restore()
         # Closing the Players tab (View menu or its close button) switches the feature off in the session:
         # no tracker API polling and no logic for other players. Tabbing away from it doesn't.
@@ -186,6 +224,13 @@ class MainWindow(QMainWindow):
         self.view_menu = QMenu(view)
         view.setMenu(self.view_menu)
         view.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        layouts = QToolButton(top)
+        layouts.setText("Layout")
+        self.layout_menu = QMenu(layouts)
+        self.delete_layout_menu = QMenu("Delete layout", self.layout_menu)
+        self.layout_menu.aboutToShow.connect(self._fill_layout_menu)
+        layouts.setMenu(self.layout_menu)
+        layouts.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.admin_login = QToolButton(top)
         self.admin_login.setText("Admin login")
         self.admin_login.setEnabled(False)
@@ -193,9 +238,10 @@ class MainWindow(QMainWindow):
         settings_button = QToolButton(top)
         settings_button.setText("Settings")
         settings_button.clicked.connect(self.configure)
-        for button in (view, self.admin_login, settings_button):
+        for button in (view, layouts, self.admin_login, settings_button):
             button.setAutoRaise(True)
         layout.addWidget(view)
+        layout.addWidget(layouts)
         layout.addStretch()
         layout.addWidget(self.admin_login)
         layout.addWidget(settings_button)
@@ -264,20 +310,115 @@ class MainWindow(QMainWindow):
 
     def _restore(self) -> None:
         raw = read_json(self.state_path, {})
+        raw = raw if isinstance(raw, dict) else {}
+        self.apply_layout(raw)
+        self.checks.hide_excluded.setChecked(bool(raw.get("hide_excluded", False)))
+        self.checks.hide_out_of_logic.setChecked(bool(raw.get("hide_out_of_logic", True)))
+        self.hints.hide_found.setChecked(bool(raw.get("hide_found", False)))
+
+    def layout_state(self) -> dict[str, str]:
+        """The window, its panes and the Checks and Hints columns, as a layout preset or ui_state.json saves them."""
+        return {
+            "geometry": _encode(self.saveGeometry()),
+            "state": _encode(self.saveState(STATE_VERSION)),
+            "checks_header": _encode(self.checks.view.horizontalHeader().saveState()),
+            "hints_header": _encode(self.hints.view.horizontalHeader().saveState()),
+        }
+
+    def apply_layout(self, layout: Mapping[str, Any]) -> bool:
+        """Restore what a layout has; anything it lacks is left alone. False when its panes couldn't be restored."""
+        if geometry := _decode(layout.get("geometry")):
+            self.restoreGeometry(geometry)
+        restored = self.restoreState(_decode(layout.get("state")), STATE_VERSION)
+        for name, pane in (("checks", self.checks), ("hints", self.hints)):
+            header = pane.view.horizontalHeader()
+            pane.view.restore_header(_decode(layout.get(name + "_header")))
+            pane.model.set_tiebreak([header.logicalIndex(i) for i in range(header.count())])
+            pane.view.sortByColumn(header.sortIndicatorSection(), header.sortIndicatorOrder())
+        self.hints.view.horizontalHeader().setSortIndicatorShown(True)  # the filter text itself isn't saved
+        return restored
+
+    def _fill_layout_menu(self) -> None:
+        menu, delete = self.layout_menu, self.delete_layout_menu
+        menu.clear()
+        delete.clear()
+        names = sorted(self.layouts, key=str.casefold)
+        for name in names:
+            menu.addAction(name).triggered.connect(lambda _=False, name=name: self.load_layout(name))
+            delete.addAction(name).triggered.connect(lambda _=False, name=name: self.delete_layout(name))
+        if names:
+            menu.addSeparator()
+        menu.addAction("Save layout as…").triggered.connect(self.save_layout_as)
+        menu.addMenu(delete)
+        delete.setEnabled(bool(names))
+        menu.addSeparator()
+        menu.addAction("Reset to default layout").triggered.connect(self.reset_layout)
+
+    def load_layout(self, name: str) -> None:
+        if name in self.layouts and not self.apply_layout(self.layouts[name]):
+            self.statusBar().showMessage(f"The panes of layout “{name}” couldn't be restored.")
+
+    def save_layout_as(self) -> None:
+        name, ok = QInputDialog.getText(self, "Save layout", "Layout name:")
+        name = name.strip()
+        if not ok or not name:
+            return
+        if name in self.layouts:
+            answer = QMessageBox.question(self, "Replace layout", f"Replace the saved layout “{name}”?")
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self.layouts[name] = self.layout_state()
+        self._write_layouts()
+        self.statusBar().showMessage(f"Layout “{name}” saved.")
+
+    def delete_layout(self, name: str) -> None:
+        if QMessageBox.question(self, "Delete layout", f"Delete the saved layout “{name}”?") == QMessageBox.StandardButton.Yes:
+            self.layouts.pop(name, None)
+            self._write_layouts()
+
+    def reset_layout(self) -> None:
+        self.apply_layout(self._default_layout)
+        for pane in (self.checks, self.hints):
+            pane.view.fit_columns()
+
+    def _write_layouts(self) -> None:
+        atomic_json(self.layouts_path, {"layouts": self.layouts})
+
+    def _add_theme_menu(self) -> None:
+        self.view_menu.addSeparator()
+        menu = self.view_menu.addMenu("Theme")
+        group = QActionGroup(menu)
+        self.theme_actions: dict[str, QAction] = {}
+        for mode, label in theme.MODES.items():
+            action = QAction(label, group)
+            action.setCheckable(True)
+            action.triggered.connect(lambda _=False, mode=mode: self.set_theme(mode))
+            menu.addAction(action)
+            self.theme_actions[mode] = action
+        self.theme_actions[self._appearance.theme].setChecked(True)
+        menu.addSeparator()
+        menu.addAction("Customize…").triggered.connect(lambda: self.configure(appearance=True))
+
+    def set_theme(self, mode: str) -> None:
+        self.settings.theme = mode
+        settings.save(self.settings_path, self.settings)
+        self._apply_appearance(self.settings.appearance)
+
+    def _apply_appearance(self, appearance: Appearance) -> None:
+        self._appearance = appearance
+        self._applying_appearance = True
         try:
-            self.restoreGeometry(base64.b64decode(raw.get("geometry", "")))
-            self.restoreState(base64.b64decode(raw.get("state", "")), STATE_VERSION)
-            for name, pane in (("checks", self.checks), ("hints", self.hints)):
-                header = pane.view.horizontalHeader()
-                pane.view.restore_header(base64.b64decode(raw.get(name + "_header", "")))
-                pane.model.set_tiebreak([header.logicalIndex(i) for i in range(header.count())])
-                pane.view.sortByColumn(header.sortIndicatorSection(), header.sortIndicatorOrder())
-            self.hints.view.horizontalHeader().setSortIndicatorShown(True)  # the filter text itself isn't saved
-            self.checks.hide_excluded.setChecked(bool(raw.get("hide_excluded", False)))
-            self.checks.hide_out_of_logic.setChecked(bool(raw.get("hide_out_of_logic", True)))
-            self.hints.hide_found.setChecked(bool(raw.get("hide_found", False)))
-        except (ValueError, TypeError, AttributeError):
-            pass
+            ui_theme.apply(_app(), appearance)
+        finally:
+            self._applying_appearance = False
+        self.theme_actions[appearance.theme].setChecked(True)
+        self.console.recolor()
+        for view in (self.checks.view, self.hints.view, self.players.view):
+            view.viewport().update()  # Status colors can change without the palette changing.
+
+    def _color_scheme_changed(self) -> None:
+        if self._appearance.theme == "system" and not self._applying_appearance:
+            self._apply_appearance(self._appearance)
 
     def on_message(self, message: p.Message) -> None:
         if isinstance(message, p.SnapshotMsg):
@@ -375,14 +516,23 @@ class MainWindow(QMainWindow):
         self.console.line.set_search_options(options)
         self.players.set_search_options(options)
 
-    def configure(self, *, restart: bool | None = None) -> bool:
-        dialog = SettingsDialog(self, self.settings.archipelago_dir, self.settings.players_dir, self.settings.search_options)
-        if not dialog.exec():
+    def configure(self, *, restart: bool | None = None, appearance: bool = False) -> bool:
+        """Open Settings, at Appearance if asked. Appearance changes show as they're made and are undone on Cancel."""
+        s, saved = self.settings, self.settings.appearance
+        dialog = SettingsDialog(self, s.archipelago_dir, s.players_dir, s.search_options, saved)
+        if appearance:
+            dialog.show_appearance()
+        dialog.appearance_changed.connect(self._apply_appearance)
+        accepted = dialog.exec()
+        if (final := dialog.appearance() if accepted else saved) != self._appearance:
+            self._apply_appearance(final)
+        if not accepted:
             return False
         folders = dialog.archipelago_dir(), dialog.players_dir()
         folders_changed = folders != (self.settings.archipelago_dir, self.settings.players_dir)
         self.settings.archipelago_dir, self.settings.players_dir = folders
         self.settings.search_options = dialog.search_options()
+        self.settings.appearance = dialog.appearance()
         settings.save(self.settings_path, self.settings)
         self._update_search_options()
         should_restart = folders_changed if restart is None else restart
@@ -400,16 +550,16 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         atomic_json(
             self.state_path,
-            {
-                "geometry": bytes(self.saveGeometry().toBase64().data()).decode(),
-                "state": bytes(self.saveState(STATE_VERSION).toBase64().data()).decode(),
-                "checks_header": bytes(self.checks.view.horizontalHeader().saveState().toBase64().data()).decode(),
-                "hints_header": bytes(self.hints.view.horizontalHeader().saveState().toBase64().data()).decode(),
+            self.layout_state()
+            | {
                 "hide_excluded": self.checks.hide_excluded.isChecked(),
                 "hide_out_of_logic": self.checks.hide_out_of_logic.isChecked(),
                 "hide_found": self.hints.hide_found.isChecked(),
             },
         )
+        if self._scheme_connection is not None:  # A closed window no longer restyles the app.
+            QObject.disconnect(self._scheme_connection)
+            self._scheme_connection = None
         self._set_room_connected(False)
         self.host.stop()
         super().closeEvent(event)

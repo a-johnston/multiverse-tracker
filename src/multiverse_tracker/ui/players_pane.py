@@ -3,12 +3,11 @@ from datetime import UTC, datetime
 from itertools import count
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QHeaderView, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from multiverse_tracker.fuzzy import DEFAULT_SEARCH, SearchOptions
 from multiverse_tracker.session import protocol as p
-from multiverse_tracker.ui.models import PALETTE, ModelIndex, Row, RowsModel, TrackerTable
+from multiverse_tracker.ui.models import ModelIndex, Row, RowsModel, TrackerTable
 from multiverse_tracker.ui.slot_data_dialog import SlotDataDialog
 
 
@@ -74,11 +73,10 @@ class PlayersModel(RowsModel):
                     return f"{row['excluded'] + row['ignored']} unchecked ({row['excluded']} excluded, {row['ignored']} ignored)"
             if role == Qt.ItemDataRole.TextAlignmentRole and 3 <= column <= 7:
                 return Qt.AlignmentFlag.AlignCenter.value
-            if role == Qt.ItemDataRole.ForegroundRole and row["state"] == "Goal":
-                return QColor("#999999")
-            if role == Qt.ItemDataRole.ForegroundRole and row["state"] == "Error":
-                return QColor(PALETTE["red"])
         return super().data(index, role)
+
+    def foreground(self, row: Row) -> str | None:
+        return {"Goal": "goal", "Error": "error"}.get(row["state"])
 
 
 class PlayersPane(QWidget):
