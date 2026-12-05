@@ -254,6 +254,26 @@ def test_top_bar_separates_view_from_dialog_buttons(qtbot, monkeypatch, tmp_path
     assert len(calls) == 1
 
 
+def test_settings_shortcut_works_from_a_focused_input(qtbot, monkeypatch, tmp_path):
+    from multiverse_tracker.ui.settings_dialog import SettingsDialog
+
+    calls = []
+    monkeypatch.setattr(SettingsDialog, "exec", lambda self: calls.append(self) or 0)
+    window = MainWindow(Host(), tmp_path / "s.json")
+    qtbot.addWidget(window)
+    window.show()
+    window.activateWindow()
+    address = window.bar.address
+    address.setFocus()
+    qtbot.waitUntil(address.hasFocus)
+
+    qtbot.keyClick(address, Qt.Key.Key_Comma)
+    assert address.text() == "," and not calls
+    qtbot.keyClick(address, Qt.Key.Key_Comma, Qt.KeyboardModifier.ControlModifier)
+    assert len(calls) == 1
+    assert address.text() == ","
+
+
 def test_admin_login_is_available_without_players_view_and_clears_password(qtbot, tmp_path):
     host = Host()
     window = MainWindow(host, tmp_path / "s.json")

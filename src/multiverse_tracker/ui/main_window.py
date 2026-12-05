@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from PySide6.QtCore import QByteArray, QObject, Qt, QTimer
-from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QKeyEvent
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QKeyEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -238,6 +238,12 @@ class MainWindow(QMainWindow):
         settings_button = QToolButton(top)
         settings_button.setText("Settings")
         settings_button.clicked.connect(self.configure)
+        # Qt maps Ctrl in a key sequence to Command on macOS.
+        settings_key = QKeySequence("Ctrl+,")
+        settings_shortcut = QShortcut(settings_key, self)
+        settings_shortcut.setAutoRepeat(False)
+        settings_shortcut.activated.connect(settings_button.click)
+        settings_button.setToolTip(f"Settings ({settings_key.toString(QKeySequence.SequenceFormat.NativeText)})")
         for button in (view, layouts, self.admin_login, settings_button):
             button.setAutoRaise(True)
         layout.addWidget(view)
