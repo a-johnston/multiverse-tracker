@@ -486,15 +486,17 @@ def test_checks_default_logic_sort_prioritizes_hinted_checks(qtbot):
     )
     header = pane.view.horizontalHeader()
     assert header.sortIndicatorSection() == 0
-    assert header.sortIndicatorOrder() == Qt.SortOrder.DescendingOrder
+    assert header.sortIndicatorOrder() == Qt.SortOrder.AscendingOrder
     expected = [LocationGroup.hinted, LocationGroup.default, LocationGroup.glitched, LocationGroup.excluded]
     assert [r["group"] for r in pane.model.rows] == expected
     pane.filter.setText("Z")
     assert [r["name"] for r in pane.model.rows] == ["Z"]
     pane.filter.clear()
+    pane.view.sortByColumn(0, Qt.SortOrder.DescendingOrder)
+    assert [r["group"] for r in pane.model.rows] == expected[::-1]
     pane.view.sortByColumn(1, Qt.SortOrder.AscendingOrder)
     # All regions tie, so Logic uses the same ranks in ascending order.
-    assert [r["group"] for r in pane.model.rows] == expected[::-1]
+    assert [r["group"] for r in pane.model.rows] == expected
 
 
 def test_checks_hide_out_of_logic_and_excluded_independently(qtbot):

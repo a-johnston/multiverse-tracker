@@ -492,7 +492,7 @@ def test_go_mode(engine):
 
 
 def test_entries_sorted_by_group_then_region_and_name(engine):
-    assert list(LocationGroup) == sorted(LocationGroup, reverse=True)
+    assert list(LocationGroup) == sorted(LocationGroup)
     snap = engine.evaluate(
         "Alice",
         [received("Cave Key")],

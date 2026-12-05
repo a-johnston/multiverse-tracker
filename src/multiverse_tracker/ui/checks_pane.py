@@ -85,7 +85,7 @@ class ChecksPane(QWidget):
         self.model = ChecksModel([("group", "Logic"), ("region", "Region"), ("name", "Location")])
         self.view = TrackerTable(self.model, ("", "A longer region name", "A longer location name"))
         self.view.setSortingEnabled(True)
-        self.view.sortByColumn(self.model.logic_column, Qt.SortOrder.DescendingOrder)
+        self.view.sortByColumn(self.model.logic_column, Qt.SortOrder.AscendingOrder)
         layout = QVBoxLayout(self)
         controls = QHBoxLayout()
         self.filter = QLineEdit()

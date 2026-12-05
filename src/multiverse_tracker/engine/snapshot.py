@@ -9,18 +9,18 @@ _OUT_OF_LOGIC = 0b10
 class LocationGroup(IntEnum):
     """High bits hold the sort rank; low two bits hold filter flags.
 
-    Declared in descending Checks sort order, also used to group snapshots.
+    Declared in ascending Checks sort order, also used to group snapshots.
     """
 
-    hinted = 8 << 2
-    default = 7 << 2
-    hinted_glitched = 6 << 2
-    glitched = 5 << 2
+    hinted = 0
+    default = 1 << 2
+    hinted_glitched = 2 << 2
+    glitched = 3 << 2
     out_of_logic = (4 << 2) | _OUT_OF_LOGIC
-    excluded = (3 << 2) | _EXCLUDED
-    excluded_glitched = (2 << 2) | _EXCLUDED
-    excluded_out_of_logic = (1 << 2) | _EXCLUDED | _OUT_OF_LOGIC
-    unconnected = 0
+    excluded = (5 << 2) | _EXCLUDED
+    excluded_glitched = (6 << 2) | _EXCLUDED
+    excluded_out_of_logic = (7 << 2) | _EXCLUDED | _OUT_OF_LOGIC
+    unconnected = 8 << 2
 
     @property
     def is_excluded(self) -> bool:
