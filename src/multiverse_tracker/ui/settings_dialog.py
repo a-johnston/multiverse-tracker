@@ -1,8 +1,8 @@
 from os.path import expanduser
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFontDatabase, QIcon, QPainter, QPixmap
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QSpinBox,
     QTabWidget,
@@ -36,6 +37,13 @@ def choose_folder(parent: QWidget, title: str, start: str = "") -> str:
     path = Path(expanduser(start)).absolute() if start else Path.home()
     directory = next((p for p in (path, *path.parents) if p.is_dir()), Path.home())
     return QFileDialog.getExistingDirectory(parent, title, str(directory))
+
+
+def _is_folder(folder: str) -> bool:
+    try:
+        return bool(folder) and Path(folder).is_dir()
+    except OSError:
+        return False
 
 
 def _swatch(color: str) -> QIcon:
@@ -75,6 +83,18 @@ class SettingsDialog(QDialog):
     def _general_page(self, archipelago_dir: str, players_dir: str, search: SearchOptions) -> QWidget:
         page = QWidget()
         layout = QFormLayout(page)
+        self.ap_download_help = QLabel(
+            '<a href="https://github.com/ArchipelagoMW/Archipelago/releases">Download Archipelago</a> if needed, '
+            "then select its data folder. The tracker downloads its own version-matched runtime."
+        )
+        self.ap_download_help.setTextFormat(Qt.TextFormat.RichText)
+        self.ap_download_help.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.LinksAccessibleByKeyboard
+        )
+        self.ap_download_help.setOpenExternalLinks(True)
+        self.ap_download_help.setWordWrap(True)
+        layout.addRow(self.ap_download_help)
+
         self.archipelago = QLineEdit(archipelago_dir)
         browse = QPushButton("Browse")
         browse.clicked.connect(self.browse_archipelago)
@@ -82,9 +102,11 @@ class SettingsDialog(QDialog):
         row.addWidget(self.archipelago)
         row.addWidget(browse)
         layout.addRow("Archipelago data folder", row)
-        self.error = QLabel()
-        self.error.setWordWrap(True)
-        layout.addRow(self.error)
+        self.archipelago_status = QLabel()
+        self.archipelago_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.archipelago_status.setWordWrap(True)
+        layout.addRow(self.archipelago_status)
+
         self.players = QLineEdit(players_dir)
         browse = QPushButton("Browse")
         browse.clicked.connect(self.browse_players)
@@ -92,8 +114,20 @@ class SettingsDialog(QDialog):
         row.addWidget(self.players)
         row.addWidget(browse)
         layout.addRow("Players folder (optional)", row)
-        self.archipelago.textChanged.connect(self._placeholder)
-        self._placeholder()
+
+        self.open_data_button = QPushButton("Open data folder")
+        self.open_data_button.clicked.connect(lambda: self._open_folder(self.archipelago_dir()))
+        self.open_players_button = QPushButton("Open Players folder")
+        self.open_players_button.clicked.connect(lambda: self._open_folder(self._players_folder()))
+        actions = QHBoxLayout()
+        actions.addStretch()
+        actions.addWidget(self.open_data_button)
+        actions.addWidget(self.open_players_button)
+        layout.addRow(actions)
+
+        self.archipelago.textChanged.connect(self._archipelago_changed)
+        self.players.textChanged.connect(self._players_changed)
+        self._archipelago_changed()
 
         search_group = QGroupBox("Search")
         search_form = QFormLayout(search_group)
@@ -240,8 +274,18 @@ class SettingsDialog(QDialog):
             self.reset_buttons[name].setEnabled(name in changes)
         self.reset_colors.setEnabled(bool(changes))
 
-    def _placeholder(self) -> None:
-        self.players.setPlaceholderText(str(Path(self.archipelago.text()) / "Players"))
+    def _archipelago_changed(self) -> None:
+        folder = self.archipelago_dir()
+        self.players.setPlaceholderText(str(Path(folder) / "Players") if folder else "")
+        self.open_data_button.setEnabled(_is_folder(folder))
+        self._players_changed()
+        self._validate_archipelago()
+
+    def _players_changed(self) -> None:
+        self.open_players_button.setEnabled(_is_folder(self._players_folder()))
+
+    def _players_folder(self) -> str:
+        return self.players_dir() or self.players.placeholderText()
 
     def archipelago_dir(self) -> str:
         return self.archipelago.text()
@@ -254,24 +298,35 @@ class SettingsDialog(QDialog):
             self.fuzzy_search.isChecked(), self.fuzzy_min_score.value(), self.fuzzy_require_all_terms.isChecked()
         )
 
-    def accept(self) -> None:
+    def _validate_archipelago(self, *, required: bool = False) -> bool:
+        folder = self.archipelago_dir()
+        if not folder:
+            self.archipelago_status.setText("Choose an Archipelago data folder." if required else "")
+            return False
         try:
-            read_version(Path(self.archipelago_dir()))
+            version = read_version(Path(folder))
         except InstallError as e:
-            self.error.setText(str(e))
+            self.archipelago_status.setText(str(e))
+            return False
+        self.archipelago_status.setText(f"Detected Archipelago {version}")
+        return True
+
+    def accept(self) -> None:
+        if not self._validate_archipelago(required=True):
             self.tabs.setCurrentIndex(0)
             return
         super().accept()
 
     def browse_archipelago(self) -> None:
-        path = choose_folder(self, "Archipelago data folder", self.archipelago.text())
+        path = choose_folder(self, "Archipelago data folder", self.archipelago_dir())
         if path:
             self.archipelago.setText(path)
 
     def browse_players(self) -> None:
-        start = self.players.text()
-        if not start and self.archipelago.text():
-            start = self.players.placeholderText()  # The effective default, even with no override.
-        path = choose_folder(self, "Players folder", start)
+        path = choose_folder(self, "Players folder", self._players_folder())
         if path:
             self.players.setText(path)
+
+    def _open_folder(self, folder: str) -> None:
+        if not _is_folder(folder) or not QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(folder).absolute()))):
+            QMessageBox.warning(self, "Could not open folder", "The selected folder could not be opened in your file manager.")

@@ -411,11 +411,15 @@ def test_settings_dialog_validates_folder(qtbot, monkeypatch, tmp_path):
     dialog = settings_dialog.SettingsDialog(None, "", "")
     qtbot.addWidget(dialog)
     dialog.show()
-    dialog.browse_archipelago()
     dialog.accept()
     assert dialog.isVisible()
-    assert "doesn't look like" in dialog.error.text()
+    assert "Choose an Archipelago data folder" in dialog.archipelago_status.text()
     dialog.browse_archipelago()
+    assert "doesn't look like" in dialog.archipelago_status.text()
+    dialog.accept()
+    assert dialog.isVisible()
+    dialog.browse_archipelago()
+    assert dialog.archipelago_status.text() == "Detected Archipelago 0.6.8"
     assert dialog.players.placeholderText() == str(valid / "Players")
     dialog.accept()
     assert not dialog.isVisible()
@@ -448,6 +452,36 @@ def test_settings_folder_pickers_start_at_current_or_effective_folder(qtbot, mon
     dialog.browse_players()
     assert starts == [str(ap), str(override), str(default), str(ap)]
     assert dialog.players_dir() == ""
+
+
+def test_settings_open_current_data_and_players_folders(qtbot, monkeypatch, tmp_path):
+    from multiverse_tracker.ui import settings_dialog
+
+    ap = tmp_path / "Archipelago Data"
+    default = ap / "Players"
+    default.mkdir(parents=True)
+    override = tmp_path / "Alternate Players"
+    override.mkdir()
+    other_ap = tmp_path / "Other Archipelago Data"
+    other_ap.mkdir()
+    opened = []
+    monkeypatch.setattr(settings_dialog.QDesktopServices, "openUrl", lambda url: opened.append(url.toLocalFile()) or True)
+    dialog = settings_dialog.SettingsDialog(None, "", "")
+    qtbot.addWidget(dialog)
+    assert not dialog.open_data_button.isEnabled()
+    assert not dialog.open_players_button.isEnabled()
+
+    dialog.archipelago.setText(str(ap))
+    dialog.open_data_button.click()
+    dialog.open_players_button.click()
+    dialog.players.setText(str(override))
+    dialog.archipelago.setText(str(other_ap))
+    dialog.open_data_button.click()
+    dialog.open_players_button.click()
+    dialog.players.clear()
+    assert not dialog.open_players_button.isEnabled()
+    assert opened == [str(ap), str(default), str(other_ap), str(override)]
+    assert not (other_ap / "Players").exists()
 
 
 def test_search_settings_apply_to_existing_filters_and_suggestions_without_restarting(qtbot, monkeypatch, tmp_path):
@@ -502,6 +536,9 @@ def test_first_run_opens_settings(qtbot, monkeypatch, tmp_path):
     qtbot.addWidget(window)
     assert not window.ensure_configured()
     assert len(calls) == 1 and host.starts == 0
+    downloads = calls[0].ap_download_help
+    assert 'href="https://github.com/ArchipelagoMW/Archipelago/releases"' in downloads.text()
+    assert downloads.openExternalLinks()
 
 
 def test_bad_archipelago_folder_reopens_settings(qtbot, monkeypatch, tmp_path):
