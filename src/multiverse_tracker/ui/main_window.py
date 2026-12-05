@@ -220,23 +220,23 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(6, 2, 6, 2)
 
         view = QToolButton(top)
-        view.setText("View")
+        view.setText("&View")
         self.view_menu = QMenu(view)
         view.setMenu(self.view_menu)
         view.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         layouts = QToolButton(top)
-        layouts.setText("Layout")
+        layouts.setText("&Layout")
         self.layout_menu = QMenu(layouts)
         self.delete_layout_menu = QMenu("Delete layout", self.layout_menu)
         self.layout_menu.aboutToShow.connect(self._fill_layout_menu)
         layouts.setMenu(self.layout_menu)
         layouts.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.admin_login = QToolButton(top)
-        self.admin_login.setText("Admin login")
+        self.admin_login.setText("&Admin login")
         self.admin_login.setEnabled(False)
         self.admin_login.clicked.connect(self._open_admin_login)
         settings_button = QToolButton(top)
-        settings_button.setText("Settings")
+        settings_button.setText("&Settings")
         settings_button.clicked.connect(self.configure)
         # Qt maps Ctrl in a key sequence to Command on macOS.
         settings_key = QKeySequence("Ctrl+,")
@@ -275,7 +275,7 @@ class MainWindow(QMainWindow):
         dialog.open()
 
     def _update_admin_login(self) -> None:
-        self.admin_login.setText("Admin logged in" if self.players.admin else "Admin login")
+        self.admin_login.setText("Admin logged in" if self.players.admin else "&Admin login")
         self.admin_login.setEnabled(self._room_connected and not self.players.admin)
         if not self.admin_login.isEnabled() and self._admin_dialog is not None:
             self._admin_dialog.reject()

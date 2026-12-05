@@ -1,4 +1,6 @@
-from PySide6.QtCore import QObject, QPoint, Qt, Signal
+import pytest
+from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QApplication, QCheckBox, QInputDialog, QLineEdit, QMessageBox, QTabBar, QToolButton
 
 from multiverse_tracker import cli
@@ -243,15 +245,43 @@ def test_top_bar_separates_view_from_dialog_buttons(qtbot, monkeypatch, tmp_path
     top = window.menuWidget()
     assert top is not None
     view, layout, admin, settings = top.findChildren(QToolButton)
-    assert view.text() == "View" and view.menu() is window.view_menu
+    assert view.text() == "&View" and view.menu() is window.view_menu
     actions = view.menu().actions()
     assert actions[:4] == [dock.toggleViewAction() for dock in window.docks.values()]
     assert actions[4].isSeparator() and actions[5].text() == "Theme"
-    assert layout.text() == "Layout" and layout.menu() is window.layout_menu
+    assert layout.text() == "&Layout" and layout.menu() is window.layout_menu
     assert admin is window.admin_login and admin.menu() is None
-    assert settings.text() == "Settings" and settings.menu() is None
+    assert settings.text() == "&Settings" and settings.menu() is None
     settings.click()
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("label", "key"),
+    [("&View", Qt.Key.Key_V), ("&Layout", Qt.Key.Key_L), ("&Admin login", Qt.Key.Key_A), ("&Settings", Qt.Key.Key_S)],
+)
+def test_top_bar_mnemonics(qtbot, monkeypatch, tmp_path, label, key):
+    from multiverse_tracker.ui.settings_dialog import SettingsDialog
+
+    if QKeySequence.mnemonic("&Test").isEmpty():
+        pytest.skip("Qt mnemonics are disabled on this platform")
+    monkeypatch.setattr(SettingsDialog, "exec", lambda self: 0)
+    host = Host()
+    window = MainWindow(host, tmp_path / "s.json")
+    qtbot.addWidget(window)
+    host.message.emit(p.Connected("localhost:1234", "Alice", "Game", 1, 0, "seed"))
+    window.show()
+    window.activateWindow()
+    address = window.bar.address
+    address.setFocus()
+    qtbot.waitUntil(address.hasFocus)
+
+    button = next(button for button in window.menuWidget().findChildren(QToolButton) if button.text() == label)
+    menu = button.menu()
+    if menu is not None:
+        menu.aboutToShow.connect(lambda: QTimer.singleShot(0, menu.hide))
+    with qtbot.waitSignal(menu.aboutToShow if menu is not None else button.clicked):
+        qtbot.keyClick(address, key, Qt.KeyboardModifier.AltModifier)
 
 
 def test_settings_shortcut_works_from_a_focused_input(qtbot, monkeypatch, tmp_path):
@@ -300,7 +330,7 @@ def test_admin_login_is_available_without_players_view_and_clears_password(qtbot
     assert window.players.admin and not window.admin_login.isEnabled()
     assert window.admin_login.text() == "Admin logged in"
     host.message.emit(p.AdminState(False))
-    assert window.admin_login.isEnabled()
+    assert window.admin_login.isEnabled() and window.admin_login.text() == "&Admin login"
     window.close()
     assert "private" not in window.settings_path.read_text()
     assert "private" not in window.state_path.read_text()

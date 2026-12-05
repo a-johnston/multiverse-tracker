@@ -83,10 +83,7 @@ class SettingsDialog(QDialog):
     def _general_page(self, archipelago_dir: str, players_dir: str, search: SearchOptions) -> QWidget:
         page = QWidget()
         layout = QFormLayout(page)
-        self.ap_download_help = QLabel(
-            '<a href="https://github.com/ArchipelagoMW/Archipelago/releases">Download Archipelago</a> if needed, '
-            "then select its data folder. The tracker downloads its own version-matched runtime."
-        )
+        self.ap_download_help = QLabel('<a href="https://github.com/ArchipelagoMW/Archipelago/releases">Download Archipelago</a>')
         self.ap_download_help.setTextFormat(Qt.TextFormat.RichText)
         self.ap_download_help.setTextInteractionFlags(
             Qt.TextInteractionFlag.LinksAccessibleByMouse | Qt.TextInteractionFlag.LinksAccessibleByKeyboard
