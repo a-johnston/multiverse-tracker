@@ -10,20 +10,15 @@ class InstallError(Exception):
 
 
 def read_version(folder: Path) -> str:
+    """The version of a packaged install (manifest.json) or a source checkout (Utils.py)."""
     message = f"{folder} doesn't look like an Archipelago install."
-    try:
-        manifest = (folder / "manifest.json").read_text(encoding="utf-8")
-    except OSError:
-        try:
-            source = (folder / "Utils.py").read_text(encoding="utf-8")
-        except (OSError, UnicodeError) as e:
-            raise InstallError(message) from e
+    manifest = _read_text(folder / "manifest.json")
+    if manifest is None:
+        source = _read_text(folder / "Utils.py") or ""
         match = re.search(r"""^__version__\s*=\s*["']([^"']+)["']""", source, re.MULTILINE)
         if match and re.fullmatch(r"\d+(?:\.\d+)+", match[1]):
             return match[1]
         raise InstallError(message)
-    except UnicodeError as e:
-        raise InstallError(message) from e
     try:
         raw = json.loads(manifest)
         version = raw.get("version") if isinstance(raw, dict) else None
@@ -32,3 +27,10 @@ def read_version(folder: Path) -> str:
         return ".".join(map(str, version))
     except ValueError as e:
         raise InstallError(f"{message} Invalid manifest.json: {e}") from e
+
+
+def _read_text(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None

@@ -6,10 +6,9 @@ import argparse
 import asyncio
 import importlib
 import logging
-import re
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TextIO
+from typing import TYPE_CHECKING, TextIO
 
 from multiverse_tracker.ap.bootstrap import UnapprovedVersion
 from multiverse_tracker.ap.install import InstallError
@@ -25,29 +24,10 @@ async def serve(reader: TextIO, writer: TextIO, players_dir: Path | None) -> int
     loop = asyncio.get_running_loop()
     incoming: asyncio.Queue[str | None] = asyncio.Queue()
     outgoing: asyncio.Queue[p.Message | None] = asyncio.Queue()
-    secrets: set[str] = set()
-
-    def redact(text: str) -> str:
-        for secret in sorted(secrets, key=len, reverse=True):
-            text = text.replace(secret, "[redacted]")
-        return text
 
     def emit(message: p.Message) -> None:
-        # Also redacts secrets from unexpected server output. Apply before JSON
-        # encoding so quoting/non-ASCII passwords cannot evade the replacement.
-        def clean(value: Any) -> Any:
-            if isinstance(value, str):
-                return redact(value)
-            if isinstance(value, list):
-                return [clean(v) for v in value]
-            if isinstance(value, dict):
-                return {k: clean(v) for k, v in value.items()}
-            return value
-
-        from dataclasses import asdict
-
-        safe = type(message)(**clean(asdict(message)))
-        loop.call_soon_threadsafe(outgoing.put_nowait, safe)
+        # Thread-safe: the logic worker and logging handlers emit too.
+        loop.call_soon_threadsafe(outgoing.put_nowait, message)
 
     def read_lines() -> None:
         # A daemon reader also works on Windows anonymous pipes. Unlike
@@ -124,18 +104,7 @@ async def serve(reader: TextIO, writer: TextIO, players_dir: Path | None) -> int
             if line is None:
                 break
             try:
-                message = p.Message.from_json(line)
-                if isinstance(message, p.Connect) and message.password:
-                    secrets.add(message.password)
-                elif isinstance(message, p.Input):
-                    match = re.match(
-                        r"\s*!admin\s+(?:login|/option\s+server_password)\s+(.+)",
-                        message.text,
-                        re.IGNORECASE | re.DOTALL,
-                    )
-                    if match:
-                        secrets.add(match[1])
-                await client.handle(message)
+                await client.handle(p.Message.from_json(line))
             except Exception:  # noqa: BLE001 — credential boundary; never log input exceptions.
                 # Input may contain credentials. Never echo it or its exception.
                 emit(
@@ -152,7 +121,7 @@ async def serve(reader: TextIO, writer: TextIO, players_dir: Path | None) -> int
         result = 1
     except (BrokenPipeError, ConnectionResetError):
         result = 1
-    except Exception as exc:  # noqa: BLE001 — process boundary; emit a redacted failure before cleanup.
+    except Exception as exc:  # noqa: BLE001 — process boundary; report the failure before cleanup.
         emit(p.Problem("session_error", f"Session failed: {type(exc).__name__}: {exc}"))
         result = 1
     finally:

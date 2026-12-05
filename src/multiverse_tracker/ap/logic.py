@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import copy
-from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from multiverse_tracker.engine import explain
-from multiverse_tracker.engine.snapshot import ReceivedItem
+from multiverse_tracker.engine.snapshot import ReceivedItem, Snapshot
 
 if TYPE_CHECKING:
+    from multiverse_tracker.engine.explain import Messages, Report
     from multiverse_tracker.engine.logic import LogicEngine
     from multiverse_tracker.session.runner import LogicRunner
+
+_UNSET = object()
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,55 +104,33 @@ class LogicService:
         name: str,
         items: list[ReceivedItem],
         missing: set[int],
-        ignored: set[int],
-        manual: list[str],
-        hinted: set[int],
-        entrances: list[tuple[str, Any]],
-        applied: dict[str, Any],
-    ):
-        def work():
+        *,
+        ignored: Collection[int] = (),
+        manual: Collection[str] = (),
+        hinted: Collection[int] = (),
+        entrances: Collection[tuple[str, Any]] = (),
+        applied: dict[str, Any] | None = None,
+    ) -> Snapshot:
+        """Evaluate a loaded slot. `applied` remembers which entrance values its world has already seen."""
+
+        def work() -> Snapshot:
             for key, value in entrances:
-                if key not in applied or applied[key] != value:
+                if applied is None or applied.get(key, _UNSET) != value:
                     original = copy.deepcopy(value)
                     self._engine.apply_found_entrances(name, key, value)
-                    applied[key] = original
+                    if applied is not None:
+                        applied[key] = original
             return self._engine.evaluate(name, items, missing, ignored, manual, hinted)
 
         return await self._runner.run(work)
 
-    async def command(self, operation: str, name: str, query: str, items: list[ReceivedItem], manual: tuple[str, ...]):
-        def work():
-            engine = self._engine
-            world = engine.world(name)
-            extras = [
-                ReceivedItem(world.item_name_to_id[n], -1, -1, 1)
-                for n in manual
-                if n in world.item_name_to_id and world.item_name_to_id[n] is not None
-            ]
-            inventory = items + extras
-            if operation in {"explain", "explain_more", "logical_path"}:
-                return getattr(explain, operation)(engine, name, query, inventory)
-            if operation == "inventory":
-                counts = Counter(world.item_id_to_name[i.item] for i in inventory if i.item > 0)
-                return explain.text("Inventory:") + explain.text(
-                    "\n".join(f"{count}x: {label}" for label, count in sorted(counts.items()) if query in label)
-                )
-            state = engine.collection_state(name, inventory)
-            if operation == "prog_inventory":
-                return explain.text(
-                    "Progression Inventory:\n"
-                    + "\n".join(
-                        f"{count}x: {label}" for label, count in sorted(state.prog_items[world.player].items()) if query in label
-                    )
-                )
-            if operation in {"event_inventory", "event_locations"}:
-                names = [
-                    loc.name if operation == "event_locations" else loc.item.name
-                    for loc in state.advancements
-                    if loc.player == world.player and loc.item and not loc.address
-                ]
-                return explain.text("\n".join(label for label in sorted(names) if query in label) or "No events")
-            raise ValueError("Unknown logic operation")
+    async def report(self, report: Report, name: str, query: str, items: list[ReceivedItem], manual: Collection[str]) -> Messages:
+        """Run a console report, counting manually collected items as received."""
+
+        def work() -> Messages:
+            ids = self._engine.world(name).item_name_to_id
+            extras = [ReceivedItem(ids[n], -1, -1, 1) for n in manual if ids.get(n) is not None]
+            return report(self._engine, name, query, items + extras)
 
         return await self._runner.run(work)
 
@@ -160,10 +140,10 @@ class LogicService:
 
             path = self._engine.yaml_path(selected_yaml)
             lines = [
-                f"Players folder: {self._engine._players_dir.absolute()}",
+                f"Players folder: {self._engine.players_dir.absolute()}",
                 f"Selected YAML: {path or f'no usable file for {selected_yaml!r}'}",
                 f"YAML choices: {self._engine.yaml_names()}",
-                f"YAML errors: {self._engine._yaml_problems}",
+                f"YAML errors: {self._engine.yaml_problems}",
                 f"Failed worlds: {list(worlds.failed_world_loads)}",
                 "Reconstruction: unvalidated; matching location IDs do not verify access rules.",
             ]

@@ -64,6 +64,12 @@ class Snapshot:
     def excluded_count(self) -> int:
         return sum(entry.group.startswith("excluded") for entry in chain(self.entries, self.out_of_logic))
 
+    def logic_label(self, location: int) -> str:
+        """How an unchecked location of this slot shows in Hints."""
+        if location in self.in_logic_ids:
+            return "In logic"
+        return "Glitched" if location in self.glitched_ids else "Not in logic"
+
 
 @dataclass(frozen=True, slots=True)
 class ReceivedItem:

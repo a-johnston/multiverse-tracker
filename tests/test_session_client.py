@@ -52,9 +52,9 @@ async def client(ap_home, ap_folder):
     engine = FakeEngine()
     runner = LogicRunner()
     ctx = SessionClient(engine, messages.append, runner)
-    ctx.slot, ctx.team, ctx.game, ctx._slot_name = 1, 0, "MVT Test World", "Alice"
-    ctx._loaded = True
-    ctx._race_known = True
+    ctx.slot, ctx.team, ctx.game, ctx.connection.slot_name = 1, 0, "MVT Test World", "Alice"
+    ctx.connection.logic.loaded = True
+    ctx.connection.race_known = True
     ctx.server_locations = {123, 124}
     ctx.missing_locations = {123}
     ctx.checked_locations = {124}
@@ -72,7 +72,7 @@ async def real_client(engine):
     messages = []
     runner = LogicRunner()
     ctx = SessionClient(engine, messages.append, runner)
-    ctx.slot, ctx.team, ctx.game, ctx._slot_name = 1, 0, "MVT Test World", "Alice"
+    ctx.slot, ctx.team, ctx.game, ctx.connection.slot_name = 1, 0, "MVT Test World", "Alice"
     yield ctx, engine, messages
     await ctx.shutdown()
     await runner.close()
@@ -97,25 +97,27 @@ async def test_assignment_restoration_replaces_previous_seed(real_client):
     engine.assign("Alice", "Bob")
     engine.load_slot("Alice", "MVT Test World", {}, None)
     assert engine.world("Alice") is not original
-    ctx.assignments = {}  # A different seed has no saved mapping.
-    await ctx._load(ctx._epoch, "Alice", "MVT Test World", {}, engine.location_ids("Alice"), 1, 0)
-    assert ctx._loaded and engine.world("Alice") is original
+    ctx.connection.assignments = {}  # A different seed has no saved mapping.
+    ctx.server_locations = set(engine.location_ids("Alice"))
+    await ctx._load(ctx.connection.logic)
+    assert ctx.connection.logic.loaded and engine.world("Alice") is original
 
 
 async def test_obsolete_assignment_does_not_block_other_slots(real_client):
     ctx, engine, messages = real_client
-    ctx.assignments = {"Bob": "Removed YAML"}
-    await ctx._load(ctx._epoch, "Alice", "MVT Test World", {}, engine.location_ids("Alice"), 1, 0)
-    assert ctx._loaded
+    ctx.connection.assignments = {"Bob": "Removed YAML"}
+    ctx.server_locations = set(engine.location_ids("Alice"))
+    await ctx._load(ctx.connection.logic)
+    assert ctx.connection.logic.loaded
     assert any(isinstance(m, p.Problem) and m.kind == "assignment" for m in messages)
-    assert ctx.assignments == {}
+    assert ctx.connection.assignments == {}
 
 
 async def test_race_mode_and_unknown_race_mode_do_not_evaluate(client):
     ctx, engine, messages = client
-    ctx._race_known = False
+    ctx.connection.race_known = False
     await ctx.update()
-    ctx._race_known = True
+    ctx.connection.race_known = True
     ctx.stored_data["_read_race_mode"] = True
     ctx.on_package("Retrieved", {"keys": {"_read_race_mode": True}})
     await ctx.update()
@@ -148,7 +150,7 @@ async def test_disconnect_during_evaluation_drops_result(client):
 
 async def test_waits_for_entrance_data_and_applies_before_evaluating(client):
     ctx, engine, messages = client
-    ctx._entrance_keys = ("found_0_1",)
+    ctx.connection.logic.entrance_keys = ("found_0_1",)
     await ctx.update()
     assert not engine.calls
     ctx.stored_data["found_0_1"] = ["Door"]
@@ -165,8 +167,8 @@ async def test_waits_for_entrance_data_and_applies_before_evaluating(client):
 async def test_snapshot_inputs_and_hints_use_real_location_ids(client):
     ctx, engine, messages = client
     ctx.items_received = [(7770000, 123, 1, 1)]
-    ctx.ignored = {999}
-    ctx.manual = ["Lamp"]
+    ctx.connection.ignored = {999}
+    ctx.connection.manual = ["Lamp"]
     ctx.stored_data[ctx.hint_key] = [
         {
             "location": 123,
@@ -217,9 +219,9 @@ async def test_logic_failure_becomes_problem_and_does_not_drop_network(client):
     from multiverse_tracker.engine.logic import EngineError
 
     await ctx.update()
-    assert ctx._snapshot is not None
+    assert ctx.connection.logic.snapshot is not None
     messages.clear()
-    ctx.assignments = {"Alice": "Alice (selected.yaml)"}
+    ctx.connection.assignments = {"Alice": "Alice (selected.yaml)"}
     engine.error = EngineError("unknown item id 999")
     await ctx.update()
     await ctx.update()
@@ -228,10 +230,10 @@ async def test_logic_failure_becomes_problem_and_does_not_drop_network(client):
     assert "evaluation for Alice" in problem.message and "selected.yaml" in problem.message
     (unavailable,) = [m for m in messages if isinstance(m, p.SnapshotMsg)]
     assert not unavailable.logic_available and unavailable.entries == []
-    assert ctx.slot == 1 and ctx._snapshot is None
+    assert ctx.slot == 1 and ctx.connection.logic.snapshot is None
     engine.error = None
     await ctx.update()
-    assert ctx.evaluation_error is None and ctx._snapshot is not None
+    assert ctx.connection.logic.evaluation_error is None and ctx.connection.logic.snapshot is not None
 
 
 async def test_broken_options_display_keeps_player_metadata(real_client, monkeypatch):
@@ -253,8 +255,9 @@ async def test_broken_world_hook_reports_setup_failure(real_client, monkeypatch)
         raise KeyError("bad entrance key")
 
     monkeypatch.setattr(ctx.logic, "load", fail)
-    await ctx._load(ctx._epoch, "Alice", ctx.game, {}, engine.location_ids("Alice"), 1, 0, start_monitor=False)
-    assert ctx.load_problem is not None and not ctx._loaded
+    ctx.server_locations = set(engine.location_ids("Alice"))
+    await ctx._load(ctx.connection.logic, start_monitor=False)
+    assert ctx.connection.logic.problem is not None and not ctx.connection.logic.loaded
     (problem,) = [m for m in messages if isinstance(m, p.Problem)]
     assert problem.kind == "generation_failed" and "bad entrance key" in problem.message
     assert "Logic setup for Alice" in problem.message
@@ -264,15 +267,15 @@ async def test_broken_world_hook_reports_setup_failure(real_client, monkeypatch)
 async def test_admin_detection(client):
     ctx, _, messages = client
     ctx.on_print_json({"data": [{"text": "Login successful. You can now issue server side commands."}]})
-    assert p.AdminState(True) in messages and ctx.admin
+    assert p.AdminState(True) in messages and ctx.connection.admin
     ctx.on_print({"text": "You must first login using !admin login [password]"})
-    assert messages[-2] == p.AdminState(False) and not ctx.admin
+    assert messages[-2] == p.AdminState(False) and not ctx.connection.admin
     ctx.on_print({"text": "Login successful."})
     ctx.on_print_json({"data": [{"text": "Logout successful. You can no longer issue server side commands."}]})
-    assert messages[-2] == p.AdminState(False) and not ctx.admin
+    assert messages[-2] == p.AdminState(False) and not ctx.connection.admin
     ctx.on_print({"text": "Login successful."})
     await ctx.disconnect()
-    assert not ctx.admin and p.AdminState(False) in messages[-3:]
+    assert not ctx.connection.admin and p.AdminState(False) in messages[-3:]
 
 
 async def test_print_json_resolves_ids_preserves_color_without_mutating_packet(client):
@@ -355,7 +358,7 @@ async def test_local_slot_data_preview_uses_live_connection_without_webhost(clie
 
     ctx, _, messages = client
     ctx.slot_info[1] = NetworkSlot("Alice", ctx.game, SlotType.player)
-    ctx._slot_data = {"no_logic": 1}
+    ctx.connection.slot_data = {"no_logic": 1}
 
     async def preview(name, game, data, slot, team, progress):
         assert (name, game, data, slot, team) == ("Alice", ctx.game, {"no_logic": 0}, 1, 0)
@@ -369,7 +372,7 @@ async def test_local_slot_data_preview_uses_live_connection_without_webhost(clie
     await ctx.handle(p.PreviewSlotData(2, 1, {"no_logic": 0}))
     await asyncio.sleep(0)
     assert isinstance(messages[-1], p.SlotDataPreview) and messages[-1].counts["in_logic"] == 1
-    assert ctx._slot_data == {"no_logic": 1}
+    assert ctx.connection.slot_data == {"no_logic": 1}
 
 
 async def test_keep_alive_keeps_running_so_dead_links_are_noticed(client):
@@ -408,7 +411,7 @@ async def test_own_hint_shows_unknown_until_logic_is_known(client):
     ]
     ctx._send_hints()
     assert [r["logic"] for r in messages[-1].rows] == ["Unknown"]
-    ctx._snapshot = Snapshot((), frozenset(), frozenset(), 0, GoMode.no, 0)
+    ctx.connection.logic.snapshot = Snapshot((), frozenset(), frozenset(), 0, GoMode.no, 0)
     ctx._send_hints()
     assert [r["logic"] for r in messages[-1].rows] == ["Not in logic"]
     ctx.stored_data["_read_race_mode"] = True
@@ -436,7 +439,7 @@ async def test_other_players_hints_use_their_evaluated_logic(client):
     ]
     ctx._send_hints()
     assert [r["logic"] for r in messages[-1].rows] == ["Other world"] * 3
-    ctx.players.snapshots[2] = Snapshot((), frozenset({5}), frozenset({6}), 0, GoMode.no, 0)
+    ctx.players.state.snapshots[2] = Snapshot((), frozenset({5}), frozenset({6}), 0, GoMode.no, 0)
     ctx._send_hints()
     assert [r["logic"] for r in messages[-1].rows] == ["In logic", "Glitched", "Not in logic"]
     ctx.stored_data["_read_race_mode"] = True
@@ -449,13 +452,26 @@ async def test_closing_players_stops_the_monitor_and_its_labels(client):
     from multiverse_tracker.webhost import RoomRef
 
     started = []
-    ctx.players.start = lambda room: started.append(room)
-    ctx._identified, ctx._room = True, RoomRef("https://host", "r")
-    ctx.players.snapshots[2] = Snapshot((), frozenset({5}), frozenset(), 0, GoMode.no, 0)
+    ctx.players.start = lambda room, tracker="": started.append(room)
+    ctx.connection.identified, ctx._room = True, RoomRef("https://host", "r")
+    ctx.players.state.snapshots[2] = Snapshot((), frozenset({5}), frozenset(), 0, GoMode.no, 0)
     await ctx.handle(p.SetPlayersEnabled(False))
-    assert not ctx.players.enabled and ctx.players.snapshots == {} and ctx.players.room is None
+    assert not ctx.players.enabled and ctx.players.state.snapshots == {} and ctx.players.state.room is None
     assert isinstance(messages[-1], p.Hints)  # Labels are re-sent without other players' logic.
     await ctx.handle(p.SetPlayersEnabled(True))
     assert ctx.players.enabled and started == [ctx._room]
     await ctx.handle(p.SetPlayersEnabled(True))
     assert started == [ctx._room]  # No restart when nothing changed.
+
+
+async def test_seed_commands_after_disconnect_are_friendly(client):
+    from multiverse_tracker.session.commands import NOT_LOADED
+
+    ctx, _, messages = client
+    ctx.connection.ignored = {123}
+    await ctx.disconnect()
+    await ctx.connection_closed()
+    messages.clear()
+    for command in ("/list_ignored", "/ignore Free", "/manually_collect Lamp"):
+        ctx.processor(command)
+    assert [m.parts[0]["text"] for m in messages if isinstance(m, p.Printed)] == ["No ignored locations", NOT_LOADED, NOT_LOADED]

@@ -130,14 +130,14 @@ class LogicEngine:
 
     Holds no module or class-level state, so engines don't see each other's slots. Calls must still
     be serialized, across all engines in the process: generation reseeds the global `random` and
-    worlds may touch process-global state. Run every call on one worker thread (Task 5 does).
+    worlds may touch process-global state. Run every call on one worker thread (LogicRunner does).
     """
 
     def __init__(self, players_dir: Path | str) -> None:
         _require_activated()
-        self._players_dir = Path(players_dir)
+        self.players_dir = Path(players_dir)
         self._prepared = False
-        self._yaml_problems: list[str] = []
+        self.yaml_problems: list[str] = []
         self._slots: dict[str, _Slot] = {}
         self._assignments: dict[str, str] = {}
         self._yaml_candidates: dict[str, _YamlCandidate] = {}
@@ -178,7 +178,7 @@ class LogicEngine:
         try:
             return self._generate_launch(files)
         except Exception:
-            logger.warning("Generating all YAMLs in %s failed; trying each alone", self._players_dir, exc_info=True)
+            logger.warning("Generating all YAMLs in %s failed; trying each alone", self.players_dir, exc_info=True)
 
         good = []
         candidates = []
@@ -188,7 +188,7 @@ class LogicEngine:
                 good.append(file)
             except Exception as e:
                 logger.warning("YAML %s can't be generated", file, exc_info=True)
-                self._yaml_problems.append(f"{file.name}: {_describe(e)}")
+                self.yaml_problems.append(f"{file.name}: {_describe(e)}")
         if 1 < len(good) < len(files):
             try:
                 return self._generate_launch(tuple(good))
@@ -244,13 +244,13 @@ class LogicEngine:
 
     def _player_files(self) -> list[Path]:
         """The files Generate would read as players, leaving out its meta and weights files."""
-        if not self._players_dir.is_dir():
+        if not self.players_dir.is_dir():
             return []
         support = self._support_file_names()
         return sorted(
             (
                 p
-                for p in self._players_dir.iterdir()
+                for p in self.players_dir.iterdir()
                 if p.is_file() and not p.name.startswith(".") and not p.name.lower().endswith(".ini") and p.name not in support
             ),
             key=lambda p: p.name.casefold(),
@@ -273,8 +273,8 @@ class LogicEngine:
             for file in files:
                 shutil.copy(file, tmp)
             for name in self._support_file_names():
-                if (self._players_dir / name).is_file():
-                    shutil.copy(self._players_dir / name, tmp)
+                if (self.players_dir / name).is_file():
+                    shutil.copy(self.players_dir / name, tmp)
             yield Path(tmp)
 
     def _generate_launch(self, files: tuple[Path, ...]) -> list[_YamlCandidate]:
@@ -342,7 +342,7 @@ class LogicEngine:
 
     def fork(self) -> LogicEngine:
         """A scratch engine with the same source YAMLs and assignments, but no shared world instances."""
-        engine = LogicEngine(self._players_dir)
+        engine = LogicEngine(self.players_dir)
         engine._assignments = self._assignments.copy()
         return engine
 
@@ -440,7 +440,7 @@ class LogicEngine:
         if local_game != game:
             raise _LoadFailure(
                 LoadProblem.game_mismatch,
-                f"The server says {slot_name} plays {game}, but their YAML in {self._players_dir} is for {local_game}.",
+                f"The server says {slot_name} plays {game}, but their YAML in {self.players_dir} is for {local_game}.",
             )
         interpreted = _interpret_slot_data(launch.worlds[player], slot_data)
         if interpreted:
@@ -449,16 +449,16 @@ class LogicEngine:
         return launch, player, False
 
     def _no_slot_failure(self, slot_name: str) -> _LoadFailure:
-        if self._yaml_problems:
-            problems = "\n".join(self._yaml_problems)
+        if self.yaml_problems:
+            problems = "\n".join(self.yaml_problems)
             return _LoadFailure(
                 LoadProblem.generation_failed,
-                f"No generated world for {slot_name}, and some YAMLs in {self._players_dir} failed:\n{problems}",
+                f"No generated world for {slot_name}, and some YAMLs in {self.players_dir} failed:\n{problems}",
             )
         known = ", ".join(self.yaml_names()) or "none"
         return _LoadFailure(
             LoadProblem.no_yaml,
-            f"No YAML for {slot_name} in {self._players_dir}. Known players: {known}.",
+            f"No YAML for {slot_name} in {self.players_dir}. Known players: {known}.",
         )
 
     # Evaluation

@@ -5,7 +5,7 @@ import re
 import shlex
 from typing import Literal
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QPoint, QSize, Qt
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QAbstractTextDocumentLayout, QFocusEvent, QKeyEvent, QPainter, QPalette, QTextDocument
 from PySide6.QtWidgets import QLineEdit, QListView, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QWidget
 
@@ -97,8 +97,6 @@ class HighlightDelegate(QStyledItemDelegate):
 
 
 class CommandLine(QLineEdit):
-    from PySide6.QtCore import Signal
-
     submitted = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -108,6 +106,7 @@ class CommandLine(QLineEdit):
         self.history: list[str] = []
         self._history_index = 0
         self._draft = ""
+        self._offset = 0  # Where the completed text starts, set with each refresh.
         self.popup = QListView(self)
         self.popup.setWindowFlags(Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint)
         self.popup.setFocusPolicy(Qt.FocusPolicy.NoFocus)

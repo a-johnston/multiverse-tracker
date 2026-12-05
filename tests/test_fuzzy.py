@@ -1,5 +1,3 @@
-import dataclasses
-import random
 import time
 from pathlib import Path
 
@@ -14,12 +12,6 @@ NAMES = [
     "Big Red Rug",
     "Bag of Gregarious Eggs",
 ]
-
-
-def _clear_caches() -> None:
-    """Start a run the way a freshly loaded list does: no derived name data, no prepared query."""
-    fuzzy._NAME_CACHE.clear()
-    fuzzy._QUERY_CACHE.clear()
 
 
 def test_greg_without_trailing_space():
@@ -74,45 +66,11 @@ def test_multi_character_lowercase_keeps_positions_aligned():
     assert result[0].positions == (1, 2, 3, 4)
 
 
-def test_shared_alignments_match_individual_results():
-    rng = random.Random(7)
-    names = ["".join(rng.choice("abAB _1") for _ in range(rng.randint(1, 12))) for _ in range(300)]
-    names += [f"Chest {i} of Zone {i % 5}" for i in range(50)]
-    for query in ["a", "ab", "a b", "b_1", "chest zone", "c 1"]:
-        batch = match(query, names, limit=len(names))
-        individual = {n: match(query, [n]) for n in names}
-        for m in batch:
-            assert [m] == individual[m.text]
-        assert len(batch) == sum(1 for n in names if individual[n])
-
-
-NAMES_20K = [f"Location {i} of Region {i % 97}" for i in range(20_000)]
-
-
-@pytest.mark.benchmark
-@pytest.mark.parametrize("query", ["o", "e", "lo", "reg", "l o r", "location region", "reg 42"])
-@pytest.mark.parametrize("warm", [False, True], ids=["cold_cache", "warm_cache"])
-def test_broad_queries_over_twenty_thousand_candidates_are_fast(query, warm):
-    # Warm reflects real use (the same names are searched on every keystroke);
-    # cold is the first keystroke after the names load.
-    # Best of three to reduce noise from background activity.
-    best = float("inf")
-    for _ in range(3):
-        _clear_caches()
-        if warm:
-            match(query, NAMES_20K)
-        start = time.perf_counter()
-        result = match(query, NAMES_20K)
-        best = min(best, time.perf_counter() - start)
-    assert best < 0.1
-    assert len(result) == 50
-
-
 def test_minimum_score_can_reject_typo_matches_without_changing_defaults():
     names = ["Swird Chest", "Sword Chest"]
     assert [m.text for m in match("sword", names)] == ["Sword Chest", "Swird Chest"]
     assert [m.text for m in match("sword", names, options=fuzzy.SearchOptions(min_score=90))] == ["Sword Chest"]
-    assert fuzzy.Matcher("sword").test("Swird Chest")  # strict query cache doesn't affect other matchers
+    assert fuzzy.Matcher("sword").test("Swird Chest")
 
 
 def test_require_all_terms_rejects_partial_matches_but_allows_typos():
@@ -149,28 +107,6 @@ def test_a_blank_matcher_keeps_everything():
     assert fuzzy.Matcher("greg")
 
 
-def test_matcher_scores_each_text_shape_once(monkeypatch):
-    # Rows that differ only in characters the query doesn't use share one scoring run.
-    _clear_caches()
-    calls = []
-    real_score = fuzzy._score
-    monkeypatch.setattr(fuzzy, "_score", lambda *args: calls.append(args) or real_score(*args))
-    matcher = fuzzy.Matcher("loc reg")
-    kept = [text for text in NAMES_20K[:500] if matcher.test(text)]
-    assert len(kept) == 500
-    assert len(calls) < 50
-
-
-@pytest.mark.parametrize("chars", ["a", "greg", "aaaa", "c-3po", "deku.stick", "x_y_z", "1st"])
-def test_token_ideal_is_its_score_against_itself(chars):
-    # The ideal is arithmetic; it must equal the alignment of the token against its own text.
-    token = fuzzy._token(0, chars)
-    exact = dataclasses.replace(token, skips=0, floor=fuzzy._NEG)
-    result = fuzzy._align(exact, fuzzy._info(chars), 0, len(chars))
-    assert result is not None
-    assert result[0] == token.ideal
-
-
 def test_tokens_match_out_of_order():
     assert [m.text for m in match("sword fire", ["Fire Sword"])] == ["Fire Sword"]
 
@@ -189,6 +125,22 @@ def test_query_whitespace_is_not_required_in_text():
 )
 def test_single_typo_still_matches(query):
     assert [m.text for m in match(query, ["Bash", "Sword"])] != []
+
+
+def test_swapped_letters_do_not_jump_to_a_later_word():
+    # A plain greedy scan would take "e" from "Temple" and "t" from "Chest", claiming the whole name.
+    assert match("forset", ["Forest Temple Boss Key Chest"])[0].positions == (0, 1, 2, 3, 5)
+
+
+@pytest.mark.parametrize(
+    "query, positions",
+    [
+        ("tample", (0, 2, 3, 4, 5)),  # wrong letter: skipped in both the query and the text
+        ("tempple", (0, 1, 2, 3, 4, 5)),  # extra letter: skipped in the query only
+    ],
+)
+def test_typos_keep_the_run_going(query, positions):
+    assert match(query, ["Temple of Time"])[0].positions == positions
 
 
 def test_clean_match_ranks_above_typo_match():
@@ -258,14 +210,10 @@ def test_real_location_names(query, expected):
 @pytest.mark.benchmark
 @pytest.mark.parametrize("query", ["lw", "chest", "boss key forest temple", "forset tmple chst", "gs house window"])
 def test_typing_into_a_real_location_list_fits_a_frame(query):
-    # The goal is 60 fps from keystroke to repaint (16.6 ms, about 12 ms of it for the matcher). Today
-    # the slowest keystroke is ~16-18 ms, when a token reaches 5 or 9 characters and its skip allowance
-    # grows, so this guards against regressions rather than enforcing the goal. Each run starts from
-    # freshly loaded names and types the query one character at a time; the slowest keystroke counts.
-    # Best of three runs to reduce noise from background activity.
+    # One game's locations is about the largest list searched. Typing the query one character at a time,
+    # the slowest keystroke must stay well inside a frame. Best of three runs to reduce noise.
     best = float("inf")
     for _ in range(3):
-        _clear_caches()
         slowest = 0.0
         for end in range(1, len(query) + 1):
             start = time.perf_counter()

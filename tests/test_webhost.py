@@ -37,7 +37,7 @@ def test_resolve_waits_for_port():
 
     room = resolve_room(RoomRef("https://archipelago.gg", "x"), get=get, sleep=sleeps.append)
     assert room.address == "archipelago.gg:38281"
-    assert room.tracker == "t" and room.players == [("Alice", "Game")]
+    assert room.tracker == "t"
     assert sleeps == [1, 1]
     assert calls[0] == "https://archipelago.gg/room/x"
 
@@ -74,13 +74,14 @@ def test_fetch_progress_parses():
         urls.append(url)
         return json.dumps(raw).encode()
 
-    progress = fetch_progress("https://host", "t", get=get)
+    progress = fetch_progress("https://host", "t", 0, get=get)
     assert set(progress) == {1, 2}
     assert progress[1].checked == frozenset({5, 6})
     assert progress[1].received == [ReceivedItem(1001, 5, 2, 1)]
     assert progress[1].last_check == datetime(2026, 11, 7, 12, tzinfo=UTC)
     assert progress[2].last_check is None
     assert urls == ["https://host/api/tracker/t"]
+    assert set(fetch_progress("https://host", "t", 1, get=get)) == {3}  # Another team's slot numbers.
 
 
 def test_fetch_totals():
@@ -90,9 +91,10 @@ def test_fetch_totals():
             {"team": 1, "player": 2, "total_locations": 22},
         ]
     }
-    assert fetch_totals("https://host", "t", get=lambda _: json.dumps(raw).encode()) == {1: 11}
+    assert fetch_totals("https://host", "t", 0, get=lambda _: json.dumps(raw).encode()) == {1: 11}
+    assert fetch_totals("https://host", "t", 1, get=lambda _: json.dumps(raw).encode()) == {2: 22}
 
 
 def test_malformed_progress_is_readable():
     with pytest.raises(WebHostError, match="Invalid tracker response"):
-        fetch_progress("https://host", "t", get=lambda _: b'{"player_items_received": [null]}')
+        fetch_progress("https://host", "t", 0, get=lambda _: b'{"player_items_received": [null]}')

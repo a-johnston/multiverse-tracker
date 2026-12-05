@@ -2,7 +2,9 @@
 
 The Qt UI talks to one session child process over the JSON-line protocol in
 `session/protocol.py`. The UI never imports Archipelago or `CommonClient`.
-Credentials travel on stdin, not process arguments, and are not persisted.
+The session receives credentials on stdin, not as process arguments; a `--password`
+given to the app's own command line is visible in the UI process's arguments.
+Credentials are never persisted, and Console output is not redacted.
 Stdout is reserved for IPC; Python and native world diagnostics go to stderr.
 
 `ap/install.py` reads the user's installed version without importing AP.
@@ -25,12 +27,21 @@ client-status subscriptions, and personal tracking state. A room URL is resolved
 by `webhost.py`, which wakes the room page and retries its status API for a port.
 Stale startup ports trigger bounded re-resolution, and lost URL connections resolve
 the room again before reconnecting.
+What one connection knows lives in a `ConnectionState`, and your slot's logic in a
+`LogicState` inside it. Neither is reset field by field: a disconnect replaces the
+connection, and setting logic up again replaces the logic. Work that awaits keeps
+the object it started with and drops its result when that is no longer current.
+
 `session/players.py` shows the connected slot from the live session snapshot. It
-polls WebHost progress for other players every 65 seconds, fetches totals once,
-and retains the last rows during API failures, reporting the first failure of
-an outage in the Console. Slots with no matching YAML remain visible for manual assignment.
+polls the WebHost tracker every 65 seconds for the progress of your own team's other
+players, fetches location totals once per room, and retains the last rows during API
+failures, reporting the first failure of an outage in the Console. Only players whose
+progress, hints, client status or slot data changed are evaluated again. A player is
+BK when none of their unexcluded locations is reachable and no entrance is left to
+connect. Slots with no matching YAML remain visible for manual assignment.
 Failed world loads become cached Error rows, retried only on reassignment or reconnect.
 Its per-player snapshots also label other players' hints in the Hints Logic column.
+The monitor's state is one `MonitorState`, replaced whenever it starts or stops.
 The UI sends `SetPlayersEnabled` when the Players dock is closed or reopened, and before
 every `Connect`. While disabled, the monitor never starts, so nothing is polled or evaluated.
 

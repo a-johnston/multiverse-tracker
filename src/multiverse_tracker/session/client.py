@@ -9,8 +9,8 @@ from __future__ import annotations
 import asyncio
 import copy
 from collections.abc import Callable, Coroutine
-from dataclasses import asdict
-from typing import Any, ClassVar, cast
+from dataclasses import asdict, dataclass, field
+from typing import Any, ClassVar
 from urllib.parse import urlsplit
 
 from CommonClient import CommonContext, server_loop
@@ -49,6 +49,35 @@ SERVER_COMMANDS = (
 )
 
 
+@dataclass
+class LogicState:
+    """Your own slot's logic. Replaced whenever it's set up again, so work for an older setup can tell it's stale."""
+
+    loaded: bool = False
+    problem: LoadResult | None = None
+    entrance_keys: tuple[str, ...] = ()
+    # Only the logic worker touches this. Some entrance hooks append edges and must not run again for every item.
+    applied_entrances: dict[str, Any] = field(default_factory=dict)
+    snapshot: Snapshot | None = None
+    evaluation_error: str | None = None
+
+
+@dataclass
+class ConnectionState:
+    """What one connection knows. Replaced as a whole when it ends, so work for an older one can tell it's stale."""
+
+    identified: bool = False  # Connected arrived.
+    admin: bool = False
+    race_known: bool = False
+    slot_name: str = ""
+    slot_data: dict[str, Any] = field(default_factory=dict)
+    # This seed's saved choices, persisted with SeedStore.
+    ignored: set[int] = field(default_factory=set)
+    manual: list[str] = field(default_factory=list)
+    assignments: dict[str, str] = field(default_factory=dict)
+    logic: LogicState = field(default_factory=LogicState)
+
+
 class SessionClient(CommonContext):
     extra_tags: ClassVar[frozenset[str]] = frozenset({"Tracker"})
     game = ""
@@ -66,32 +95,17 @@ class SessionClient(CommonContext):
         self.emit = emit
         self.logic = LogicService(engine, runner)
         self.runner = runner
-        self._epoch = 0
-        self._loaded = False
-        self._slot_name = ""
-        self._slot_data: dict[str, Any] = {}
-        self._race_known = False
-        self._entrance_keys: tuple[str, ...] = ()
-        # Captured per generation and accessed only by the logic worker. Some
-        # entrance hooks append edges and must not run again for every item.
-        self._applied_entrances: dict[str, Any] = {}
+        self.connection = ConnectionState()
         self._tasks: set[asyncio.Task[Any]] = set()
         self._last_names: p.Names | None = None
-        self._snapshot: Snapshot | None = None
-        self.load_problem: LoadResult | None = None
-        self.evaluation_error: str | None = None
         self.seed_store = SeedStore(data_dir() / "seeds.json")
-        self.ignored: set[int] = set()
-        self.manual: list[str] = []
-        self.assignments: dict[str, str] = {}
-        self.admin = False
-        self._identified = False  # Connected arrived for the current connection.
-        self._room: RoomRef | None = None
-        self._room_attempts = 0
-        self._room_ever_connected = False
-        self._tracker = ""
+        # What connect_to was given. A room URL is resolved again whenever its connection drops.
         self._input_address = ""
         self._input_name = ""
+        self._room: RoomRef | None = None
+        self.tracker = ""  # The room's WebHost tracker id.
+        self._room_attempts = 0
+        self._room_ever_connected = False
         self._reconnect_delay = self.starting_reconnect_delay
         # Upstream's keep_alive stays on. Pings are off, so its Bounce is the only way to notice a silently dropped
         # connection. A Bounce doesn't save, and saves are what count as room activity, so it can't keep a room awake.
@@ -99,6 +113,10 @@ class SessionClient(CommonContext):
         self.tags = self.tags | self.extra_tags  # 0.6.7 shares the base tag set between clients.
         self.processor = TrackerCommands(self)
         self.players = PlayersMonitor(self, self.logic)
+
+    @property
+    def race_mode(self) -> bool:
+        return bool(self.stored_data.get("_read_race_mode"))
 
     @property
     def current_reconnect_delay(self) -> int:
@@ -110,6 +128,9 @@ class SessionClient(CommonContext):
     @current_reconnect_delay.setter
     def current_reconnect_delay(self, value: int) -> None:
         self._reconnect_delay = min(value, MAX_RECONNECT_SECONDS)
+
+    def say(self, text: str, kind: str = "tracker") -> None:
+        self.emit(p.Printed([{"text": text}], kind))
 
     def spawn[T](self, coroutine: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
         task = asyncio.create_task(coroutine)
@@ -146,19 +167,19 @@ class SessionClient(CommonContext):
         self._room = parse_room_url(address)
         self._room_attempts = 0
         self._room_ever_connected = False
-        self._tracker = ""
-        epoch = self._epoch
+        self.tracker = ""
+        connection = self.connection
         if self._room:
             self.emit(p.Status("connecting", "Waking room"))
             try:
                 room = await asyncio.to_thread(resolve_room, self._room)
             except WebHostError as error:
-                if epoch == self._epoch:
+                if connection is self.connection:
                     self.emit(p.Status("error", str(error)))
                 return
-            if epoch != self._epoch:
+            if connection is not self.connection:
                 return
-            address, self._tracker = room.address, room.tracker
+            address, self.tracker = room.address, room.tracker
         self.username = name
         self.password = password
         self.server_address = address
@@ -171,7 +192,7 @@ class SessionClient(CommonContext):
         # the name; never block the websocket reader on a console prompt.
         await self.connect_to(
             address or self.server_address or "",
-            self.username or self._slot_name,
+            self.username or self.connection.slot_name,
             self.password or "",
         )
 
@@ -225,7 +246,7 @@ class SessionClient(CommonContext):
         self._invalidate()
         await super().connection_closed()
         self.game = ""
-        room_ref, epoch = self._room, self._epoch
+        room_ref, connection = self._room, self.connection
         if room_ref and not self.disconnected_intentionally:
             self._room_attempts += 1
             error = None
@@ -234,12 +255,12 @@ class SessionClient(CommonContext):
             else:
                 try:
                     room = await asyncio.to_thread(resolve_room, room_ref)
-                    if epoch != self._epoch:
+                    if connection is not self.connection:
                         return
-                    self.server_address, self._tracker = room.address, room.tracker
+                    self.server_address, self.tracker = room.address, room.tracker
                 except WebHostError as exc:
                     error = str(exc)
-            if epoch != self._epoch:
+            if connection is not self.connection:
                 return
             if error and not self._room_ever_connected:
                 self.disconnected_intentionally = True
@@ -255,22 +276,14 @@ class SessionClient(CommonContext):
         )
 
     def _invalidate(self) -> None:
-        self._identified = False
-        self.admin = False
+        """Forget the current connection. Work still running for it will find it stale and drop its result."""
+        self.connection = ConnectionState()
         self.emit(p.AdminState(False))
         self.players.stop()
         self.emit(p.Players([]))
-        self._epoch += 1
-        self._loaded = False
-        self._race_known = False
-        self._entrance_keys = ()
-        self._applied_entrances = {}
-        self._snapshot = None
-        self.load_problem = None
-        self.evaluation_error = None
 
     def handle_connection_loss(self, msg: str) -> None:
-        self.admin = False
+        self.connection.admin = False
         self.emit(p.AdminState(False))
         self.emit(p.Status("disconnected", msg))
 
@@ -289,10 +302,10 @@ class SessionClient(CommonContext):
 
     def _detect_admin(self, text: str) -> None:
         if text.startswith("Login successful"):
-            self.admin = True
+            self.connection.admin = True
             self.emit(p.AdminState(True))
         elif text.startswith(("You must first login", "Logout successful")):
-            self.admin = False
+            self.connection.admin = False
             self.emit(p.AdminState(False))
 
     def on_print(self, args: dict[str, Any]) -> None:
@@ -300,7 +313,7 @@ class SessionClient(CommonContext):
         self.emit(p.Printed([{"text": args["text"]}], "server"))
 
     def on_print_json(self, args: dict[str, Any]) -> None:
-        # Resolve ids here: the UI must not import AP or the full data package.
+        # Resolve ids here: the UI must not import AP or the full data package. The parser also sets each part's color.
         parts = copy.deepcopy(args["data"])
         for part in parts:
             part["text"] = self.rawjsontotextparser.handle_node(part)
@@ -312,101 +325,79 @@ class SessionClient(CommonContext):
         if cmd == "RoomInfo":
             self.server_seed_name = args["seed_name"]
         elif cmd == "Connected":
-            # CommonClient sets the team and slot before dispatching this package.
-            assert self.slot is not None and self.team is not None
-            assert self.server_address is not None and self.server_seed_name is not None
-            self._invalidate()
-            self._identified = True
-            self._room_attempts = 0
-            self._room_ever_connected = True
-            self.game = self.slot_info[self.slot].game
-            self._slot_name = self.slot_info[self.slot].name
-            self._slot_data = copy.deepcopy(args.get("slot_data", {}))
-            self._last_names = None
-            saved = self.seed_store.load(self.server_seed_name, self.team, self.slot)
-            self.ignored, self.manual, self.assignments = saved.ignored, saved.manual, saved.assignments
-            self.emit(
-                p.Connected(
-                    self._input_address or self.server_address,
-                    self._input_name or self._slot_name,
-                    self.game,
-                    self.slot,
-                    self.team,
-                    self.server_seed_name,
-                    self.server_version.as_simple_string(),
-                    self.generator_version.as_simple_string() if any(self.generator_version) else "",
-                )
-            )
-            self.emit(p.Status("connected", f"Connected as {self._slot_name}"))
-            self.set_notify("_read_race_mode")
-            self._send_names()
-            self.spawn(
-                self._load(
-                    self._epoch,
-                    self._slot_name,
-                    self.game,
-                    copy.deepcopy(self._slot_data),
-                    set(self.server_locations),
-                    self.slot,
-                    self.team,
-                )
-            )
+            self._on_connected(args)
         elif cmd in {"ReceivedItems", "RoomUpdate"}:
             self.runner.request_update()
         elif cmd == "DataPackage":
             self._send_names()
             self.runner.request_update()
         elif cmd in {"Retrieved", "SetReply"}:
-            keys = args["keys"] if cmd == "Retrieved" else {args["key"]: args["value"]}
-            if "_read_race_mode" in keys:
-                self._race_known = True
-                if self.stored_data.get("_read_race_mode"):
-                    self.emit(p.Problem("race_mode", "Logic tracking is disabled during Race Mode."))
-                    self.emit(p.SnapshotMsg([], self._counts(), "no", logic_available=False))
-            self.players.on_slot_data(keys)
-            if any(key.startswith("_read_item_name_groups_") for key in keys):
-                self._send_names()
-            if self._entrance_keys and any(key in keys for key in self._entrance_keys):
-                # The snapshot job applies current entrance values on the same
-                # worker, before evaluating. No world object crosses threads.
-                self.runner.request_update()
-            for key, value in keys.items():
-                prefix = f"_read_hints_{self.team}_"
-                if key.startswith(prefix):
-                    self.players.on_hints(int(key[len(prefix) :]), value or [])
-            if (
-                any(key.startswith(("_read_slot_data_", "_read_client_status_", "_read_hints_")) for key in keys)
-                or "_read_race_mode" in keys
-            ):
-                self.players.dirty = True
-                self.runner.request_update()
-            if self.hint_key in keys or "_read_race_mode" in keys:
-                self.runner.request_update()
-                self._send_hints()
+            self._on_data_storage(args["keys"] if cmd == "Retrieved" else {args["key"]: args["value"]})
+
+    def _on_connected(self, args: dict[str, Any]) -> None:
+        # CommonClient sets the team and slot before dispatching this package.
+        assert self.slot is not None and self.team is not None
+        assert self.server_address is not None and self.server_seed_name is not None
+        self._invalidate()
+        connection = self.connection
+        connection.identified = True
+        self._room_attempts = 0
+        self._room_ever_connected = True
+        self.game = self.slot_info[self.slot].game
+        connection.slot_name = self.slot_info[self.slot].name
+        connection.slot_data = copy.deepcopy(args.get("slot_data", {}))
+        saved = self.seed_store.load(self.server_seed_name, self.team, self.slot)
+        connection.ignored, connection.manual, connection.assignments = saved.ignored, saved.manual, saved.assignments
+        self._last_names = None
+        self.emit(
+            p.Connected(
+                self._input_address or self.server_address,
+                self._input_name or connection.slot_name,
+                self.game,
+                self.slot,
+                self.team,
+                self.server_seed_name,
+                self.server_version.as_simple_string(),
+                self.generator_version.as_simple_string() if any(self.generator_version) else "",
+            )
+        )
+        self.emit(p.Status("connected", f"Connected as {connection.slot_name}"))
+        self.set_notify("_read_race_mode")
+        self._send_names()
+        self.spawn(self._load(connection.logic))
+
+    def _on_data_storage(self, keys: dict[str, Any]) -> None:
+        race_key = "_read_race_mode" in keys
+        if race_key:
+            self.connection.race_known = True
+            if self.race_mode:
+                self.emit(p.Problem("race_mode", "Logic tracking is disabled during Race Mode."))
+                self._send_logic_unavailable()
+        if any(key.startswith("_read_item_name_groups_") for key in keys):
+            self._send_names()
+        # Entrance values are applied by the next evaluation, on the logic worker. No world object crosses threads.
+        own_inputs = (self.hint_key, *self.connection.logic.entrance_keys)
+        if self.players.on_data_storage(keys) or race_key or any(key in keys for key in own_inputs):
+            self.runner.request_update()
+        if race_key or self.hint_key in keys:
+            self._send_hints()
 
     @property
     def hint_key(self) -> str:
         return f"_read_hints_{self.team}_{self.slot}"
 
-    async def _load(
-        self,
-        epoch: int,
-        name: str,
-        game: str,
-        slot_data: dict[str, Any],
-        locations: set[int],
-        slot: int,
-        team: int,
-        *,
-        start_monitor: bool = True,
-    ) -> None:
-        # A previous connection's failure must not show as this slot's Players row while it loads.
-        self.load_problem = None
-        invalid = await self.logic.restore_assignments(dict(self.assignments))
-        if epoch != self._epoch or self.slot is None:
+    async def _load(self, logic: LogicState, *, start_monitor: bool = True) -> None:
+        """Set up your own slot's logic, unless `logic` is replaced while it runs."""
+        connection, game = self.connection, self.game
+        if logic is not connection.logic or self.slot is None or self.team is None or not game:
+            return
+        name, slot, team = connection.slot_name, self.slot, self.team
+        slot_data, locations = copy.deepcopy(connection.slot_data), set(self.server_locations)
+        invalid = await self.logic.restore_assignments(dict(connection.assignments))
+        if logic is not self.connection.logic:
             return
         for assigned_slot, yaml_name in invalid.items():
-            self.assignments.pop(assigned_slot, None)
+            connection.assignments.pop(assigned_slot, None)
             self.emit(
                 p.Problem(
                     "assignment",
@@ -414,31 +405,29 @@ class SessionClient(CommonContext):
                 )
             )
         if start_monitor:
-            self.players.start(self._room)
+            self.players.start(self._room, self.tracker)
         try:
             result, keys = await self.logic.load(name, game, slot_data, locations, slot, team)
         except Exception as error:  # noqa: BLE001 — third-party tracker hooks may raise arbitrary exceptions.
             result = LoadResult(LoadProblem.generation_failed, f"Could not set up logic: {type(error).__name__}: {error}", False)
             keys = ()
-        if epoch != self._epoch or self.slot is None:
+        if logic is not self.connection.logic:
             return
-        self.load_problem = result
+        logic.problem = result
         if result.problem is not None:
-            chosen = self.assignments.get(name, name)
+            chosen = connection.assignments.get(name, name)
             self.emit(
                 p.Problem(result.problem.value, f"Logic setup for {name} ({game}, YAML: {chosen}) failed: {result.message}")
             )
-            self.emit(p.SnapshotMsg([], self._counts(), "no", logic_available=False))
-            self.players.dirty = True  # Show the failure as a row in Players.
-            self.runner.request_update()
+            self._send_logic_unavailable()
+            self.runner.request_update()  # Show the failure as a row in Players.
             return
         if result.location_mismatch:
             self.emit(p.Problem("location_mismatch", result.message))
-        self._entrance_keys = keys
+        logic.entrance_keys = keys
         if keys:
             self.set_notify(*keys)
-        self._loaded = True
-        self.players.dirty = True
+        logic.loaded = True
         self.runner.request_update()
 
     def set_players_enabled(self, enabled: bool) -> None:
@@ -448,28 +437,16 @@ class SessionClient(CommonContext):
         self.players.enabled = enabled
         if not enabled:
             self.players.stop()
-        elif self._identified:
-            self.players.start(self._room)
+        elif self.connection.identified:
+            self.players.start(self._room, self.tracker)
         self._send_hints()  # Drop or restore other players' Logic labels.
 
     async def reload_logic(self) -> None:
-        if self.slot is not None and self.team is not None and self.game is not None:
-            self._loaded = False
-            self._snapshot = None
-            self.evaluation_error = None
-            self.emit(p.SnapshotMsg([], self._counts(), "no", logic_available=False))
-            self._entrance_keys = ()
-            self._applied_entrances = {}
-            await self._load(
-                self._epoch,
-                self._slot_name,
-                self.game,
-                copy.deepcopy(self._slot_data),
-                set(self.server_locations),
-                self.slot,
-                self.team,
-                start_monitor=False,
-            )
+        """Set up your own slot's logic again, after its YAML assignment changed."""
+        if self.slot is not None and self.connection.identified:
+            self.connection.logic = logic = LogicState()
+            self._send_logic_unavailable()
+            await self._load(logic, start_monitor=False)
 
     def _counts(self) -> dict[str, int]:
         return {
@@ -481,6 +458,9 @@ class SessionClient(CommonContext):
             "stuck": 0,
         }
 
+    def _send_logic_unavailable(self) -> None:
+        self.emit(p.SnapshotMsg([], self._counts(), "no", logic_available=False))
+
     async def update(self) -> None:
         snapshot_changed = False
         try:
@@ -491,47 +471,47 @@ class SessionClient(CommonContext):
                 self._send_hints()
 
     def pending_entrance_keys(self) -> tuple[str, ...]:
-        return tuple(key for key in self._entrance_keys if key not in self.stored_data)
+        return tuple(key for key in self.connection.logic.entrance_keys if key not in self.stored_data)
 
     async def _update_snapshot(self) -> bool:
-        if not self._loaded or self.slot is None or not self._race_known or self.stored_data.get("_read_race_mode"):
+        connection = self.connection
+        logic = connection.logic
+        if not logic.loaded or self.slot is None or not connection.race_known or self.race_mode:
             return False
         # Wait for all entrance keys; an evaluation before that can be wrong.
         if self.pending_entrance_keys():
             return False
-        epoch = self._epoch
-        name = self._slot_name
-        items = [ReceivedItem(*item) for item in self.items_received]
-        missing = set(self.missing_locations)
+        name = connection.slot_name
         hints = self.stored_data.get(self.hint_key) or []
-        hinted = {hint["location"] for hint in hints if hint["finding_player"] == self.slot and not hint["found"]}
-        entrances = [(key, copy.deepcopy(self.stored_data[key])) for key in self._entrance_keys]
-        ignored, manual = set(self.ignored), list(self.manual)
         counts = self._counts()
-        applied = self._applied_entrances
-
-        def current() -> bool:
-            return epoch == self._epoch and applied is self._applied_entrances and not self.stored_data.get("_read_race_mode")
-
         try:
-            snap = await self.logic.evaluate(name, items, missing, ignored, manual, hinted, entrances, applied)
+            snap = await self.logic.evaluate(
+                name,
+                [ReceivedItem(*item) for item in self.items_received],
+                set(self.missing_locations),
+                ignored=set(connection.ignored),
+                manual=list(connection.manual),
+                hinted={hint["location"] for hint in hints if hint["finding_player"] == self.slot and not hint["found"]},
+                entrances=[(key, copy.deepcopy(self.stored_data[key])) for key in logic.entrance_keys],
+                applied=logic.applied_entrances,
+            )
         except Exception as error:  # noqa: BLE001 — world rules can fail after a successful load.
-            if not current():
+            if logic is not self.connection.logic or self.race_mode:
                 return False
-            chosen = self.assignments.get(name, name)
+            chosen = connection.assignments.get(name, name)
             message = f"Logic evaluation for {name} ({self.game}, YAML: {chosen}) failed: {type(error).__name__}: {error}"
-            if message == self.evaluation_error:
+            if message == logic.evaluation_error:
                 return False
-            self.evaluation_error = message
-            self._snapshot = None
+            logic.evaluation_error = message
+            logic.snapshot = None
             self.emit(p.Problem("logic_error", message))
-            self.emit(p.SnapshotMsg([], self._counts(), "no", logic_available=False))
+            self._send_logic_unavailable()
             return True
-        if not current():
+        if logic is not self.connection.logic or self.race_mode:
             return False
-        first = self._snapshot is None
-        self._snapshot = snap
-        self.evaluation_error = None
+        first = logic.snapshot is None
+        logic.snapshot = snap
+        logic.evaluation_error = None
         counts.update(
             in_logic=snap.in_logic_count,
             glitched=snap.glitched_count,
@@ -549,7 +529,7 @@ class SessionClient(CommonContext):
             )
         )
         if first:
-            self.emit(p.Printed([{"text": f"Logic ready for {name}."}], "tracker"))
+            self.say(f"Logic ready for {name}.")
         return True
 
     def _send_names(self) -> None:
@@ -588,27 +568,18 @@ class SessionClient(CommonContext):
     def _send_hints(self) -> None:
         if self.slot is None:
             return
-        snap = self._snapshot if not self.stored_data.get("_read_race_mode") else None
+        race = self.race_mode
+        snap = None if race else self.connection.logic.snapshot
         rows = []
         for hint in self.stored_data.get(self.hint_key) or []:
-            location, finder, receiver = (
-                hint["location"],
-                hint["finding_player"],
-                hint["receiving_player"],
-            )
-            # Another player's location is labeled only when the Players monitor has evaluated their world.
+            location, finder, receiver = hint["location"], hint["finding_player"], hint["receiving_player"]
             if hint["found"]:
                 state = "Found"
-            elif finder != self.slot:
-                race = bool(self.stored_data.get("_read_race_mode"))
-                state = (None if race else self.players.logic_state(finder, location)) or "Other world"
+            elif finder == self.slot:
+                state = snap.logic_label(location) if snap else "Unknown"  # No snapshot yet, or race mode.
             else:
-                state = "Not in logic" if snap else "Unknown"  # no snapshot yet, or race mode
-            if not hint["found"] and finder == self.slot and snap:
-                if location in snap.in_logic_ids:
-                    state = "In logic"
-                elif location in snap.glitched_ids:
-                    state = "Glitched"
+                # Another player's location is labeled only when the Players monitor has evaluated their world.
+                state = (None if race else self.players.logic_state(finder, location)) or "Other world"
             rows.append(
                 {
                     **hint,
@@ -623,12 +594,13 @@ class SessionClient(CommonContext):
         self.emit(p.Hints(rows))
 
     def persist_seed_data(self) -> None:
-        if self.slot is not None and self.server_seed_name:
+        connection = self.connection
+        if connection.identified and self.slot is not None and self.team is not None and self.server_seed_name:
             self.seed_store.save(
                 self.server_seed_name,
-                cast(int, self.team),
+                self.team,
                 self.slot,
-                SeedData(self.ignored, self.manual, self.assignments),
+                SeedData(connection.ignored, connection.manual, connection.assignments),
             )
 
     async def handle(self, message: p.Message) -> None:
@@ -652,7 +624,7 @@ class SessionClient(CommonContext):
             self._set_hint_status(message)
         elif isinstance(message, p.Ignore):
             if message.location_id in self.server_locations:
-                self.ignored.add(message.location_id)
+                self.connection.ignored.add(message.location_id)
                 self.persist_seed_data()
                 self.runner.request_update()
         elif isinstance(message, p.Shutdown):

@@ -1,24 +1,27 @@
-"""Universal Tracker explain/path algorithms, without UI or markup (see NOTICE).
+"""The reports behind the tracker's console commands, without UI or markup.
 
-All entry points run on the logic worker and return lists of JSON-part messages.
+The explain and path algorithms come from Universal Tracker (see NOTICE). Every report has the same
+signature, runs on the logic worker, and returns a list of JSON-part messages.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping
 from itertools import zip_longest
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from multiverse_tracker.engine.snapshot import ReceivedItem
 
 if TYPE_CHECKING:
-    from BaseClasses import CollectionState, Entrance, Location, Region
+    from BaseClasses import CollectionState, Entrance, Item, Location, Region
     from worlds.AutoWorld import World
 
     from multiverse_tracker.engine.logic import LogicEngine
 
 # World hooks return AP's extensible JSON-part dictionaries.
 type Messages = list[list[dict[str, Any]]]
+type Report = Callable[[LogicEngine, str, str, list[ReceivedItem]], Messages]
 
 
 class _ExplainRule(Protocol):
@@ -166,3 +169,35 @@ def logical_path(engine: LogicEngine, slot: str, name: str, items: Iterable[Rece
             ]
         ]
     return result or text(region.name)
+
+
+def inventory(engine: LogicEngine, slot: str, query: str, items: Iterable[ReceivedItem]) -> Messages:
+    names = engine.world(slot).item_id_to_name
+    counts = Counter(names[item.item] for item in items if item.item > 0)
+    return text("Inventory:") + text(_count_lines(counts, query))
+
+
+def prog_inventory(engine: LogicEngine, slot: str, query: str, items: Iterable[ReceivedItem]) -> Messages:
+    state = engine.collection_state(slot, items)
+    return text("Progression Inventory:\n" + _count_lines(state.prog_items[engine.world(slot).player], query))
+
+
+def event_inventory(engine: LogicEngine, slot: str, query: str, items: Iterable[ReceivedItem]) -> Messages:
+    return _events(engine, slot, query, items, lambda location: cast("Item", location.item).name)
+
+
+def event_locations(engine: LogicEngine, slot: str, query: str, items: Iterable[ReceivedItem]) -> Messages:
+    return _events(engine, slot, query, items, lambda location: location.name)
+
+
+def _count_lines(counts: Mapping[str, int], query: str) -> str:
+    return "\n".join(f"{count}x: {label}" for label, count in sorted(counts.items()) if query in label)
+
+
+def _events(
+    engine: LogicEngine, slot: str, query: str, items: Iterable[ReceivedItem], label: Callable[[Location], str]
+) -> Messages:
+    player = engine.world(slot).player
+    state = engine.collection_state(slot, items)
+    names = sorted(label(loc) for loc in state.advancements if loc.player == player and loc.item and not loc.address)
+    return text("\n".join(name for name in names if query in name) or "No events")

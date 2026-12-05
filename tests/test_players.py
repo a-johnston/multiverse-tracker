@@ -36,6 +36,7 @@ class Logic:
         ]
         self.assignments = {}
         self.in_logic, self.glitched = frozenset(), frozenset()
+        self.evaluated = []
 
     async def yaml_catalog(self):
         return ["Alice", "Bob", "Dave"], {"Alice", "Bob", "Dave"}
@@ -46,8 +47,11 @@ class Logic:
     async def load(self, *args):
         return SimpleNamespace(problem=None), ()
 
-    async def evaluate(self, *args):
-        return Snapshot(tuple(self.entries), self.in_logic, self.glitched, 0, GoMode.no, 0)
+    async def evaluate(self, name=None, *args, **kwargs):
+        if name is not None:
+            self.evaluated.append(name)
+        stuck = sum(entry.group in (LocationGroup.default, LocationGroup.hinted) for entry in self.entries)
+        return Snapshot(tuple(self.entries), self.in_logic, self.glitched, 0, GoMode.no, stuck)
 
     async def best_hint_item(self, name, items, missing, open_items):
         await asyncio.sleep(0)
@@ -64,17 +68,24 @@ class Client:
             i: SimpleNamespace(name=name, game="Game", type=1) for i, name in enumerate(["Alice", "Bob", "Carol"], 1)
         }
         self.slot, self.team = 1, 0
-        self._loaded, self._race_known, self.admin = True, True, True
-        self._snapshot = Snapshot((), frozenset(), frozenset(), 0, GoMode.no, 0)
+        snapshot = Snapshot((), frozenset(), frozenset(), 0, GoMode.no, 0)
+        logic = SimpleNamespace(loaded=True, problem=None, snapshot=snapshot, evaluation_error=None, entrance_keys=())
+        self.connection = SimpleNamespace(admin=True, race_known=True, assignments={}, slot_data={}, logic=logic)
         self.checked_locations = {9}
         self.server_locations = set(range(11))
         self.stored_data = {f"_read_slot_data_{i}": {} for i in range(1, 4)}
-        self.assignments = {}
-        self._tracker = "t"
         self.runner = SimpleNamespace(request_update=lambda: None)
         self.persisted = False
-        self.load_problem = None
-        self.evaluation_error = None
+
+    @property
+    def race_mode(self):
+        return bool(self.stored_data.get("_read_race_mode"))
+
+    def say(self, text, kind="tracker"):
+        self.emit(p.Printed([{"text": text}], kind))
+
+    def pending_entrance_keys(self):
+        return ()
 
     def spawn(self, coroutine):
         return asyncio.create_task(coroutine)
@@ -101,7 +112,7 @@ async def monitor():
         "activity_timers": [{"team": 0, "player": n, "time": None} for n in (1, 2, 3)],
         "player_locations_total": [{"team": 0, "player": n, "total_locations": 11} for n in (1, 2, 3)],
     }
-    client._snapshot = await logic.evaluate()
+    client.connection.logic.snapshot = await logic.evaluate()
     instance = PlayersMonitor(
         cast("SessionClient", client), cast("LogicService", logic), get=lambda _: json.dumps(raw).encode(), interval=3600
     )
@@ -109,7 +120,7 @@ async def monitor():
     # The first poll and subscriptions run as an asynchronous connection task.
     for _ in range(100):
         await asyncio.sleep(0.001)
-        if instance.progress:
+        if instance.state.progress:
             break
     await instance.update()
     yield instance, client, logic
@@ -139,11 +150,11 @@ async def test_counts_and_state(monitor):
     assert (row["in_logic"], row["glitched"], row["state"]) == (3, 1, "Going")
     assert (row["excluded"], row["ignored"], row["total"]) == (4, 0, 11)
     logic.entries = []
-    instance.dirty = True
+    instance.mark_dirty()
     await instance.update()
     assert latest(client).rows[1]["state"] == "BK"
     client.stored_data["_read_client_status_0_2"] = 30
-    instance.dirty = True
+    assert instance.on_data_storage({"_read_client_status_0_2": 30})
     await instance.update()
     assert latest(client).rows[1]["state"] == "Goal"
 
@@ -177,7 +188,7 @@ async def test_tracker_failure_keeps_rows(monitor):
 async def test_first_webhost_failure_still_shows_local_slot():
     client = Client()
     logic = Logic()
-    client._snapshot = await logic.evaluate()
+    client.connection.logic.snapshot = await logic.evaluate()
 
     def failure(url):
         raise HTTPError(url, 503, "down", Message(), None)
@@ -187,7 +198,7 @@ async def test_first_webhost_failure_still_shows_local_slot():
     try:
         for _ in range(100):
             await asyncio.sleep(0.001)
-            if instance._failed:
+            if instance.state.outage_reported:
                 break
         await instance.update()
         alice, bob, _ = latest(client).rows
@@ -205,7 +216,7 @@ async def test_hint_next_best_no_duplicate(monitor):
     assert commands == ["!admin /hint Alice 101", "!admin /hint Alice 102"]
     assert [m["text"] for m in client.sent if m["cmd"] == "Say"] == commands
     instance.on_hints(1, [{"item": 101, "receiving_player": 1, "found": False, "location": 1, "finding_player": 2}])
-    assert instance.pending[1] == {102}
+    assert instance.state.pending[1] == {102}
 
 
 async def test_hint_next_best_nothing_unlocks(monitor):
@@ -221,15 +232,16 @@ async def test_hint_next_best_nothing_unlocks(monitor):
 
 async def test_fetch_and_preview_slot_data_for_a_player_without_yaml(monitor):
     instance, client, logic = monitor
-    client.admin = False
+    client.connection.admin = False
     client.stored_data.pop("_read_slot_data_3")
     await instance.request_slot_data(p.RequestSlotData(1, 3))
     assert client.sent[-1] == {"cmd": "Get", "keys": ["_read_slot_data_3"]}
     server_data = {"no_logic": 1, "tricks": ["one"]}
     client.stored_data["_read_slot_data_3"] = server_data
-    instance.on_slot_data({"_read_slot_data_3"})
+    instance.on_data_storage({"_read_slot_data_3": server_data})
     assert client.messages[-1] == p.SlotData(1, server_data)
-    live = (instance.rows.copy(), instance.snapshots.copy(), instance.metadata.copy())
+    state = instance.state
+    live = (state.rows.copy(), state.snapshots.copy(), state.metadata.copy())
 
     async def preview(name, game, data, slot, team, progress):
         assert (name, game, slot, team) == ("Carol", "Game", 3, 0)
@@ -242,7 +254,7 @@ async def test_fetch_and_preview_slot_data_for_a_player_without_yaml(monitor):
     await instance.preview_slot_data(p.PreviewSlotData(2, 3, {"no_logic": 0}))
     assert client.messages[-1] == p.SlotDataPreview(2, {"in_logic": 3}, "Some worlds may ignore these overrides.")
     assert server_data == {"no_logic": 1, "tricks": ["one"]}
-    assert live == (instance.rows, instance.snapshots, instance.metadata)
+    assert live == (state.rows, state.snapshots, state.metadata)
     assert all(m["cmd"] == "Get" for m in client.sent)
     await instance.preview_slot_data(p.PreviewSlotData(3, 3, {"unknown": 0}))
     assert "Override only" in client.messages[-1].message
@@ -292,7 +304,7 @@ async def test_plain_address_shows_live_local_row():
 async def test_assign_persists_and_reloads(monitor):
     instance, client, logic = monitor
     await instance.assign("Bob", "Alice")
-    assert client.assignments == {"Bob": "Alice"} and client.persisted
+    assert client.connection.assignments == {"Bob": "Alice"} and client.persisted
     assert logic.assignments == {"Bob": "Alice"}
     await instance.update()
     assert latest(client).rows[1]["assigned"] == "Alice"
@@ -320,14 +332,14 @@ async def test_race_enabled_during_evaluation_discards_players(monitor):
 
     logic.evaluate = evaluate
     client.messages.clear()
-    instance.dirty = True
+    instance.mark_dirty()
     task = asyncio.create_task(instance.update())
     await started.wait()
     client.stored_data["_read_race_mode"] = True
     release.set()
     await task
     assert not any(m.rows for m in client.messages if isinstance(m, p.Players))
-    assert not instance.rows
+    assert not instance.state.rows
 
 
 async def test_race_enabled_during_ranking_sends_nothing(monitor):
@@ -351,7 +363,7 @@ async def test_race_enabled_during_ranking_sends_nothing(monitor):
 
 async def test_non_admin_cannot_hint(monitor):
     instance, client, _ = monitor
-    client.admin = False
+    client.connection.admin = False
     assert await instance.hint_next_best("Alice") is None
     assert not any(m["cmd"] == "Say" for m in client.sent)
 
@@ -365,10 +377,10 @@ async def test_failed_world_load_gets_an_error_row_and_is_not_retried(monitor):
         return SimpleNamespace(problem="no_yaml", message="The Game world isn't installed."), ()
 
     logic.load = load
-    instance.metadata.pop(2)
-    instance.snapshots.pop(2)
+    instance.state.metadata.pop(2)
+    instance.state.snapshots.pop(2)
     for _ in range(2):
-        instance.dirty = True
+        instance.mark_dirty()
         await instance.update()
     bob = next(r for r in latest(client).rows if r["name"] == "Bob")
     assert bob["state"] == "Error" and bob["in_logic"] is None and bob["glitched"] is None
@@ -382,10 +394,9 @@ async def test_failed_world_load_gets_an_error_row_and_is_not_retried(monitor):
 
 async def test_own_failed_load_gets_an_error_row(monitor):
     instance, client, _ = monitor
-    instance.metadata.pop(1)
-    client._loaded = False
-    client.load_problem = SimpleNamespace(problem="no_yaml", message="No YAML for Alice.")
-    instance.dirty = True
+    instance.state.metadata.pop(1)
+    client.connection.logic.loaded = False
+    client.connection.logic.problem = SimpleNamespace(problem="no_yaml", message="No YAML for Alice.")
     await instance.update()
     alice = latest(client).rows[0]
     assert alice["state"] == "Error" and "No YAML for Alice." in alice["options"]
@@ -393,14 +404,15 @@ async def test_own_failed_load_gets_an_error_row(monitor):
 
 async def test_local_evaluation_failure_is_visible_and_can_recover(monitor):
     instance, client, _ = monitor
-    snapshot = client._snapshot
-    client._snapshot = None
-    client.evaluation_error = "Logic evaluation failed: unknown item ID"
+    logic = client.connection.logic
+    snapshot = logic.snapshot
+    logic.snapshot = None
+    logic.evaluation_error = "Logic evaluation failed: unknown item ID"
     await instance.update()
     alice = latest(client).rows[0]
-    assert alice["state"] == "Error" and alice["options"] == client.evaluation_error and not alice["can_hint"]
-    client._snapshot = snapshot
-    client.evaluation_error = None
+    assert alice["state"] == "Error" and alice["options"] == logic.evaluation_error and not alice["can_hint"]
+    logic.snapshot = snapshot
+    logic.evaluation_error = None
     await instance.update()
     assert latest(client).rows[0]["in_logic"] == 3
 
@@ -412,7 +424,7 @@ async def test_evaluation_error_gets_an_error_row(monitor):
         raise RuntimeError("bad rule")
 
     logic.evaluate = evaluate
-    instance.dirty = True
+    instance.mark_dirty()
     await instance.update()
     bob = next(r for r in latest(client).rows if r["name"] == "Bob")
     assert bob["state"] == "Error" and "RuntimeError: bad rule" in bob["options"]
@@ -420,9 +432,9 @@ async def test_evaluation_error_gets_an_error_row(monitor):
 
 async def test_assign_retries_a_failed_slot(monitor):
     instance, client, _ = monitor
-    instance.failures[2] = "broken"
+    instance.state.failures[2] = "broken"
     await instance.assign("Bob", "Dave")
-    assert 2 not in instance.failures
+    assert 2 not in instance.state.failures
     await instance.update()
     assert next(r for r in latest(client).rows if r["name"] == "Bob")["state"] != "Error"
 
@@ -430,7 +442,7 @@ async def test_assign_retries_a_failed_slot(monitor):
 async def test_logic_state_labels_other_players_locations(monitor):
     instance, _, logic = monitor
     logic.in_logic, logic.glitched = frozenset({5}), frozenset({6})
-    instance.dirty = True
+    instance.mark_dirty()
     await instance.update()
     assert instance.logic_state(2, 5) == "In logic"
     assert instance.logic_state(2, 6) == "Glitched"
@@ -449,6 +461,41 @@ async def test_disabled_monitor_never_fetches():
     instance.enabled = False
     instance.start(RoomRef("https://host", "r"))
     await asyncio.sleep(0.01)
-    assert fetched == [] and instance.room is None and instance._task is None
-    instance.dirty = True
+    assert fetched == [] and instance.state.room is None and instance._task is None
+    instance.mark_dirty()
     assert await instance.update() is False
+
+
+async def test_only_players_whose_inputs_changed_are_evaluated_again(monitor):
+    instance, _, logic = monitor
+    logic.evaluated.clear()
+    await instance.update()
+    assert logic.evaluated == []  # Your own row refreshes from the live snapshot; nobody else changed.
+    instance.on_data_storage({"_read_hints_0_2": [], "_read_slot_data_2": {}, "unrelated": 1})
+    await instance.update()
+    assert logic.evaluated == ["Bob"]
+    logic.evaluated.clear()
+    await instance._poll()  # The same WebHost progress again.
+    await instance.update()
+    assert logic.evaluated == []
+
+
+async def test_progress_comes_from_your_own_team():
+    raw = {
+        "player_items_received": [{"team": t, "player": 2, "items": []} for t in (0, 1)],
+        "player_checks_done": [{"team": 0, "player": 2, "locations": [9]}, {"team": 1, "player": 2, "locations": [7, 8]}],
+        "activity_timers": [{"team": t, "player": 2, "time": None} for t in (0, 1)],
+        "player_locations_total": [{"team": t, "player": 2, "total_locations": 11} for t in (0, 1)],
+    }
+    client = Client()
+    client.team = 1
+    instance = PlayersMonitor(
+        cast("SessionClient", client), cast("LogicService", Logic()), get=lambda _: json.dumps(raw).encode()
+    )
+    instance.start(RoomRef("https://host", "r"))
+    try:
+        await instance._poll()
+        assert instance.state.progress[2].checked == frozenset({7, 8})
+    finally:
+        instance.stop()
+        await asyncio.sleep(0)
