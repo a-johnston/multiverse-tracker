@@ -1,6 +1,7 @@
+import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QContextMenuEvent, QWheelEvent
-from PySide6.QtWidgets import QApplication, QComboBox, QMenu
+from PySide6.QtWidgets import QApplication, QComboBox, QHeaderView, QMenu, QStyleOptionHeader
 
 from multiverse_tracker.engine.snapshot import LocationGroup
 from multiverse_tracker.session import protocol as p
@@ -264,6 +265,57 @@ def test_hint_columns_fit_on_show_and_right_click_without_losing_proportions(qtb
     assert all(abs(after[i] - before[i] * ratio) <= 1 for i in (0, 1, 2, 4, 5))
 
 
+@pytest.mark.parametrize(("pane_type", "narrow_width"), [(ChecksPane, 325), (HintsPane, 420)])
+def test_logic_header_shortens_during_manual_resize_and_fit(qtbot, pane_type, narrow_width):
+    pane = pane_type()
+    qtbot.addWidget(pane)
+    pane.resize(narrow_width, 350)
+    pane.show()
+    view = pane.view
+    header = view.horizontalHeader()
+    logic = pane.model.logic_column
+    other = (logic + 1) % header.count()
+    view.sortByColumn(other, Qt.SortOrder.AscendingOrder)
+
+    def label():
+        option = QStyleOptionHeader()
+        header.initStyleOption(option)
+        header.initStyleOptionForIndex(option, logic)
+        return option.text
+
+    def fit():
+        header.customContextMenuRequested.emit(QPoint())
+        assert header.length() == view.viewport().width()
+
+    qtbot.waitUntil(lambda: header.length() == view.viewport().width())
+    compact_width = view.columnWidth(logic)
+    assert label() == "L"
+    view.sortByColumn(logic, Qt.SortOrder.AscendingOrder)
+    fit()
+    assert label() == "L" and view.columnWidth(logic) == compact_width
+    assert pane.model.headerData(logic, Qt.Orientation.Horizontal, Qt.ItemDataRole.ToolTipRole) == "Logic"
+
+    pane.resize(950, 350)
+    fit()
+    full_width = view.columnWidth(logic)
+    assert label() == "Logic" and full_width > compact_width
+
+    # The switch is at the preferred width, not just where the glyphs stop fitting.
+    view.sortByColumn(other, Qt.SortOrder.AscendingOrder)
+    assert header.sectionResizeMode(logic) == QHeaderView.ResizeMode.Interactive
+    view.setColumnWidth(logic, full_width - 1)
+    assert label() == "L"
+    before = sum(view.columnWidth(i) for i in range(header.count()) if i != logic)
+    fit()
+    fit()  # Re-fitting must not undo a user's choice to keep Logic short.
+    assert view.columnWidth(logic) == compact_width and label() == "L"
+    assert header.length() - compact_width == before + full_width - compact_width
+
+    view.setColumnWidth(logic, full_width)
+    fit()
+    assert label() == "Logic" and view.columnWidth(logic) == full_width
+
+
 def test_legacy_header_keeps_order_but_not_stretched_widths(qtbot):
     legacy = HintsPane()
     pane = HintsPane()
@@ -273,6 +325,7 @@ def test_legacy_header_keeps_order_but_not_stretched_widths(qtbot):
     header.moveSection(5, 1)
     header.setStretchLastSection(True)
     header.resizeSection(5, 700)
+    header.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
     header.resizeSection(3, 200)
     pane.view.restore_header(bytes(header.saveState().data()))
     pane.resize(950, 400)
@@ -282,6 +335,7 @@ def test_legacy_header_keeps_order_but_not_stretched_widths(qtbot):
     assert restored.logicalIndex(1) == 5 and not restored.stretchLastSection()
     assert pane.view.columnWidth(5) < pane.view.viewport().width() / 3
     assert pane.view.columnWidth(3) < 75
+    assert restored.sectionResizeMode(3) == QHeaderView.ResizeMode.Interactive
 
 
 def test_descending_only_flips_clicked_column():

@@ -1,7 +1,17 @@
 import pytest
 from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QApplication, QCheckBox, QInputDialog, QLineEdit, QMessageBox, QTabBar, QToolButton
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QInputDialog,
+    QLineEdit,
+    QMessageBox,
+    QStyle,
+    QTabBar,
+    QToolBar,
+    QToolButton,
+)
 
 from multiverse_tracker import cli
 from multiverse_tracker.session import protocol as p
@@ -27,6 +37,34 @@ class Host(QObject):
 
     def stop(self) -> None:
         self.stopped = True
+
+
+def test_docks_have_one_separator_between_areas_and_no_handle_over_toolbar(qtbot, tmp_path):
+    window = MainWindow(Host(), tmp_path / "s.json")
+    qtbot.addWidget(window)
+    window.show()
+    bottom = window.docks["Checks"]
+    toolbar = window.findChild(QToolBar, "Connection")
+    assert toolbar is not None
+    qtbot.waitUntil(lambda: bottom.y() == toolbar.geometry().bottom() + 1)
+    assert window.childAt(toolbar.geometry().bottomRight()) is toolbar
+
+    top = window.docks["Hints"]
+    window.addDockWidget(Qt.DockWidgetArea.TopDockWidgetArea, top)
+    bottom.raise_()
+    top.raise_()
+    extent = window.style().pixelMetric(QStyle.PixelMetric.PM_DockWidgetSeparatorExtent, None, window)
+    qtbot.waitUntil(lambda: bottom.y() - top.geometry().bottom() - 1 == extent)
+    divider = QPoint(bottom.geometry().center().x(), bottom.y() - max(1, extent // 2))
+    assert window.isSeparator(divider)
+    old_y = bottom.y()
+    target = divider + QPoint(0, 30)
+    qtbot.mousePress(window, Qt.MouseButton.LeftButton, pos=divider)
+    try:
+        qtbot.mouseMove(window, target)
+        qtbot.waitUntil(lambda: bottom.y() > old_y)
+    finally:
+        qtbot.mouseRelease(window, Qt.MouseButton.LeftButton, pos=target)
 
 
 def test_tabs_layout_settings_and_close(qtbot, tmp_path):

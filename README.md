@@ -28,8 +28,6 @@ On first run, point at your Archipelago data folder (for example `~/.local/share
 
 To see other players' progress, connect with a room URL (ie `https://archipelago.gg/room/...`). Optionally right-click a slot to manually assign its yaml or set tracker overrides for its slot data. Drag columns to rearrange - column order is used as an ordering tie breaker. Right click the table header to resize the columns to the current panel width. If nothing is focused, `c` and `h` are shortcuts for the filter input fields.
 
-Use the Layout menu to save and switch between pane arrangements; each saved layout includes the window size and the Checks and Hints columns. View › Theme switches between matching the system, Dark and Light, and Settings › Appearance changes the font and each theme's colors.
-
 ## Commands
 
 The standard client commands and `!` server commands work as usual, plus these:

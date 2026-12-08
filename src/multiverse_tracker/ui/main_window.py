@@ -16,6 +16,9 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QProxyStyle,
+    QStyle,
+    QStyleOption,
     QTabBar,
     QToolBar,
     QToolButton,
@@ -79,6 +82,15 @@ class PaneDock(QDockWidget):
         super().keyPressEvent(event)
 
 
+class _DockStyle(QProxyStyle):
+    def pixelMetric(self, metric: QStyle.PixelMetric, option: QStyleOption | None = None, widget: QWidget | None = None) -> int:
+        # Qt uses overlay widgets only for one-pixel separators. A wider hit area
+        # keeps the separator in the window's paint layer, behind the chrome.
+        if metric == QStyle.PixelMetric.PM_DockWidgetSeparatorExtent:
+            return 4
+        return super().pixelMetric(metric, option, widget)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, host: ProcessHost, settings_path: Path) -> None:
         super().__init__()
@@ -98,11 +110,14 @@ class MainWindow(QMainWindow):
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.setDockNestingEnabled(True)
         self.setDockOptions(self.dockOptions() & ~QMainWindow.DockOption.AnimatedDocks)
-        center = QWidget()
-        center.setMaximumHeight(0)
-        self.setCentralWidget(center)
+        # Leave the window dock-only: a zero-height central widget still gets two separators.
+        if self.style().pixelMetric(QStyle.PixelMetric.PM_DockWidgetSeparatorExtent, None, self) == 1:
+            dock_style = _DockStyle(self.style().name())
+            dock_style.setParent(self)
+            self.setStyle(dock_style)
         self.bar = ConnectionBar()
         toolbar = QToolBar("Connection", self)
+        toolbar.setAutoFillBackground(True)
         toolbar.setObjectName("Connection")
         toolbar.setMovable(False)
         toolbar.addWidget(self.bar)
@@ -117,6 +132,9 @@ class MainWindow(QMainWindow):
         self.players = PlayersPane()
         self._update_search_options()
         self.strip = StatusStrip()
+        # With no central widget Qt may still paint an outer separator behind the chrome.
+        self.statusBar().setAutoFillBackground(True)
+        self.statusBar().setCursor(Qt.CursorShape.ArrowCursor)
         self.statusBar().addPermanentWidget(self.strip)
         self.ap_version = QLabel()
         self.ap_version.setTextFormat(Qt.TextFormat.PlainText)

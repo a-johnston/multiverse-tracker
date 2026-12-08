@@ -10,6 +10,8 @@ from multiverse_tracker.session import protocol as p
 from multiverse_tracker.ui.models import ModelIndex, Row, RowsModel, TrackerTable
 from multiverse_tracker.ui.slot_data_dialog import SlotDataDialog
 
+_COMPACT_LABELS = {"in_logic": "L", "glitched": "G", "skipped": "S"}
+
 
 def relative_time(timestamp: float | None) -> str:
     if timestamp is None:
@@ -41,6 +43,13 @@ class PlayersModel(RowsModel):
                 ("hint", "Hint"),
             ]
         )
+
+    def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole) -> str | None:
+        if role == Qt.ItemDataRole.ToolTipRole and orientation == Qt.Orientation.Horizontal:
+            key, label = self.columns[section]
+            if key in _COMPACT_LABELS:
+                return label
+        return super().headerData(section, orientation, role)
 
     def display_value(self, row: Row, column: int):
         key = self.columns[column][0]
@@ -104,6 +113,7 @@ class PlayersPane(QWidget):
                 "0000 / 0000",
                 "999 min ago",
             ),
+            compact_labels=_COMPACT_LABELS,
         )
         header = self.view.horizontalHeader()
         self._hint_column = self.model.columnCount() - 1

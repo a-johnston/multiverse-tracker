@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QContextMenuEvent
-from PySide6.QtWidgets import QApplication, QMenu, QPushButton
+from PySide6.QtWidgets import QApplication, QMenu, QPushButton, QStyleOptionHeader
 from test_shell import Host
 
 from multiverse_tracker.fuzzy import SearchOptions
@@ -143,6 +143,45 @@ def test_players_columns_have_padding_and_keep_custom_widths(qtbot):
     assert view.columnWidth(hint_column) == widths[hint_column]
     pane.apply(p.AdminState(False))
     assert view.isColumnHidden(hint_column) and sum(view.columnWidth(i) for i in columns) == view.viewport().width()
+
+
+def test_players_headers_shorten_when_resized_or_fit_to_a_narrow_pane(qtbot):
+    pane = PlayersPane()
+    qtbot.addWidget(pane)
+    pane.resize(900, 300)
+    pane.show()
+    view = pane.view
+    header = view.horizontalHeader()
+    columns = range(3, 6)
+    full = ("In logic", "Glitched", "Skipped")
+    short = ("L", "G", "S")
+
+    def labels():
+        options = [QStyleOptionHeader() for _ in columns]
+        for option, column in zip(options, columns, strict=True):
+            header.initStyleOption(option)
+            header.initStyleOptionForIndex(option, column)
+        return tuple(option.text for option in options)
+
+    def fit():
+        header.customContextMenuRequested.emit(QPoint())
+
+    qtbot.waitUntil(lambda: header.length() == view.viewport().width())
+    assert labels() == full
+    for column in columns:
+        view.setColumnWidth(column, header.minimumSectionSize())
+    assert labels() == short
+    assert tuple(pane.model.headerData(i, Qt.Orientation.Horizontal, Qt.ItemDataRole.ToolTipRole) for i in columns) == full
+
+    pane.resize(400, 300)
+    fit()
+    assert header.length() == view.viewport().width()
+    assert labels() == short
+
+    pane.resize(900, 300)
+    fit()
+    assert header.length() == view.viewport().width()
+    assert labels() == full
 
 
 def test_assign_menu_emits(qtbot):

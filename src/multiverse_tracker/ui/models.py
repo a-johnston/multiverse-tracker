@@ -1,9 +1,9 @@
 """Shared model-based views, with stable identity refreshes."""
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, ClassVar, cast
 
-from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QObject, QPersistentModelIndex, QPointF, Qt, QTimer
+from PySide6.QtCore import QAbstractTableModel, QEvent, QModelIndex, QObject, QPersistentModelIndex, QPointF, QRect, Qt, QTimer
 from PySide6.QtGui import QPainter, QPalette, QShowEvent, QTextCharFormat, QTextLayout
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QStyle,
     QStyledItemDelegate,
+    QStyleOptionHeader,
     QStyleOptionViewItem,
     QTableView,
 )
@@ -156,6 +157,11 @@ class RowsModel(QAbstractTableModel):
 class LogicModel(RowsModel):
     logic_column: int
 
+    def headerData(self, section: int, orientation: Qt.Orientation, role: int = Qt.ItemDataRole.DisplayRole) -> str | None:
+        if role == Qt.ItemDataRole.ToolTipRole and orientation == Qt.Orientation.Horizontal and section == self.logic_column:
+            return self.columns[section][1]
+        return super().headerData(section, orientation, role)
+
     def logic_state(self, row: Row) -> tuple[str, str | None]:
         raise NotImplementedError
 
@@ -232,11 +238,47 @@ class TrackerCellDelegate(QStyledItemDelegate):
             painter.restore()
 
 
+class CompactHeader(QHeaderView):
+    """Choose shorter display labels without changing the model's column names."""
+
+    def __init__(self, labels: Mapping[int, str], parent: QTableView) -> None:
+        super().__init__(Qt.Orientation.Horizontal, parent)
+        self._labels = labels
+        self.full_label_widths: dict[int, int] = {}
+        self.setSectionsClickable(True)
+        self.setHighlightSections(True)
+
+    def initStyleOptionForIndex(self, option: QStyleOptionHeader, logicalIndex: int) -> None:
+        super().initStyleOptionForIndex(option, logicalIndex)
+        if short := self._labels.get(logicalIndex):
+            width = self.sectionSize(logicalIndex)
+            if width < self.full_label_widths.get(logicalIndex, 0):
+                option.text = short
+                return
+            # Qt hasn't set the paint rectangle yet. Give the style the section size
+            # so its text area accounts for padding and any sort indicator.
+            option.rect = QRect(0, 0, width, self.height())
+            text_width = self.style().subElementRect(QStyle.SubElement.SE_HeaderLabel, option, self).width()
+            if option.fontMetrics.horizontalAdvance(option.text) > text_width:
+                option.text = short
+
+
 class TrackerTable(QTableView):
     """Fit readable defaults on first show; then leave widths alone until asked."""
 
-    def __init__(self, model: RowsModel, samples: Sequence[str] = ()) -> None:
+    _logic_sort_padding = 12
+
+    def __init__(self, model: RowsModel, samples: Sequence[str] = (), *, compact_labels: Mapping[str, str] | None = None) -> None:
         super().__init__()
+        short = compact_labels or {}
+        self._short_labels = {i: short[key] for i, (key, _) in enumerate(model.columns) if key in short}
+        self._logic_column = model.logic_column if isinstance(model, LogicModel) else None
+        self._last_fitted_logic_width: int | None = None
+        self._prefer_compact_logic = False
+        if self._logic_column is not None:
+            self._short_labels.setdefault(self._logic_column, "L")
+        if self._short_labels:
+            self.setHorizontalHeader(CompactHeader(self._short_labels, self))
         self.setModel(model)
         if isinstance(model, LogicModel):
             self.setItemDelegate(TrackerCellDelegate(self))
@@ -254,18 +296,28 @@ class TrackerTable(QTableView):
         self._samples = samples
         self._measure()
         self._initial_fit = True
-        self._logic_column = model.logic_column if isinstance(model, LogicModel) else None
         self._use_defaults()
-        self._compact_logic_column()
 
     def _measure(self) -> None:
         header = self.horizontalHeader()
         metrics, columns, samples = header.fontMetrics(), cast("RowsModel", self.model()).columns, self._samples
-        self._minimums = [max(header.minimumSectionSize(), metrics.horizontalAdvance(label) + 16) for _, label in columns]
+
+        def minimum(label: str) -> int:
+            return max(header.minimumSectionSize(), metrics.horizontalAdvance(label) + 16)
+
+        self._minimums = [minimum(label) for _, label in columns]
+        self._compact_minimums = [minimum(self._short_labels.get(i, label)) for i, (_, label) in enumerate(columns)]
         self._defaults = [
             max(self._minimums[i], metrics.horizontalAdvance(samples[i] if i < len(samples) else label) + 26)
             for i, (_, label) in enumerate(columns)
         ]
+        if (logic := self._logic_column) is not None:
+            self._defaults[logic] = self._minimums[logic] + self._logic_sort_padding
+            # A compact logic section always shows L, even if Logic would barely fit
+            # when the sort arrow is on another column.
+            assert isinstance(header, CompactHeader)
+            header.full_label_widths[logic] = self._defaults[logic]
+            header.viewport().update()
 
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
@@ -276,13 +328,6 @@ class TrackerTable(QTableView):
             style_default = self.style().pixelMetric(QStyle.PixelMetric.PM_HeaderDefaultSectionSizeVertical, None, rows)
             rows.setDefaultSectionSize(max(rows.minimumSectionSize(), style_default))
             self._measure()
-            self._compact_logic_column()
-
-    def _compact_logic_column(self) -> None:
-        if self._logic_column is not None:
-            header = self.horizontalHeader()
-            header.setSectionResizeMode(self._logic_column, QHeaderView.ResizeMode.Fixed)
-            header.resizeSection(self._logic_column, self._minimums[self._logic_column] + 12)  # space for the sort arrow
 
     def _use_defaults(self) -> None:
         for index, width in enumerate(self._defaults):
@@ -291,13 +336,16 @@ class TrackerTable(QTableView):
     def restore_header(self, state: bytes) -> None:
         header = self.horizontalHeader()
         if header.restoreState(state):
+            self._last_fitted_logic_width = None
             if header.stretchLastSection():
                 # Old Hints/Checks headers gave the last column all extra space. Keep order and sort, not those widths.
                 header.setStretchLastSection(False)
                 self._use_defaults()
             else:
                 self._initial_fit = False
-            self._compact_logic_column()
+            if self._logic_column is not None:
+                # Older layouts locked this section, but it can now be resized manually.
+                header.setSectionResizeMode(self._logic_column, QHeaderView.ResizeMode.Interactive)
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
@@ -316,19 +364,30 @@ class TrackerTable(QTableView):
         widths = {}
         for visual in range(header.count()):
             index = header.logicalIndex(visual)
-            if self.isColumnHidden(index):
+            if self.isColumnHidden(index) or index == self._logic_column:
                 continue
             if header.sectionResizeMode(index) == QHeaderView.ResizeMode.Interactive:
                 widths[index] = max(1, header.sectionSize(index))
             else:
                 available -= header.sectionSize(index)
-        if not widths:
-            return
-        available = max(available, sum(self._minimums[i] for i in widths))
+        full_minimum = sum(self._minimums[i] for i in widths)
+        if (logic := self._logic_column) is not None and not self.isColumnHidden(logic):
+            # A manual narrow width is a preference; an automatic fit to a narrow pane isn't.
+            full_width = self._defaults[logic]
+            current = header.sectionSize(logic)
+            if current != self._last_fitted_logic_width:
+                self._prefer_compact_logic = current < full_width
+            compact = self._prefer_compact_logic or available < full_width + sum(self._defaults[i] for i in widths)
+            width = self._compact_minimums[logic] + self._logic_sort_padding if compact else full_width
+            header.resizeSection(logic, width)
+            self._last_fitted_logic_width = header.sectionSize(logic)
+            available -= self._last_fitted_logic_width
+        minimums = self._minimums if available >= full_minimum else self._compact_minimums
+        available = max(available, sum(minimums[i] for i in widths))
         # Pin columns that would be too narrow before scaling the rest (or scroll if even the minima don't fit).
         while widths:
             total = sum(widths.values())
-            small = [i for i, width in widths.items() if width * available < self._minimums[i] * total]
+            small = [i for i, width in widths.items() if width * available < minimums[i] * total]
             if not small:
                 cumulative = previous = 0
                 for i, width in widths.items():
@@ -338,8 +397,8 @@ class TrackerTable(QTableView):
                     previous = edge
                 break
             for i in small:
-                header.resizeSection(i, self._minimums[i])
-                available -= self._minimums[i]
+                header.resizeSection(i, minimums[i])
+                available -= minimums[i]
                 del widths[i]
 
 
