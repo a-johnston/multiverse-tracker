@@ -7,7 +7,9 @@ given to the app's own command line is visible in the UI process's arguments.
 Credentials are never persisted, and Console output is not redacted.
 Stdout is reserved for IPC; Python and native world diagnostics go to stderr.
 
-`ap/install.py` reads the user's installed version without importing AP.
+`ap/install.py` resolves the user's data folder and managed release without importing
+AP. The release defaults to the version detected in the data folder, but Settings
+can override it independently of the data folder.
 `ap/bootstrap.py` downloads the corresponding source tag into the app data
 folder. It verifies SHA-256 against the shipped approval table or the user's
 explicit approval before extracting anything. Unknown releases require a UI

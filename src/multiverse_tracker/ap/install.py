@@ -1,12 +1,34 @@
-"""Read an installed Archipelago version without importing any of its code."""
+"""Resolve the Archipelago data folder and managed release without importing AP."""
 
 import json
 import re
+from os.path import expanduser
 from pathlib import Path
 
 
 class InstallError(Exception):
     pass
+
+
+def is_release_tag(version: str) -> bool:
+    return re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", version) is not None
+
+
+def resolve_runtime(folder: str, release: str = "") -> tuple[Path, str]:
+    """Keep user data separate from the optional override of the managed release."""
+    if not folder:
+        raise InstallError("Choose an Archipelago data folder.")
+    path = Path(expanduser(folder))
+    if not release:
+        return path, read_version(path)
+    try:
+        if not path.is_dir():
+            raise InstallError(f"Archipelago data folder does not exist: {path}")
+    except OSError as e:
+        raise InstallError(f"Could not access Archipelago data folder: {path}") from e
+    if not is_release_tag(release):
+        raise InstallError("Choose Auto-detect or enter a release tag such as 0.6.8.")
+    return path, release
 
 
 def read_version(folder: Path) -> str:
@@ -16,7 +38,7 @@ def read_version(folder: Path) -> str:
     if manifest is None:
         source = _read_text(folder / "Utils.py") or ""
         match = re.search(r"""^__version__\s*=\s*["']([^"']+)["']""", source, re.MULTILINE)
-        if match and re.fullmatch(r"\d+(?:\.\d+)+", match[1]):
+        if match and is_release_tag(match[1]):
             return match[1]
         raise InstallError(message)
     try:

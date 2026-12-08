@@ -477,6 +477,48 @@ def test_settings_dialog_validates_folder(qtbot, monkeypatch, tmp_path):
     assert dialog.players_dir() == ""
 
 
+@pytest.mark.parametrize("with_manifest", [False, True])
+def test_settings_saves_release_override_and_restarts(qtbot, monkeypatch, tmp_path, with_manifest):
+    from multiverse_tracker.settings import load
+    from multiverse_tracker.ui.settings_dialog import SettingsDialog
+
+    data = tmp_path / "Library" / "Application Support" / "Archipelago"
+    data.mkdir(parents=True)
+    if with_manifest:
+        (data / "manifest.json").write_text('{"version": [0, 6, 7]}')
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+
+    def select_release(dialog):
+        assert dialog.release.currentText() == "Auto-detect"
+        if with_manifest:
+            assert dialog.archipelago_status.text() == "Detected Archipelago 0.6.7"
+        else:
+            assert "Choose an Archipelago release" in dialog.archipelago_status.text()
+        dialog.release.setCurrentIndex(dialog.release.findText("0.6.8"))
+        assert dialog.archipelago_status.text() == "Using Archipelago 0.6.8"
+        assert dialog.players.placeholderText() == str(data / "Players")
+        dialog.accept()
+        return dialog.result()
+
+    monkeypatch.setattr(SettingsDialog, "exec", select_release)
+    host = Host()
+    window = MainWindow(host, tmp_path / "settings.json")
+    qtbot.addWidget(window)
+    window.settings.archipelago_dir = str(data) if with_manifest else "~/Library/Application Support/Archipelago"
+    assert window.configure()
+    assert host.stopped and host.starts == 1
+    saved = load(window.settings_path)
+    assert saved.archipelago_dir == str(data)
+    assert saved.archipelago_release == "0.6.8"
+    assert window.ensure_configured()
+    reopened = SettingsDialog(None, saved.archipelago_dir, saved.players_dir, release=saved.archipelago_release)
+    qtbot.addWidget(reopened)
+    assert reopened.release.currentText() == "0.6.8"
+    reopened.release.setCurrentIndex(0)
+    assert reopened.archipelago_release() == ""
+
+
 def test_settings_folder_pickers_start_at_current_or_effective_folder(qtbot, monkeypatch, tmp_path):
     from multiverse_tracker.ui import settings_dialog
 

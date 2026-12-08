@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from dataclasses import asdict, dataclass, field, fields
+from os.path import expanduser
 from pathlib import Path
 
 from multiverse_tracker import theme
@@ -21,6 +22,7 @@ class AppSettings:
     last_address: str = ""
     last_name: str = ""
     archipelago_dir: str = ""
+    archipelago_release: str = ""
     players_dir: str = ""
     approved_versions: dict[str, str] = field(default_factory=dict)
     fuzzy_search: bool = True
@@ -55,7 +57,7 @@ class AppSettings:
 
 
 def players_path(s: AppSettings) -> Path:
-    return Path(s.players_dir) if s.players_dir else Path(s.archipelago_dir) / "Players"
+    return Path(expanduser(s.players_dir)) if s.players_dir else Path(expanduser(s.archipelago_dir)) / "Players"
 
 
 def _valid(name: str, value: object, default: object) -> bool:

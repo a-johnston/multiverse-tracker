@@ -5,7 +5,6 @@ from __future__ import annotations
 import atexit
 import hashlib
 import os
-import re
 import shutil
 import sys
 import tarfile
@@ -15,10 +14,12 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
+from multiverse_tracker.ap.install import is_release_tag, resolve_runtime
+
 if TYPE_CHECKING:
     from multiverse_tracker.engine.logic import LogicEngine
 
-# A development/typecheck pin only. The application reads the user's installed version.
+# A development/typecheck pin only. Runtime selection comes from user settings.
 AP_VERSION = "0.6.8"
 AP_DIRNAME = f"archipelago-{AP_VERSION}"
 APPROVED = {
@@ -88,7 +89,7 @@ def _extract_stripped(archive: Path, dest: Path) -> None:
 def ensure_archipelago(
     data: Path, version: str, approved: Mapping[str, str], fetch: Callable[[str, Path], None] = download
 ) -> Path:
-    if not re.fullmatch(r"\d+(?:\.\d+)+", version):
+    if not is_release_tag(version):
         raise BootstrapError(f"Invalid Archipelago version: {version!r}")
     target = data / f"archipelago-{version}"
     if target.is_dir():
@@ -184,14 +185,12 @@ def activate(ap: Path, data: Path, archipelago_dir: Path) -> None:
 
 
 def bootstrap_engine(players_dir: Path | None = None) -> LogicEngine:
-    from multiverse_tracker.ap.install import read_version
     from multiverse_tracker.engine.logic import LogicEngine
     from multiverse_tracker.paths import data_dir
     from multiverse_tracker.settings import load, players_path
 
     data = data_dir()
     config = load(data / "settings.json")
-    folder = Path(config.archipelago_dir)
-    version = read_version(folder)
+    folder, version = resolve_runtime(config.archipelago_dir, config.archipelago_release)
     activate(ensure_archipelago(data, version, APPROVED | config.approved_versions, fetch=download), data, folder)
     return LogicEngine(players_dir or players_path(config))

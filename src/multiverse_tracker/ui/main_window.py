@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from multiverse_tracker import settings, theme
-from multiverse_tracker.ap.install import InstallError, read_version
+from multiverse_tracker.ap.install import InstallError, resolve_runtime
 from multiverse_tracker.session import protocol as p
 from multiverse_tracker.storage import atomic_json, read_json
 from multiverse_tracker.theme import Appearance
@@ -508,9 +508,7 @@ class MainWindow(QMainWindow):
 
     def ensure_configured(self) -> bool:
         try:
-            if not self.settings.archipelago_dir:
-                raise InstallError("Choose an Archipelago folder.")
-            read_version(Path(self.settings.archipelago_dir))
+            resolve_runtime(self.settings.archipelago_dir, self.settings.archipelago_release)
         except InstallError:
             return self.configure(restart=False)
         return True
@@ -525,7 +523,7 @@ class MainWindow(QMainWindow):
     def configure(self, *, restart: bool | None = None, appearance: bool = False) -> bool:
         """Open Settings, at Appearance if asked. Appearance changes show as they're made and are undone on Cancel."""
         s, saved = self.settings, self.settings.appearance
-        dialog = SettingsDialog(self, s.archipelago_dir, s.players_dir, s.search_options, saved)
+        dialog = SettingsDialog(self, s.archipelago_dir, s.players_dir, s.search_options, saved, release=s.archipelago_release)
         if appearance:
             dialog.show_appearance()
         dialog.appearance_changed.connect(self._apply_appearance)
@@ -534,14 +532,14 @@ class MainWindow(QMainWindow):
             self._apply_appearance(final)
         if not accepted:
             return False
-        folders = dialog.archipelago_dir(), dialog.players_dir()
-        folders_changed = folders != (self.settings.archipelago_dir, self.settings.players_dir)
-        self.settings.archipelago_dir, self.settings.players_dir = folders
+        runtime = dialog.archipelago_dir(), dialog.players_dir(), dialog.archipelago_release()
+        runtime_changed = runtime != (s.archipelago_dir, s.players_dir, s.archipelago_release)
+        s.archipelago_dir, s.players_dir, s.archipelago_release = runtime
         self.settings.search_options = dialog.search_options()
         self.settings.appearance = dialog.appearance()
         settings.save(self.settings_path, self.settings)
         self._update_search_options()
-        should_restart = folders_changed if restart is None else restart
+        should_restart = runtime_changed if restart is None else restart
         if should_restart:
             self._set_room_connected(False)
             self.ap_version.clear()

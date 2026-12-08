@@ -26,10 +26,13 @@ from PySide6.QtWidgets import (
 )
 
 from multiverse_tracker import theme
-from multiverse_tracker.ap.install import InstallError, read_version
+from multiverse_tracker.ap.bootstrap import APPROVED
+from multiverse_tracker.ap.install import InstallError, resolve_runtime
 from multiverse_tracker.fuzzy import DEFAULT_SEARCH, MAX_SCORE_PERCENT, MIN_SCORE_PERCENT, SearchOptions
 from multiverse_tracker.theme import DEFAULT_APPEARANCE, Appearance
 from multiverse_tracker.ui import theme as ui_theme
+
+_AUTO_DETECT = "Auto-detect"
 
 
 def choose_folder(parent: QWidget, title: str, start: str = "") -> str:
@@ -66,11 +69,13 @@ class SettingsDialog(QDialog):
         players_dir: str,
         search: SearchOptions = DEFAULT_SEARCH,
         appearance: Appearance = DEFAULT_APPEARANCE,
+        *,
+        release: str = "",
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._general_page(archipelago_dir, players_dir, search), "General")
+        self.tabs.addTab(self._general_page(archipelago_dir, players_dir, search, release), "General")
         self.tabs.addTab(self._appearance_page(appearance), "Appearance")
         box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         box.accepted.connect(self.accept)
@@ -80,7 +85,7 @@ class SettingsDialog(QDialog):
         layout.addWidget(box)
         self.resize(560, self.sizeHint().height())
 
-    def _general_page(self, archipelago_dir: str, players_dir: str, search: SearchOptions) -> QWidget:
+    def _general_page(self, archipelago_dir: str, players_dir: str, search: SearchOptions, release: str) -> QWidget:
         page = QWidget()
         layout = QFormLayout(page)
         self.ap_download_help = QLabel('<a href="https://github.com/ArchipelagoMW/Archipelago/releases">Download Archipelago</a>')
@@ -99,6 +104,19 @@ class SettingsDialog(QDialog):
         row.addWidget(self.archipelago)
         row.addWidget(browse)
         layout.addRow("Archipelago data folder", row)
+
+        self.release = QComboBox()
+        self.release.setEditable(True)
+        self.release.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.release.addItem(_AUTO_DETECT)
+        self.release.addItems(sorted(APPROVED, key=lambda v: tuple(map(int, v.split("."))), reverse=True))
+        if release:
+            self.release.setCurrentIndex(self.release.findText(release))
+            self.release.setEditText(release)
+        self.release.setToolTip(
+            "Choose the release the tracker runs, or type another release tag. Your data folder stays the same."
+        )
+        layout.addRow("Archipelago release", self.release)
         self.archipelago_status = QLabel()
         self.archipelago_status.setTextFormat(Qt.TextFormat.PlainText)
         self.archipelago_status.setWordWrap(True)
@@ -123,6 +141,7 @@ class SettingsDialog(QDialog):
         layout.addRow(actions)
 
         self.archipelago.textChanged.connect(self._archipelago_changed)
+        self.release.currentTextChanged.connect(self._validate_archipelago)
         self.players.textChanged.connect(self._players_changed)
         self._archipelago_changed()
 
@@ -285,10 +304,14 @@ class SettingsDialog(QDialog):
         return self.players_dir() or self.players.placeholderText()
 
     def archipelago_dir(self) -> str:
-        return self.archipelago.text()
+        return expanduser(self.archipelago.text())
+
+    def archipelago_release(self) -> str:
+        text = self.release.currentText().strip()
+        return "" if text == _AUTO_DETECT else text
 
     def players_dir(self) -> str:
-        return self.players.text()
+        return expanduser(self.players.text())
 
     def search_options(self) -> SearchOptions:
         return SearchOptions(
@@ -300,12 +323,14 @@ class SettingsDialog(QDialog):
         if not folder:
             self.archipelago_status.setText("Choose an Archipelago data folder." if required else "")
             return False
+        release = self.archipelago_release()
         try:
-            version = read_version(Path(folder))
+            _, version = resolve_runtime(folder, release)
         except InstallError as e:
-            self.archipelago_status.setText(str(e))
+            hint = " Choose an Archipelago release if this is your data folder." if not release and _is_folder(folder) else ""
+            self.archipelago_status.setText(f"{e}{hint}")
             return False
-        self.archipelago_status.setText(f"Detected Archipelago {version}")
+        self.archipelago_status.setText(f"{'Using' if release else 'Detected'} Archipelago {version}")
         return True
 
     def accept(self) -> None:

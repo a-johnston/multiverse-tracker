@@ -246,7 +246,8 @@ async def test_bootstrap_failure_produces_problem_before_exit(ap_home, tmp_path)
     assert b"Traceback" not in stderr
 
 
-async def test_unapproved_version_is_reported_before_connect(tmp_path, monkeypatch):
+@pytest.mark.parametrize("override", [False, True])
+async def test_unapproved_version_is_reported_before_connect(tmp_path, monkeypatch, override):
     import io
     import json
 
@@ -255,8 +256,12 @@ async def test_unapproved_version_is_reported_before_connect(tmp_path, monkeypat
 
     folder = tmp_path / "install"
     folder.mkdir()
-    (folder / "manifest.json").write_text('{"version": [9, 9, 9]}')
-    (tmp_path / "settings.json").write_text(json.dumps({"archipelago_dir": str(folder)}))
+    config = {"archipelago_dir": str(folder)}
+    if override:
+        config["archipelago_release"] = "9.9.9"
+    else:
+        (folder / "manifest.json").write_text('{"version": [9, 9, 9]}')
+    (tmp_path / "settings.json").write_text(json.dumps(config))
     monkeypatch.setenv(HOME_ENV, str(tmp_path))
 
     def fetch(url, dest):

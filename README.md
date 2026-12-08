@@ -24,7 +24,7 @@ multiverse-tracker archipelago.gg:<port> --name abc
 multiverse-tracker archipelago.gg:<port> --name abc --password secret
 ```
 
-On first run, point at your Archipelago data folder (for example `~/.local/share/Archipelago`). The tracker reads its version and looks for `.apworld`s in `(custom_)?worlds/`. Optionally point the players folder at a different location outside of the Archipelago data folder.
+On first run, point at your Archipelago data folder (for example `~/.local/share/Archipelago`). The tracker looks for `.apworld` files in `worlds/` and `custom_worlds/`, and for player YAMLs in `Players/` unless you choose a different players folder. By default, Archipelago version is inferred from info in the data folder, but if that info is not available the version can be manually selected.
 
 To see other players' progress, connect with a room URL (ie `https://archipelago.gg/room/...`). Optionally right-click a slot to manually assign its yaml or set tracker overrides for its slot data. Drag columns to rearrange - column order is used as an ordering tie breaker. Right click the table header to resize the columns to the current panel width. If nothing is focused, `c` and `h` are shortcuts for the filter input fields.
 

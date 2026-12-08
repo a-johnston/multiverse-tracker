@@ -1,6 +1,8 @@
 import hashlib
 import io
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -73,6 +75,44 @@ def test_imports_without_kivy(ap_home):
         "assert 'MVT Test World' in R.world_types, worlds.failed_world_loads"
     )
     subprocess.run([sys.executable, "-c", code], check=True, env={**os.environ, "MULTIVERSE_TRACKER_HOME": str(ap_home)})
+
+
+def test_bootstrap_uses_release_override_without_moving_data(ap_home, ap_folder, tmp_path):
+    data = tmp_path / "Library" / "Application Support" / "Archipelago"
+    shutil.copytree(ap_folder, data)
+    manifest = '{"version": [0, 6, 7]}'
+    (data / "manifest.json").write_text(manifest)
+
+    tracker = tmp_path / "tracker"
+    tracker.mkdir()
+    source_dir = f"archipelago-{AP_VERSION}"
+    (tracker / source_dir).symlink_to(ap_home / source_dir, target_is_directory=True)
+    (tracker / "settings.json").write_text(
+        json.dumps(
+            {
+                "archipelago_dir": "~/Library/Application Support/Archipelago/",
+                "archipelago_release": AP_VERSION,
+            }
+        )
+    )
+    code = """
+from pathlib import Path
+from multiverse_tracker.ap.bootstrap import bootstrap_engine
+engine = bootstrap_engine()
+import Utils
+from worlds.AutoWorld import AutoWorldRegister
+folder = Path.home() / 'Library' / 'Application Support' / 'Archipelago'
+assert Utils.__version__ == '0.6.8'
+assert engine.players_dir == folder / 'Players'
+assert Path(Utils.user_path('worlds')) == folder / 'worlds'
+assert 'MVT Test World' in AutoWorldRegister.world_types
+"""
+    subprocess.run(
+        [sys.executable, "-c", code],
+        check=True,
+        env={**os.environ, "HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "MULTIVERSE_TRACKER_HOME": str(tracker)},
+    )
+    assert (data / "manifest.json").read_text() == manifest
 
 
 def test_worlds_load_from_archipelago_folder(activated):

@@ -17,6 +17,7 @@ def test_settings_round_trip(tmp_path):
         last_address="archipelago.gg:57814",
         last_name="Adam",
         archipelago_dir="/ap",
+        archipelago_release="0.6.7",
         approved_versions={"9.9.9": "ab" * 32},
         players_dir="/players",
         fuzzy_search=False,
